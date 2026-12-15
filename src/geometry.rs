@@ -113,6 +113,7 @@ impl App {
         let path = self.state_file();
         if self.c.window.remember
             && path != self.path
+            && can_save(&path)
             && let Some(g) = self.normal
             && let Ok(text) = toml::to_string(&g)
         {
@@ -143,4 +144,18 @@ fn lost_monitor() {
     let text = toml::to_string(&g).unwrap();
     assert_eq!(toml::from_str::<Geometry>(&text).unwrap(), g);
     assert_eq!(text.lines().count(), 4);
+}
+fn can_save(path: &std::path::Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            meta.file_type().is_file()
+                && std::fs::read_to_string(path)
+                    .is_ok_and(|s| toml::from_str::<Geometry>(&s).is_ok())
+        }
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+#[test]
+fn unrelated_file() {
+    assert!(!can_save(std::path::Path::new("examples/aconsole.toml")));
 }

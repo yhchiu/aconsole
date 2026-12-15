@@ -91,6 +91,15 @@ impl App {
                             ..Default::default()
                         });
                     tab.screen.events.0.borrow_mut().title = None;
+                    let h = &self.c.scrollback;
+                    tab.screen.with_primary(|s| {
+                        tab.budget.sync(
+                            s,
+                            self.tick,
+                            h.max_mib_per_tab.saturating_mul(MIB),
+                            h.max_lines_per_tab,
+                        )
+                    });
                 }
                 self.toast(self.lang.tr("Settings reloaded", "設定已重新載入"))
             }

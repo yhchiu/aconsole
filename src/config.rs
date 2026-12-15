@@ -7,12 +7,14 @@ use std::{
 use toml::Value;
 pub const DEFAULT: &str = include_str!("../examples/aconsole.toml");
 
-macro_rules! model{
- ($name:ident { $($k:ident:$t:ty),* })=>{
- #[derive(Clone,Debug,Deserialize)]
- #[serde(deny_unknown_fields)]
- pub struct $name {$(pub $k:$t),*}
- }
+macro_rules! model {
+    ($name:ident { $($key:ident: $ty:ty),* $(,)? }) => {
+        #[derive(Clone, Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name {
+            $(pub $key: $ty),*
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +37,8 @@ model!(Window {
     remember: bool,
     initial_rows: usize
 });
-model!(Font{family:Option<String>,size:f32,line_height:f32,ligatures:bool,fallback:Vec<String>});
+model!(Font {
+family:Option<String>,size:f32,line_height:f32,ligatures:bool,fallback:Vec<String>});
 model!(Tabs {
     position: String,
     show_numbers: bool,
@@ -74,8 +77,10 @@ model!(History {
     max_mib_per_tab: usize,
     max_mib_total: usize
 });
-model!(Profile{program:String,name:Option<String>,args:Option<Vec<String>>,env:Option<Map<String,String>>,working_directory:Option<PathBuf>});
-model!(General{default_profile:Option<String>,keymap_file:Option<PathBuf>});
+model!(Profile {
+program:String,name:Option<String>,args:Option<Vec<String>>,env:Option<Map<String,String>>,working_directory:Option<PathBuf>});
+model!(General {
+default_profile:Option<String>,keymap_file:Option<PathBuf>});
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -183,17 +188,13 @@ impl Config {
             .and_then(|x| x.get("keymap_file"))
             .and_then(Value::as_str)
         {
-            let file = file
-                .with_file_name("aconsole.toml")
-                .parent()
-                .unwrap()
-                .join(name);
+            let file = file.parent().unwrap_or(Path::new(".")).join(name);
             let raw = fs::read_to_string(file).map_err(|e| format!("general.keymap_file {e}"))?;
             let map: Value =
                 toml::from_str(&raw).map_err(|e| format!("general.keymap_file {e}"))?;
             if !map
                 .as_table()
-                .is_some_and(|t| t.len() == 1 && t.contains_key("keys"))
+                .is_some_and(|t| t.len() == 1 && t.get("keys").is_some_and(Value::is_table))
             {
                 return Err("general.keymap_file".into());
             }
@@ -212,6 +213,27 @@ impl Config {
             matches!(c.cursor.shape.as_str(), "block" | "bar" | "underline"),
             "cursor.shape"
         );
+        for (id, profile) in c
+            .profiles
+            .iter()
+            .map(|(id, p)| (id.as_str(), p))
+            .chain(c.shell.iter().map(|p| ("shell", p)))
+        {
+            require!(
+                !id.trim().is_empty()
+                    && !profile.program.trim().is_empty()
+                    && !profile.program.contains('\0'),
+                format!("{id}.program")
+            );
+            if let Some(env) = &profile.env {
+                require!(
+                    env.iter().all(|(key, val)| !key.is_empty()
+                        && !key.contains(['=', '\0'])
+                        && !val.contains('\0')),
+                    format!("{id}.env")
+                );
+            }
+        }
         let t = &c.tabs;
         require!(
             matches!(t.position.as_str(), "top" | "bottom" | "left" | "right"),
@@ -285,8 +307,10 @@ impl Config {
         if let Some(name) = c.general.as_ref().and_then(|g| g.default_profile.as_ref()) {
             require!(c.profiles.contains_key(name), "general.default_profile");
         }
-        let numbers = c.keys["enable_tab_numbers"]
-            .as_bool()
+        let numbers = c
+            .keys
+            .get("enable_tab_numbers")
+            .and_then(Value::as_bool)
             .ok_or("keys.enable_tab_numbers")?;
         let mut bind = |action: String, value: &Value, active: bool| -> Result<(), String> {
             let value = value.as_str().ok_or_else(|| action.clone())?;
@@ -357,5 +381,13 @@ fn keymap() {
     assert_eq!(c.bindings["f6"], "paste");
     assert!(!c.bindings.contains_key("alt+1"));
     assert!(!c.bindings.contains_key("f5"));
+    fs::write(root.join("keys.toml"), "keys = false").unwrap();
+    assert!(
+        Config::parse_at(
+            "[general]\nkeymap_file='keys.toml'\n[keys]\ncopy='F2'",
+            &root.join("main.toml")
+        )
+        .is_err()
+    );
     fs::remove_file(root.join("keys.toml")).unwrap();
 }
