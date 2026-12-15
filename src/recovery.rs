@@ -271,6 +271,39 @@ fn rebuild_with_live_sessions() {
     app.settings_event(&WindowEvent::CloseRequested);
     app.redraw();
     assert_eq!(app.recovery, Recovery::Ready);
+    // Keep the same window and PTY while replacing real graphics objects.
+    let mut retired = Vec::new();
+    for cycle in 1..=100 {
+        retired.push(Arc::downgrade(&app.signal));
+        app.signal.notify(false, &app.wake);
+        app.dispatch(WindowEvent::RedrawRequested);
+        if cycle % 10 == 0 {
+            assert_eq!(app.recovery, Recovery::Ready);
+            assert!(app.gpu.is_some() && app.signal.pending().is_none());
+            assert!(retired.iter().all(|s| s.upgrade().is_none()));
+            assert_eq!(ids(&app), original[..1]);
+            if app.bench {
+                let count = |path| std::fs::read_dir(path).unwrap().count();
+                let private: usize = std::fs::read_to_string("/proc/self/smaps_rollup")
+                    .unwrap()
+                    .lines()
+                    .filter(|l| l.starts_with("Private_Clean:") || l.starts_with("Private_Dirty:"))
+                    .map(|l| {
+                        l.split_whitespace()
+                            .nth(1)
+                            .unwrap()
+                            .parse::<usize>()
+                            .unwrap()
+                    })
+                    .sum();
+                println!(
+                    "cycle {cycle} private_KiB {private} threads {} fds {}",
+                    count("/proc/self/task"),
+                    count("/proc/self/fd")
+                );
+            }
+        }
+    }
     app.close(true);
     app.dialog_key("right", "");
     app.dialog_key("enter", "");

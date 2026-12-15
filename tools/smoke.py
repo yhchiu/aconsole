@@ -123,3 +123,29 @@ copy_tab = 'F7'
         print("launch, reload and restore ok")
 
 reload_and_restore()
+
+
+def unavailable_display():
+    # Restrict the loader to an empty Vulkan driver list on this desktop only.
+    with tempfile.TemporaryDirectory() as root:
+        env = dict(os.environ, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root,
+                   WGPU_BACKEND="vulkan", VK_DRIVER_FILES=os.devnull,
+                   VK_ICD_FILENAMES=os.devnull)
+        for lang in ("en", "zh-TW"):
+            config = Path(root) / "test.toml"
+            config.write_text(f'[ui]\nlanguage="{lang}"')
+            with subprocess.Popen(["target/release/aconsole", "--config", config,
+                                   "-e", "/bin/cat"], env=env) as app:
+                try:
+                    w = run("xdotool", "search", "--sync", "--pid", str(app.pid)).splitlines()[0]
+                    run("xdotool", "windowfocus", w)
+                    for event in ("x", "F5", "Return"):
+                        key(event)
+                        assert b"F5" in run("xdotool", "getwindowname", w)
+                        assert app.poll() is None
+                finally:
+                    app.terminate()
+        print("unavailable display and retry ok")
+
+
+unavailable_display()
