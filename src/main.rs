@@ -1,4 +1,5 @@
 mod dialog;
+mod find;
 mod selection;
 use std::time::{Duration, Instant};
 mod bar;
@@ -90,6 +91,7 @@ impl Tab {
     }
 }
 struct App {
+    find: Option<find::Find>,
     scrubbing: bool,
     scroll_time: Instant,
     selecting: bool,
@@ -152,6 +154,7 @@ impl App {
         self.report = None;
         self.selecting = false;
         self.clicks = None;
+        self.find = None;
         self.preedit.clear();
         if let Some(w) = &self.window {
             w.set_ime_allowed(false);
@@ -285,6 +288,11 @@ impl App {
         }
     }
     fn press(&mut self, b: MouseButton) {
+        if self.find.is_some() {
+            self.find = None;
+            self.dirty = true;
+            return;
+        }
         if b == MouseButton::Left && self.track().is_some_and(|r| r.contains(self.pointer)) {
             self.scrubbing = true;
             return self.scrub();
@@ -324,6 +332,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "search" => self.find = Some(find::Find::default()),
             "clear_scrollback" => {
                 let s = &mut self.tab().screen.term;
                 s.selection = None;
@@ -377,6 +386,9 @@ impl App {
         if self.menu.is_some() {
             self.navigate(k);
             return;
+        }
+        if self.find.is_some() {
+            return self.find_key(k, text);
         }
         if k == "escape" && self.tab().screen.term.selection.take().is_some() {
             self.dirty = true;
@@ -570,7 +582,11 @@ impl App {
         let t = &self.tabs[self.index];
         let term = &t.screen.term;
         let grid = term.grid();
-        let selected = selection::range(&t.screen);
+        let selected = self
+            .find
+            .as_ref()
+            .and_then(find::Find::hit)
+            .or_else(|| selection::range(&t.screen));
         let mut skip = 0;
         for item in grid.display_iter() {
             let cell = item.cell;
@@ -636,6 +652,7 @@ impl App {
         }
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
+        self.draw_find(&mut canvas);
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
         self.fonts = fonts;
@@ -670,6 +687,9 @@ impl ApplicationHandler<()> for App {
         }
         if !self.tabs.is_empty() {
             self.pump();
+            if self.find.as_ref().is_some_and(|f| f.hit().is_none()) {
+                self.find_more()
+            }
         }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
@@ -689,7 +709,11 @@ impl ApplicationHandler<()> for App {
                 if self.dialog.is_some() {
                     self.dialog_key("", &s)
                 } else if self.menu.is_none() {
-                    self.send(&s)
+                    if self.find.is_some() {
+                        self.find_key("", &s)
+                    } else {
+                        self.send(&s)
+                    }
                 }
                 self.dirty = true
             }
@@ -785,6 +809,7 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        find: None,
         scrubbing: false,
         scroll_time: Instant::now(),
         selecting: false,
