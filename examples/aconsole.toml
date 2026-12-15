@@ -1,0 +1,94 @@
+[ui]
+language = "auto"
+show_menu_bar = false
+
+[window]
+initial_columns = 120
+initial_rows = 40
+
+[font]
+size = 14.0
+line_height = 1.0
+ligatures = false
+fallback = []
+
+[tabs]
+position = "top"
+show_numbers = true
+number_format = "[{n}] "
+new_button = { visible = true, position = "after_last" }
+close_button = { visible = true, position = "end" }
+confirm_close = true
+new_tab_directory = "inherit"
+
+[mouse]
+right_click = "paste"
+middle_click = "paste"
+word_delimiters = " \t,;()[]{}"
+
+[scrolling]
+wheel_lines = 3
+scroll_to_bottom_on_input = true
+scroll_to_bottom_on_output = false
+show_scrollbar = "auto"
+
+[clipboard]
+default_copy_format = "plain"
+osc52_write = true
+osc52_background = false
+confirm_multiline_paste = true
+confirm_large_paste = true
+large_paste_threshold = 65536
+
+[keys]
+show_menu = "Ctrl+Shift+M"
+show_config_path = ""
+about = ""
+enable_tab_numbers = true
+toggle_passthrough = "Ctrl+Shift+F12"
+zoom_in = "Ctrl+Equal"
+zoom_out = "Ctrl+Minus"
+zoom_reset = "Ctrl+0"
+clear_scrollback = "Ctrl+Shift+K"
+new_tab = "Ctrl+Shift+T"
+close_tab = "Ctrl+Shift+W"
+close_other_tabs = ""
+rename_tab = ""
+set_tab_color = ""
+next_tab = "Ctrl+Tab"
+previous_tab = "Ctrl+Shift+Tab"
+copy = "Ctrl+Shift+C"
+copy_plain = "Ctrl+Shift+1"
+copy_ansi = "Ctrl+Shift+2"
+copy_html = "Ctrl+Shift+3"
+select_all = "Ctrl+Shift+A"
+copy_screen = ""
+copy_tab = "Ctrl+Shift+D"
+paste = "Ctrl+Shift+V"
+search = "Ctrl+Shift+F"
+
+[keys.select_tab]
+1 = "Alt+1"
+2 = "Alt+2"
+3 = "Alt+3"
+4 = "Alt+4"
+5 = "Alt+5"
+6 = "Alt+6"
+7 = "Alt+7"
+8 = "Alt+8"
+9 = "Alt+9"
+10 = "Alt+0"
+11 = "Alt+Shift+1"
+12 = "Alt+Shift+2"
+13 = "Alt+Shift+3"
+14 = "Alt+Shift+4"
+15 = "Alt+Shift+5"
+16 = "Alt+Shift+6"
+17 = "Alt+Shift+7"
+18 = "Alt+Shift+8"
+19 = "Alt+Shift+9"
+
+[scrollback]
+max_lines_per_tab = 10000
+max_mib_per_tab = 32
+max_mib_total = 128

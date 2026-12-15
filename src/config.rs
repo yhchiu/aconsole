@@ -1,0 +1,302 @@
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap as Map,
+    fs,
+    path::{Path, PathBuf},
+};
+use toml::Value;
+pub const DEFAULT: &str = include_str!("../examples/aconsole.toml");
+
+macro_rules! model{
+ ($name:ident { $($k:ident:$t:ty),* })=>{
+ #[derive(Clone,Debug,Deserialize)]
+ #[serde(deny_unknown_fields)]
+ pub struct $name {$(pub $k:$t),*}
+ }
+}
+model!(Ui {
+    language: String,
+    show_menu_bar: bool
+});
+model!(Window {
+    initial_columns: usize,
+    initial_rows: usize
+});
+model!(Font{family:Option<String>,size:f32,line_height:f32,ligatures:bool,fallback:Vec<String>});
+model!(Tabs {
+    position: String,
+    show_numbers: bool,
+    number_format: String,
+    new_button: Button,
+    close_button: Button,
+    confirm_close: bool,
+    new_tab_directory: String
+});
+model!(Button {
+    visible: bool,
+    position: String
+});
+model!(Mouse {
+    right_click: String,
+    middle_click: String,
+    word_delimiters: String
+});
+model!(Scroll {
+    wheel_lines: i32,
+    scroll_to_bottom_on_input: bool,
+    scroll_to_bottom_on_output: bool,
+    show_scrollbar: String
+});
+model!(Clipboard {
+    default_copy_format: String,
+    osc52_write: bool,
+    osc52_background: bool,
+    confirm_multiline_paste: bool,
+    confirm_large_paste: bool,
+    large_paste_threshold: usize
+});
+model!(History {
+    max_lines_per_tab: usize,
+    max_mib_per_tab: usize,
+    max_mib_total: usize
+});
+model!(Profile{program:String,name:Option<String>,args:Option<Vec<String>>,env:Option<Map<String,String>>,working_directory:Option<PathBuf>});
+model!(General{default_profile:Option<String>,keymap_file:Option<PathBuf>});
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub ui: Ui,
+    pub window: Window,
+    pub font: Font,
+    pub tabs: Tabs,
+    pub mouse: Mouse,
+    pub scrolling: Scroll,
+    pub clipboard: Clipboard,
+    pub scrollback: History,
+    pub keys: toml::Table,
+    pub shell: Option<Profile>,
+    pub general: Option<General>,
+    #[serde(default)]
+    pub profiles: Map<String, Profile>,
+    #[serde(skip)]
+    pub bindings: Map<String, String>,
+}
+pub fn path() -> PathBuf {
+    let dir = std::env::var_os(if cfg!(windows) {
+        "APPDATA"
+    } else {
+        "XDG_CONFIG_HOME"
+    })
+    .map(PathBuf::from)
+    .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".config"));
+    dir.join("aconsole/aconsole.toml")
+}
+fn merge(to: &mut Value, v: Value) {
+    if let (Some(t), Value::Table(fields)) = (to.as_table_mut(), &v) {
+        for (k, x) in fields {
+            if let Some(y) = t.get_mut(k) {
+                merge(y, x.clone())
+            } else {
+                t.insert(k.clone(), x.clone());
+            }
+        }
+    } else {
+        *to = v;
+    }
+}
+pub fn chord(key: &str) -> Option<String> {
+    let lower = key.to_ascii_lowercase();
+    let mut parts = lower.split('+').collect::<Vec<_>>();
+    let main = parts.pop()?;
+    if !(main.len() == 1 && main.as_bytes()[0].is_ascii_alphanumeric()
+        || matches!(
+            main,
+            "tab" | "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "equal" | "minus"
+        )
+        || main
+            .strip_prefix('f')
+            .and_then(|s| s.parse::<u8>().ok())
+            .is_some_and(|n| (1..=12).contains(&n) && main == format!("f{n}")))
+    {
+        return None;
+    }
+    parts.sort_unstable();
+    if parts.windows(2).any(|w| w[0] == w[1])
+        || parts
+            .iter()
+            .any(|s| !matches!(*s, "ctrl" | "alt" | "shift"))
+    {
+        return None;
+    }
+    parts.push(main);
+    Some(parts.join("+"))
+}
+impl Config {
+    pub fn load(file: &Path) -> Result<Self, String> {
+        match fs::read_to_string(file) {
+            Ok(s) => Self::parse(&s),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::parse(""),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    pub fn safe() -> Self {
+        let mut c = Self::parse("").unwrap();
+        c.clipboard.osc52_write = false;
+        c
+    }
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let mut v: Value = toml::from_str(DEFAULT).unwrap();
+        let mut custom: Value = toml::from_str(s).map_err(|e| e.to_string())?;
+        if let Some(m) = custom.get_mut("mouse").and_then(Value::as_table_mut)
+            && let Some(old) = m.remove("paste_buttons")
+        {
+            let list: Vec<String> = old.try_into().map_err(|_| "mouse.paste_buttons")?;
+            match list.join(",").as_str() {
+                "middle" => v["mouse"]["right_click"] = Value::from("menu"),
+                "right" => v["mouse"]["middle_click"] = Value::from("none"),
+                "middle,right" | "right,middle" if list.len() == 2 => (),
+                _ => return Err("mouse.paste_buttons".into()),
+            }
+        }
+        let defaults = v["keys"].clone();
+        merge(&mut v, custom);
+        let mut c: Self = v.try_into().map_err(|e: toml::de::Error| e.to_string())?;
+        macro_rules! require {
+            ($cond:expr,$field:expr) => {
+                if !($cond) {
+                    return Err($field.to_string());
+                }
+            };
+        }
+        let t = &c.tabs;
+        require!(
+            matches!(t.position.as_str(), "top" | "bottom" | "left" | "right"),
+            "tabs.position"
+        );
+        for b in [&t.new_button, &t.close_button] {
+            require!(
+                matches!(b.position.as_str(), "start" | "end" | "after_last"),
+                "tabs.button.position"
+            );
+        }
+        require!(
+            matches!(t.new_tab_directory.as_str(), "inherit" | "home" | "profile"),
+            "tabs.new_tab_directory"
+        );
+        let fmt = t.number_format.replacen("{n}", "", 1);
+        let fmt = if fmt == t.number_format {
+            fmt.replacen("{n:02}", "", 1)
+        } else {
+            fmt
+        };
+        require!(
+            fmt != t.number_format && !fmt.contains(['{', '}']),
+            "tabs.number_format"
+        );
+        require!(
+            matches!(c.mouse.right_click.as_str(), "paste" | "menu"),
+            "mouse.right_click"
+        );
+        require!(
+            matches!(c.mouse.middle_click.as_str(), "paste" | "none"),
+            "mouse.middle_click"
+        );
+        require!(
+            matches!(
+                c.scrolling.show_scrollbar.as_str(),
+                "auto" | "never" | "always"
+            ),
+            "scrolling.show_scrollbar"
+        );
+        require!(
+            matches!(
+                c.clipboard.default_copy_format.as_str(),
+                "plain" | "html" | "ansi"
+            ),
+            "clipboard.default_copy_format"
+        );
+        require!(
+            (2..=4096).contains(&c.window.initial_columns)
+                && (1..=4096).contains(&c.window.initial_rows)
+                && c.window.initial_columns * c.window.initial_rows <= 1_000_000,
+            "window.initial_columns / initial_rows"
+        );
+        require!(
+            c.font.size > 0.
+                && c.font.size.is_finite()
+                && c.font.line_height > 0.
+                && c.font.line_height.is_finite(),
+            "font.size / line_height"
+        );
+        require!(c.scrolling.wheel_lines > 0, "scrolling.wheel_lines");
+        require!(
+            c.clipboard.large_paste_threshold > 0,
+            "clipboard.large_paste_threshold"
+        );
+        let h = &c.scrollback;
+        require!(
+            h.max_lines_per_tab > 0 && h.max_mib_per_tab > 0 && h.max_mib_total > 0,
+            "scrollback.max_lines_per_tab / max_mib_per_tab / max_mib_total"
+        );
+        if let Some(name) = c.general.as_ref().and_then(|g| g.default_profile.as_ref()) {
+            require!(c.profiles.contains_key(name), "general.default_profile");
+        }
+        let numbers = c.keys["enable_tab_numbers"]
+            .as_bool()
+            .ok_or("keys.enable_tab_numbers")?;
+        let mut bind = |action: String, value: &Value, active: bool| -> Result<(), String> {
+            let value = value.as_str().ok_or_else(|| action.clone())?;
+            if !value.is_empty() {
+                let k = chord(value).ok_or_else(|| format!("{action} = {value}"))?;
+                if active && let Some(other) = c.bindings.insert(k, action.clone()) {
+                    return Err(format!("{action} / {other} = {value}"));
+                }
+            }
+            Ok(())
+        };
+        for (k, v) in &c.keys {
+            match k.as_str() {
+                "enable_tab_numbers" => (),
+                "select_tab" | "new_tab_profile" => {
+                    for (id, key) in v.as_table().ok_or(k)? {
+                        let num = k == "select_tab";
+                        require!(
+                            if num {
+                                defaults["select_tab"].get(id).is_some()
+                            } else {
+                                c.profiles.contains_key(id)
+                            },
+                            format!("keys.{k}.{id}")
+                        );
+                        bind(format!("{k}.{id}"), key, !num || numbers)?;
+                    }
+                }
+                _ => {
+                    require!(defaults.get(k).is_some(), format!("keys.{k}"));
+                    bind(k.clone(), v, true)?;
+                }
+            }
+        }
+        Ok(c)
+    }
+}
+
+#[test]
+fn validate() {
+    let c = Config::parse("[tabs.new_button]\nvisible=false\n[keys.select_tab]\n19='F2'").unwrap();
+    assert_eq!(c.tabs.new_button.position, "after_last");
+    assert_eq!(c.bindings["alt+1"], "select_tab.1");
+    assert_eq!(c.bindings["f2"], "select_tab.19");
+    for bad in [
+        "[mouse]\npaste_buttons=[]",
+        "[tabs]\nnumber_format='{n}{n}'",
+        "[keys.select_tab]\n20='F5'",
+        "[font]\nsize=false",
+        "[keys]\nsearch='shift+CTRL+c'",
+        "[scrollback]\nmax_mib_total=0",
+    ] {
+        assert!(Config::parse(bad).is_err(), "{bad}");
+    }
+    let safe = Config::safe();
+    assert!(safe.tabs.confirm_close && !safe.clipboard.osc52_write);
+}
