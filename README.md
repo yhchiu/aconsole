@@ -34,6 +34,20 @@ sh tools/test-linux-abi.sh target/dist/aconsole
 
 只建置執行檔可執行 `sh tools/build-linux.sh`。腳本使用 [cargo-zigbuild 的 glibc 版本目標](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28`，輸出至 `target/x86_64-unknown-linux-gnu/release/aconsole`。封裝腳本會產生 `target/dist/aconsole`、`aconsole-linux-x86_64.tar.gz` 和 `SHA256SUMS`。建置與解包後都會用 `readelf` 檢查架構、載入器、直接依賴和版本需求。若未來 Zig 連結遇到相容性問題，使用 Debian 10 建置環境或對應 sysroot 重建，再通過相同的 ELF 與桌面檢查。
 
+### 低記憶體建置
+
+在 Linux 或其他可執行 POSIX shell 的開發環境，使用 `tools/build.sh`。預設每次只執行一項 Cargo 編譯工作，開發與測試建置省略除錯符號。這是本專案在約 4 GiB RAM、無 swap 的 Linux 環境通過的設定。腳本沿用目前的 Rust 工具鏈與快取，若 Cargo 未在 PATH，請先設定 `CARGO_HOME` 及需要的 `RUSTUP_HOME`。
+
+| 指令 | 作用 |
+|---|---|
+| `sh tools/build.sh` | 原生 release，輸出至 `target/release` |
+| `sh tools/build.sh dev` | 開發建置，輸出至 `target/debug` |
+| `sh tools/build.sh check` | 依序檢查格式、Clippy 和全部目標的測試 |
+| `sh tools/build.sh windows` | 交叉建置 Windows GNU x64，需 Rust 的 `x86_64-pc-windows-gnu` 目標及 MinGW-w64 |
+| `sh tools/build.sh linux` 或 `package-linux` | 使用上一節的 Zig 環境，建置或封裝 glibc 2.28 版本 |
+
+建議逐項執行，避免多個建置同時占用記憶體。可用 `CARGO_BUILD_JOBS` 和 `CARGO_PROFILE_DEV_DEBUG` 覆寫預設值。直接執行既有 Linux 發行腳本也預設只用一項編譯工作。
+
 ### 本機開發與 Windows 建置
 
 使用 Rust 1.94 或較新版本。Debian 13 需要 C 編譯工具、pkg-config、libwayland-dev、libxkbcommon-x11-0、圖形驅動及支援繁體中文的字型，例如 fonts-noto-cjk。Windows 11 可使用 Rust MSVC 工具鏈搭配 Visual Studio C++ Build Tools。
