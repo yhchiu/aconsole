@@ -154,6 +154,10 @@ impl App {
             self.local_button = None;
             return;
         }
+        if !down && self.report.is_some_and(|(b, _, _)| b == button) {
+            self.release_mouse();
+            return;
+        }
         if self.dialog.is_some() {
             if down && button == MouseButton::Left {
                 self.dialog_click()
@@ -167,12 +171,9 @@ impl App {
                     self.auto_copy()
                 }
             }
-            if self.drag.is_some() {
+            if button == MouseButton::Left && self.drag.is_some() {
                 self.drop_tab();
                 return;
-            }
-            if let Some((code, sgr)) = self.report.take() {
-                self.mouse(code, true, sgr)
             }
             return;
         }

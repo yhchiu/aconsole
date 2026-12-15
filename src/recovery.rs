@@ -113,7 +113,11 @@ impl App {
         }
     }
     pub fn display_fault(&mut self, fault: Fault) {
+        let blocked = self.recovery.blocked();
         self.recovery.fail(fault);
+        if !blocked && self.recovery.blocked() {
+            self.cancel_input();
+        }
         // pixels already retried acquisition once. Reconfigure at the next
         // valid extent, preserving the device unless it is unusable.
         if matches!(fault, Fault::Device | Fault::Memory | Fault::Init) {

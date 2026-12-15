@@ -121,6 +121,8 @@ impl Tab {
 struct App {
     settings: Option<Box<settings::Settings>>,
     composition: Option<u64>,
+    held: input::Held,
+    canceled_ime: bool,
     recovery: Recovery,
     normal: Option<geometry::Geometry>,
     blink: Instant,
@@ -144,7 +146,7 @@ struct App {
     offset: usize,
     signal: Arc<Signal>,
     focused: bool,
-    report: Option<(u8, bool)>,
+    report: Option<(MouseButton, u8, bool)>,
     menu: Option<Menu>,
     pointer: (u32, u32),
     mods: Mods,
@@ -195,18 +197,72 @@ impl App {
         self.dirty = true;
     }
     fn reset_input(&mut self) {
-        self.hover = None;
-        self.read = None;
-        self.menu = None;
-        self.report = None;
-        self.selecting = false;
-        self.clicks = None;
+        self.cancel_input();
         self.find = None;
-        self.preedit.clear();
         if let Some(w) = &self.window {
             w.set_ime_allowed(false);
             w.set_ime_allowed(true)
         }
+    }
+    fn cancel_input(&mut self) {
+        self.release_mouse();
+        self.mods = Mods::empty();
+        self.held.clear();
+        self.hover = None;
+        self.read = None;
+        self.menu = None;
+        self.drag = None;
+        self.scrubbing = false;
+        self.local_button = None;
+        self.selecting = false;
+        self.clicks = None;
+        self.preedit.clear();
+        self.canceled_ime |= self.composition.take().is_some();
+        if matches!(
+            self.dialog.as_ref().map(|d| &d.job),
+            Some(dialog::Job::Paste(..))
+        ) {
+            self.dialog = None;
+        }
+    }
+    fn focus_changed(&mut self, focused: bool) {
+        let changed = self.focused != focused;
+        self.focused = focused;
+        if focused {
+            self.remember();
+        } else {
+            self.cancel_input();
+        }
+        if changed && self.settings.is_none() {
+            self.focus(focused);
+        }
+        self.dirty = true;
+    }
+    fn accept_ime(&mut self, ime: &Ime) -> bool {
+        if !self.focused {
+            return false;
+        }
+        match ime {
+            Ime::Preedit(s, _) if !s.is_empty() => {
+                self.composition = Some(self.active().id);
+                self.canceled_ime = false;
+            }
+            Ime::Commit(_) => {
+                self.preedit.clear();
+                return !std::mem::take(&mut self.canceled_ime)
+                    && input::commit_allowed(
+                        self.composition.take(),
+                        self.active().id,
+                        self.focused,
+                    );
+            }
+            Ime::Disabled => {
+                self.canceled_ime |= self.composition.take().is_some();
+                self.preedit.clear();
+            }
+            _ => (),
+        }
+        true
     }
     fn remove(&mut self, ended: &[u64]) {
         if ended.is_empty() || self.tabs.is_empty() {
@@ -214,6 +270,9 @@ impl App {
         }
         self.offset = 0;
         let id = self.active().id;
+        if ended.contains(&id) {
+            self.reset_input();
+        }
         self.tabs.retain(|t| !ended.contains(&t.id));
         self.index = self
             .tabs
@@ -227,11 +286,8 @@ impl App {
         {
             self.dialog = None
         }
-        if ended.contains(&id) {
-            self.reset_input();
-            if !self.tabs.is_empty() && self.settings.is_none() {
-                self.focus(true)
-            }
+        if ended.contains(&id) && !self.tabs.is_empty() && self.settings.is_none() && self.focused {
+            self.focus(true)
         }
         self.dirty = true;
     }
@@ -269,10 +325,20 @@ impl App {
             (self.pointer.1.saturating_sub(y) / self.cell.1 + 1).min(self.size.1 as u32),
         )
     }
-    fn mouse(&self, b: u8, release: bool, sgr: bool) {
+    fn mouse(&self, b: u8, release: bool, sgr: bool) -> bool {
         let (x, y) = self.coords();
-        if let Some(io) = &self.active().io {
-            io.input.push(&input::mouse(b, x, y, release, sgr));
+        let bytes = input::mouse(b, x, y, release, sgr);
+        !bytes.is_empty()
+            && self.active().paste.is_none()
+            && self
+                .active()
+                .io
+                .as_ref()
+                .is_some_and(|io| io.input.push(&bytes))
+    }
+    fn release_mouse(&mut self) {
+        if let Some((_, code, sgr)) = self.report.take() {
+            self.mouse(code, true, sgr);
         }
     }
     fn motion(&mut self) {
@@ -310,12 +376,12 @@ impl App {
             self.hover = hover;
             self.dirty = true
         }
-        if let Some((b, sgr)) = self.report {
+        if let Some((_, b, sgr)) = self.report {
             if m.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
-                self.mouse(b + 32, false, sgr)
+                self.mouse(b + 32, false, sgr);
             }
         } else if m.contains(TermMode::MOUSE_MOTION) && !self.mods.shift_key() {
-            self.mouse(35, false, m.contains(TermMode::SGR_MOUSE))
+            self.mouse(35, false, m.contains(TermMode::SGR_MOUSE));
         }
     }
     fn wheel(&mut self, y: f32) {
@@ -347,7 +413,7 @@ impl App {
                 if y > 0. { 64 } else { 65 },
                 false,
                 mode.contains(TermMode::SGR_MOUSE),
-            )
+            );
         } else {
             let n = self.c.scrolling.wheel_lines;
             self.scroll(if y > 0. { n } else { -n })
@@ -373,8 +439,10 @@ impl App {
             } + if self.mods.control_key() { 16 } else { 0 }
                 + if self.mods.alt_key() { 8 } else { 0 };
             let sgr = mode.contains(TermMode::SGR_MOUSE);
-            self.report = Some((code, sgr));
-            self.mouse(code, false, sgr);
+            self.release_mouse();
+            if self.mouse(code, false, sgr) {
+                self.report = Some((b, code, sgr));
+            }
         } else if b == MouseButton::Left {
             if self.mods.control_key()
                 && !self.mods.alt_key()
@@ -987,6 +1055,23 @@ impl ApplicationHandler<()> for App {
             }
             return;
         }
+        if let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic,
+            ..
+        } = &e
+            && (*is_synthetic
+                || !self
+                    .held
+                    .accept(event.physical_key, event.state.is_pressed(), event.repeat))
+        {
+            return;
+        }
+        if let WindowEvent::Ime(ime) = &e
+            && !self.accept_ime(ime)
+        {
+            return;
+        }
         if self.settings_event(&e) {
             return;
         }
@@ -997,18 +1082,10 @@ impl ApplicationHandler<()> for App {
             }
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::Ime(Ime::Preedit(s, _)) => {
-                if !s.is_empty() {
-                    self.composition = Some(self.active().id)
-                }
-
                 self.preedit = s;
                 self.dirty = true
             }
             WindowEvent::Ime(Ime::Commit(s)) => {
-                self.preedit.clear();
-                if !input::commit_allowed(self.composition.take(), self.active().id, self.focused) {
-                    return;
-                }
                 if self.dialog.is_some() {
                     self.dialog_key("", &s)
                 } else if self.menu.is_none() {
@@ -1037,34 +1114,7 @@ impl ApplicationHandler<()> for App {
                 self.motion()
             }
             WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
-            WindowEvent::Focused(f) => {
-                self.drag = None;
-                self.focused = f;
-                if f {
-                    self.remember();
-                }
-                if !f {
-                    self.hover = None;
-                    self.preedit.clear();
-                    self.mods = Mods::empty();
-                    self.selecting = false;
-                    self.scrubbing = false;
-                    self.local_button = None;
-                    self.report = None;
-                    self.read = None;
-                    if matches!(
-                        self.dialog.as_ref().map(|d| &d.job),
-                        Some(dialog::Job::Paste(..))
-                    ) {
-                        self.dialog = None
-                    }
-                }
-                if self.settings.is_none() {
-                    self.focus(f);
-                }
-                self.menu = None;
-                self.dirty = true;
-            }
+            WindowEvent::Focused(f) => self.focus_changed(f),
             WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
                 winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                 winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
@@ -1220,6 +1270,8 @@ impl App {
         Self {
             settings: None,
             composition: None,
+            held: Default::default(),
+            canceled_ime: false,
             recovery: Recovery::default(),
             normal: None,
             blink: Instant::now(),
@@ -1327,4 +1379,88 @@ fn activity(old: &'static str, bell: bool, exit: bool) -> &'static str {
 fn markers() {
     assert_eq!(activity("! ", false, false), "! ");
     assert_ne!(activity("", false, true), activity("", false, false))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod input_tests {
+    use super::*;
+
+    fn receiver(dir: &tempfile::TempDir) -> App {
+        let path = dir.path().join("test.toml");
+        let mut app = App::fixture(
+            path,
+            &format!(
+                "stty raw -echo; printf '\\033]2;ready\\007'; exec cat > '{}'",
+                dir.path().join("bytes").display()
+            ),
+        );
+        app.pump_until(|a| a.active().title == "ready");
+        app
+    }
+
+    fn received(dir: &tempfile::TempDir, expected: &[u8]) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let data = std::fs::read(dir.path().join("bytes")).unwrap_or_default();
+            if data.len() >= expected.len() || Instant::now() > deadline {
+                assert_eq!(data, expected);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn focus_cleans_once_and_preserves_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab()
+            .screen
+            .feed(b"abc\x1b[?1000h\x1b[?1006h\x1b[?1004h");
+        app.tab().pass = true;
+        selection::all(&mut app.tab().screen);
+        app.press(MouseButton::Left);
+        app.mods = Mods::CONTROL;
+        app.scrubbing = true;
+        app.clicks = Some((app.point(), Instant::now(), 2));
+        app.drag = Some(bar::Drag {
+            id: app.active().id,
+            origin: (0, 0),
+            moved: true,
+            next: Instant::now(),
+        });
+        assert!(app.accept_ime(&Ime::Preedit("x".into(), None)));
+        app.display_fault(Fault::Timeout);
+        assert!(app.report.is_some());
+        app.focus_changed(false);
+        app.focus_changed(false);
+        app.focus_changed(true);
+        app.focus_changed(true);
+        assert!(app.drag.is_none() && app.clicks.is_none() && !app.scrubbing);
+        assert!(app.active().pass && selection::range(&app.active().screen).is_some());
+        assert!(!app.accept_ime(&Ime::Commit("x".into())));
+        app.click(MouseButton::Left, false);
+        app.key("c", "c");
+        received(&dir, b"\x1b[<0;1;1M\x1b[<0;1;1m\x1b[O\x1b[Ic");
+    }
+
+    #[test]
+    fn canceled_composition_cannot_follow_a_tab_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        let other = Tab::spawn(
+            &app.c,
+            app.size,
+            app.wake.clone(),
+            String::new(),
+            portable_pty::CommandBuilder::new("cat"),
+        );
+        app.tabs.push(other);
+        assert!(app.accept_ime(&Ime::Preedit("x".into(), None)));
+        app.activate(1);
+        app.activate(0);
+        assert!(!app.accept_ime(&Ime::Commit("x".into())));
+        assert!(app.accept_ime(&Ime::Preedit("y".into(), None)));
+        assert!(app.accept_ime(&Ime::Commit("y".into())));
+    }
 }

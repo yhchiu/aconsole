@@ -140,3 +140,38 @@ fn ime_session() {
     assert!(!commit_allowed(Some(1), 2, true));
     assert!(!commit_allowed(None, 1, false));
 }
+
+#[derive(Default)]
+pub struct Held(Vec<PhysicalKey>);
+impl Held {
+    pub fn accept(&mut self, key: PhysicalKey, down: bool, repeat: bool) -> bool {
+        if !down {
+            self.0.retain(|&held| held != key);
+            return true;
+        }
+        let held = self.0.contains(&key);
+        if repeat {
+            return held;
+        }
+        if !held {
+            self.0.push(key);
+        }
+        true
+    }
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+#[test]
+fn repeats_require_a_new_press_after_reset() {
+    let mut held = Held::default();
+    let key = PhysicalKey::Code(winit::keyboard::KeyCode::KeyC);
+    assert!(held.accept(key, true, false));
+    assert!(held.accept(key, true, true));
+    held.clear();
+    assert!(!held.accept(key, true, true));
+    assert!(held.accept(key, true, false));
+    assert!(held.accept(key, false, false));
+    assert!(!held.accept(key, true, true));
+}

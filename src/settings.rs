@@ -110,8 +110,6 @@ impl App {
     pub fn open_settings(&mut self) {
         self.focus(false);
         self.reset_input();
-        self.drag = None;
-        self.scrubbing = false;
         self.settings = Some(Box::new(Settings {
             form: Form::new(&self.path),
             graphics: None,
