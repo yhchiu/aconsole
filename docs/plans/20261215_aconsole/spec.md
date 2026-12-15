@@ -103,7 +103,10 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 | 操作 | 設定欄位 | 預設快捷鍵 |
 |---|---|---|
-| 複製選取文字、貼上 | `copy`、`paste` | `Ctrl+Shift+C`、`Ctrl+Shift+V` |
+| 以預設格式複製選取文字、貼上 | `copy`、`paste` | `Ctrl+Shift+C`、`Ctrl+Shift+V` |
+| 複製為純文字 | `copy_plain` | `Ctrl+Shift+1` |
+| 複製為帶 ANSI 控制碼的文字 | `copy_ansi` | `Ctrl+Shift+2` |
+| 複製為 HTML | `copy_html` | `Ctrl+Shift+3` |
 | 新增、關閉目前分頁 | `new_tab`、`close_tab` | `Ctrl+Shift+T`、`Ctrl+Shift+W` |
 | 複製目前分頁 | `duplicate_tab` | `Ctrl+Shift+D` |
 | 上一頁、下一頁 | `previous_tab`、`next_tab` | `Ctrl+Shift+Tab`、`Ctrl+Tab` |
@@ -154,7 +157,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 | 自動折行（soft wrap） | 直接接續文字，不插入換行、空格或縮排。 |
 | 真正的換行（hard break） | 每個實際行界保留一次，包含空白行與剛好填滿欄寬後的換行。 |
 | 選取部分長行 | 只複製選取內容，正向與反向拖選結果相同。不自行加上結尾換行。 |
-| 寬字元、組合字元、ANSI 樣式 | 保留文字與有意義的空白，排除寬字元的佔位格及樣式控制碼。 |
+| 寬字元、組合字元、ANSI 樣式 | 保留文字與有意義的空白，排除寬字元的佔位格及原始控制碼。樣式依 COPY-05 由格線屬性重建。 |
 
 一般畫面、回捲區與替代畫面（alternate screen）均適用。Windows PowerShell、PowerShell 7、Git Bash、Linux shell 和 tmux 都要通過。縮放視窗後重新選取仍可辨識的同一段文字，結果須一致。比對時允許 Windows 的 CRLF 與 Linux 的 LF 表示同一個實際換行。
 
@@ -170,6 +173,22 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 2. **tmux 選取**。開啟 tmux mouse mode 後，不按 `Shift` 交由 tmux 選取。收到有效的 OSC 52 剪貼簿寫入請求時，將解碼的 UTF-8 內容寫入本機系統剪貼簿，保留 tmux 傳來的行界。
 
 預設僅允許視窗有焦點時的目前分頁寫入 OSC 52。可用 `clipboard.osc52_background` 允許背景寫入，總開關 `osc52_write = false` 優先。拒絕的請求不得等到切頁後重放。禁止程式透過 OSC 52 讀取本機剪貼簿。拒絕格式錯誤、解碼失敗或超出上限的請求，保留原有剪貼簿內容，後續正常輸出須能繼續顯示。
+
+### COPY-05　複製格式與結果提示
+
+`clipboard.default_copy_format` 決定 `copy` 的格式，預設為 `plain`。三個專用動作可各自改綁或解除，指定格式只對當次複製生效。以下規則適用於本機選取，包含在 tmux 內按住 `Shift` 拖選。遠端 OSC 52 依 COPY-02 寫入原文，不套用本機格式。
+
+| 設定值 | 專用動作 | 剪貼簿內容 |
+|---|---|---|
+| `plain` | `copy_plain` | 純文字，移除樣式。 |
+| `ansi` | `copy_ansi` | 文字中僅加入重建樣式所需的 ANSI SGR 控制碼，樣式結束時重設。排除游標操作、OSC、DCS 等其他控制序列。 |
+| `html` | `copy_html` | 以系統剪貼簿的 HTML 格式提供保留空白與換行的富文字，同時提供純文字給終端等純文字接收端。跳脫文字中的 HTML 特殊字元，僅使用程式產生的標記與樣式。 |
+
+三種格式共用 COPY-01 的邏輯行及 SELECT-01 的矩形選取規則。ANSI 與 HTML 至少保留前景色、背景色、粗體及底線。移除樣式後的文字須與 `plain` 一致。將含 ESC 的 ANSI 文字貼回 aconsole 時仍依 PASTE-02 拒絕。
+
+按一般或專用複製快捷鍵後，剪貼簿寫入成功才在視窗內以高對比文字提示約 2 秒，例如「已複製為純文字」、「已複製為 ANSI 文字」或「已複製為 HTML」。提示依介面語言顯示，不搶焦點、不攔截輸入、不顯示複製內容。連續操作以最新結果取代舊提示並重新計時。
+
+沒有選取、超限、格式不可用或寫入失敗時，明確提示原因，不顯示成功或自行降級。空選取與超限時保留原剪貼簿。
 
 ### PASTE-01　可配置的滑鼠貼上
 
@@ -234,6 +253,7 @@ scroll_to_bottom_on_output = false
 show_scrollbar = "auto"
 
 [clipboard]
+default_copy_format = "plain"
 osc52_write = true
 osc52_background = false
 confirm_multiline_paste = true
@@ -253,6 +273,9 @@ close_tab = "Ctrl+Shift+W"
 next_tab = "Ctrl+Tab"
 previous_tab = "Ctrl+Shift+Tab"
 copy = "Ctrl+Shift+C"
+copy_plain = "Ctrl+Shift+1"
+copy_ansi = "Ctrl+Shift+2"
+copy_html = "Ctrl+Shift+3"
 paste = "Ctrl+Shift+V"
 search = "Ctrl+Shift+F"
 
@@ -289,6 +312,7 @@ max_mib_total = 128
 
 - 分頁列或按鈕位置不在對應選項中，或編號格式缺少、重複或使用未知的佔位符。
 - 快捷鍵格式錯誤、綁定衝突、指定的鍵位檔無法載入，或 `keys.select_tab` 使用 1 至 19 以外的序號。
+- `default_copy_format` 使用 `plain`、`ansi`、`html` 以外的值。
 - `paste_buttons` 為空、重複或包含 `right`、`middle` 以外的值。尺寸、字級、行距、滾動列數、貼上門檻及回捲上限須為正數。
 - TOML 語法或型別錯誤、列舉值無效、預設 Profile 或快捷鍵指向未定義的 Profile。
 
@@ -351,7 +375,8 @@ powershell = "Ctrl+Shift+P"
 |---|---|
 | GUI 事件 | 同一視窗只保留最新待處理尺寸，重繪依 MEM-01 合併。鍵盤、貼上及關閉事件保持順序。 |
 | 搜尋與選取 | 搜尋分批掃描，限制命中索引數量，按需繼續。選取以範圍表示，不複製整份歷史，不保留已淘汰的列。 |
-| 剪貼簿 | 本機單次複製或貼上最多 8 MiB UTF-8，超限提示且不截斷送出。每頁同時只保留一份待貼內容，預覽與傳送共用有界暫存，分段送入 PTY 並計入待寫預算。OSC 52 仍用 1 MiB 上限。 |
+| 本機複製 | 單次最多 8 MiB，依輸出格式的 UTF-8 位元組計算，含 ANSI 控制碼或 HTML 標記與附帶的純文字。編碼時即檢查上限，超限停止並提示，不截斷寫入。 |
+| 貼上與遠端複製 | 本機單次貼上最多 8 MiB UTF-8，超限提示且不截斷送出。每頁同時只保留一份待貼內容，預覽與傳送共用有界暫存，分段送入 PTY 並計入待寫預算。OSC 52 仍用 1 MiB 上限。 |
 | 標題與快取 | 每頁標題最多 1,024 個 UTF-8 位元組，於字元邊界截斷。超連結與字型遞補快取分別設定容量、項目數上限及淘汰規則。測試可讀取預算、目前用量、最高水位與淘汰數。 |
 
 生產端過快時須限制新增工作，不得把積壓搬到其他無界佇列。首版提供可供測試讀取的統計，不要求診斷面板。
@@ -384,8 +409,8 @@ powershell = "Ctrl+Shift+P"
 | TAB-07 | 背景活動提示 | 以不同標記區分新輸出、Bell 及程式結束，不搶焦點。查看後清除。背景頁正常退出若自動關閉，以一次性提示告知。 |
 | TAB-08 | 分頁色彩 | 可指定單頁的顏色，隨工作階段移動，不遮蔽焦點及活動標記。 |
 | LINK-01 | URL 與 OSC 8 | 辨識普通文字 URL 及 OSC 8 連結，顯示實際目的地。僅在使用者 `Ctrl+點擊` 時透過系統瀏覽器開啟 HTTP 或 HTTPS。 |
-| COPY-03 | 選取後自動複製 | 可設定，預設關閉。只在本機非空選取完成時寫入一次，仍遵守複製上限。 |
-| COPY-04 | 複製目前畫面 | 以可綁定動作複製目前可見的終端文字，沿用 COPY-01，排除分頁列、覆蓋介面及不可見歷史。 |
+| COPY-03 | 選取後自動複製 | 可設定，預設關閉。只在本機非空選取完成時以預設格式寫入一次，仍遵守複製上限。 |
+| COPY-04 | 複製目前畫面 | 以可綁定動作按預設格式複製目前可見的終端文字，沿用 COPY-01、COPY-05，排除分頁列、覆蓋介面及不可見歷史。 |
 | FIND-02 | 正規表示式搜尋 | 額外提供正規表示式模式，預設保持純文字。顯示無效表示式錯誤，支援取消，遵守 MEM-02。 |
 | CFG-02 | 設定檔熱載入 | 偵測主檔與鍵位檔變動，驗證通過後一次套用。錯誤時保留上一組有效設定。外觀與鍵位即時生效，啟動參數、目錄及環境僅影響新頁。 |
 | CLI-01 | 命令列啟動 | 支援 `--config`、`--profile`、`--working-directory`、`--title`、`-e 程式 參數…`。明確參數優先，`-e` 後整段原樣傳遞給子行程，不另經 shell 重解。參數無效時顯示錯誤。 |
