@@ -140,6 +140,10 @@ impl App {
     }
     pub fn click(&mut self, button: MouseButton, down: bool) {
         if !down {
+            if self.drag.is_some() {
+                self.drop_tab();
+                return;
+            }
             if let Some((code, sgr)) = self.report.take() {
                 self.mouse(code, true, sgr)
             }

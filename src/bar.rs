@@ -116,7 +116,14 @@ impl App {
             (Some(Hit::New), MouseButton::Right) => self.popup(6, self.pointer.0, self.pointer.1),
             (Some(Hit::New), MouseButton::Left) => self.act("new_tab"),
             (Some(Hit::Close), MouseButton::Left) => self.act("close_tab"),
-            (Some(Hit::Tab(i)), MouseButton::Left) => self.activate(i),
+            (Some(Hit::Tab(i)), MouseButton::Left) => {
+                self.drag = Some(Drag {
+                    id: self.tabs[i].id,
+                    origin: self.pointer,
+                    moved: false,
+                    next: Instant::now(),
+                })
+            }
             _ => (),
         }
     }
@@ -136,6 +143,15 @@ impl App {
                     if i == self.index {
                         c.rect(x, y, w, h, ACTIVE);
                         c.rect(x, y + h - 2, w, 2, [110, 215, 220])
+                    }
+                    if self.drag.as_ref().is_some_and(|d| d.moved)
+                        && Rect(x, y, w, h).contains(self.pointer)
+                    {
+                        if bar.vertical {
+                            c.rect(x, y, w, 3, FG)
+                        } else {
+                            c.rect(x, y, 3, h, FG)
+                        }
                     }
                     let prefix = if self.c.tabs.show_numbers {
                         self.c
@@ -181,4 +197,70 @@ fn buttons() {
             }
         }
     }
+}
+pub struct Drag {
+    pub id: u64,
+    pub origin: (u32, u32),
+    pub moved: bool,
+    pub next: Instant,
+}
+fn reorder<T>(list: &mut Vec<T>, from: usize, to: usize) {
+    let item = list.remove(from);
+    list.insert(to, item)
+}
+impl App {
+    pub fn drop_tab(&mut self) {
+        let Some(d) = self.drag.take() else { return };
+        self.dirty = true;
+        if let Some(Hit::Tab(to)) = self.hit()
+            && let Some(from) = self.tabs.iter().position(|t| t.id == d.id)
+        {
+            if !d.moved {
+                self.activate(from);
+                return;
+            }
+            let active = self.active().id;
+            reorder(&mut self.tabs, from, to);
+            self.index = self.tabs.iter().position(|t| t.id == active).unwrap();
+        }
+    }
+    pub fn drag_tick(&mut self, next: &mut Option<Instant>) {
+        let Some(d) = &self.drag else { return };
+        if !d.moved || self.tabs.is_empty() {
+            return;
+        }
+        let b = self.bar();
+        if !b.area.contains(self.pointer) {
+            return;
+        }
+        let Rect(x, y, w, h) = b.area;
+        let (p, len) = if b.vertical {
+            (self.pointer.1 - y, h)
+        } else {
+            (self.pointer.0 - x, w)
+        };
+        let dir = if p < 24 {
+            -1
+        } else if p + 36 > len {
+            1
+        } else {
+            return;
+        };
+        let d = self.drag.as_mut().unwrap();
+        if d.next <= Instant::now() {
+            self.offset = self
+                .offset
+                .saturating_add_signed(dir)
+                .min(self.tabs.len() - 1);
+            d.next = Instant::now() + Duration::from_millis(120);
+            self.dirty = true;
+        }
+        *next = Some(d.next)
+    }
+}
+#[test]
+fn order() {
+    let mut v: Vec<_> = (1..=20).collect();
+    reorder(&mut v, 19, 0);
+    assert_eq!(&v[..3], &[20, 1, 2]);
 }

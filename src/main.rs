@@ -1,3 +1,4 @@
+use std::time::{Duration, Instant};
 mod bar;
 use aconsole::launch::{directory, local};
 mod menu;
@@ -74,6 +75,7 @@ impl Tab {
     }
 }
 struct App {
+    drag: Option<bar::Drag>,
     offset: usize,
     lost: Arc<AtomicBool>,
     failed: bool,
@@ -195,6 +197,12 @@ impl App {
         }
     }
     fn motion(&mut self) {
+        if let Some(d) = &mut self.drag {
+            d.moved |=
+                d.origin.0.abs_diff(self.pointer.0) + d.origin.1.abs_diff(self.pointer.1) > 5;
+            self.dirty = true;
+            return;
+        }
         if self.report.is_none() && self.bar().area.contains(self.pointer) {
             return;
         }
@@ -288,6 +296,10 @@ impl App {
         }
     }
     fn key(&mut self, k: &str, text: &str) {
+        if k == "escape" && self.drag.take().is_some() {
+            self.dirty = true;
+            return;
+        }
         if self.failed && k == "f5" {
             self.failed = false;
             self.dirty = true;
@@ -609,6 +621,7 @@ impl ApplicationHandler<()> for App {
             }
             WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
             WindowEvent::Focused(f) => {
+                self.drag = None;
                 self.focused = f;
                 self.focus(f);
                 self.menu = None;
@@ -632,6 +645,12 @@ impl ApplicationHandler<()> for App {
         }
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let mut next = None;
+        self.drag_tick(&mut next);
+        el.set_control_flow(
+            next.map(winit::event_loop::ControlFlow::WaitUntil)
+                .unwrap_or(winit::event_loop::ControlFlow::Wait),
+        );
         if self.tabs.is_empty() {
             el.exit()
         } else if self.dirty
@@ -670,6 +689,7 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        drag: None,
         offset: 0,
         lost: Arc::default(),
         failed: false,
