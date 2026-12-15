@@ -1,3 +1,4 @@
+use aconsole::launch::{directory, local};
 mod menu;
 use menu::Menu;
 use winit::event::MouseButton;
@@ -32,6 +33,7 @@ use winit::{
     window::{Window, WindowId},
 };
 struct Tab {
+    dir: Option<String>,
     id: u64,
     screen: Screen,
     budget: Budget,
@@ -40,8 +42,11 @@ struct Tab {
     error: Option<String>,
 }
 impl Tab {
-    fn start(c: &Config, size: Size, w: Wake, name: Option<&str>) -> Self {
-        let (shell, cmd) = c.command(name);
+    fn start(c: &Config, size: Size, w: Wake, name: Option<&str>, cwd: Option<PathBuf>) -> Self {
+        let (shell, mut cmd) = c.command(name);
+        if let Some(path) = directory(c, name, cwd) {
+            cmd.cwd(path)
+        }
         let result = Session::start(cmd, size, w);
         let mut screen = Screen::new(
             size,
@@ -58,6 +63,7 @@ impl Tab {
         let error = result.as_ref().err().cloned();
         Self {
             id: next_id(),
+            dir: None,
             screen,
             budget,
             io: result.ok(),
@@ -97,9 +103,19 @@ struct App {
     hidden: bool,
 }
 impl App {
+    fn cwd(&self) -> Option<PathBuf> {
+        let t = self.active();
+        let pid = t.io.as_ref()?.pid;
+        local(pid, t.dir.as_deref()).or_else(|| local(pid, None))
+    }
     fn new_tab(&mut self, name: Option<&str>) {
-        self.tabs
-            .push(Tab::start(&self.c, self.size, self.wake.clone(), name));
+        self.tabs.push(Tab::start(
+            &self.c,
+            self.size,
+            self.wake.clone(),
+            name,
+            self.cwd(),
+        ));
         self.index = self.tabs.len() - 1;
     }
     fn focus(&mut self, f: bool) {
@@ -212,7 +228,7 @@ impl App {
         self.notice.clear();
         self.dirty = true;
         if self.active().error.is_some() && k == "enter" {
-            let t = Tab::start(&self.c, self.size, self.wake.clone(), None);
+            let t = Tab::start(&self.c, self.size, self.wake.clone(), None, self.cwd());
             *self.tab() = t;
             return;
         }
@@ -247,6 +263,9 @@ impl App {
             if !bytes.is_empty() {
                 t.screen.feed(&bytes);
                 let mut ev = std::mem::take(&mut *t.screen.events.0.borrow_mut());
+                if ev.directory.is_some() {
+                    t.dir = ev.directory.take()
+                }
                 if let Some(s) = ev.title.take() {
                     t.title = history::title(&s);
                     self.dirty = true
@@ -575,7 +594,13 @@ fn main() {
     );
     let notice = error.map(|e| lang.error(true, &e)).unwrap_or_default();
     let size = Size(c.window.initial_columns, c.window.initial_rows);
-    let tabs = vec![Tab::start(&c, size, wake.clone(), None)];
+    let tabs = vec![Tab::start(
+        &c,
+        size,
+        wake.clone(),
+        None,
+        std::env::current_dir().ok(),
+    )];
     let mut app = App {
         lost: Arc::default(),
         failed: false,
