@@ -44,6 +44,7 @@ large_paste_threshold = 65536
 
 [keys]
 show_menu = "Ctrl+Shift+M"
+settings = ""
 show_config_path = ""
 about = ""
 diagnostics = "Ctrl+Shift+I"

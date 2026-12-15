@@ -49,6 +49,7 @@ impl Config {
         }
         let (en, zh) = match k {
             "show_menu" => ("Menu", "選單"),
+            "settings" => ("Preferences", "偏好設定"),
             "show_config_path" => ("Configuration path", "設定檔路徑"),
             "about" => ("About aconsole", "關於 aconsole"),
             "diagnostics" => ("Resource usage", "資源診斷"),

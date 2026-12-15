@@ -9,6 +9,7 @@ mod link;
 mod paste;
 mod reload;
 mod selection;
+mod settings;
 use std::time::{Duration, Instant};
 mod bar;
 use aconsole::launch::{directory, local};
@@ -114,6 +115,7 @@ impl Tab {
     }
 }
 struct App {
+    settings: Option<Box<settings::Settings>>,
     composition: Option<u64>,
     recovery: Recovery,
     normal: Option<geometry::Geometry>,
@@ -222,7 +224,7 @@ impl App {
         }
         if ended.contains(&id) {
             self.reset_input();
-            if !self.tabs.is_empty() {
+            if !self.tabs.is_empty() && self.settings.is_none() {
                 self.focus(true)
             }
         }
@@ -452,6 +454,7 @@ impl App {
             k if k.starts_with("new_tab_profile.") => {
                 self.new_tab(k.strip_prefix("new_tab_profile."))
             }
+            "settings" => self.open_settings(),
             "show_menu" => self.heading(0),
             "show_config_path" => self.notice = self.path.display().to_string(),
             "about" => self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION")),
@@ -584,12 +587,15 @@ impl App {
                 let mut ev = std::mem::take(&mut *t.screen.events.0.borrow_mut());
                 if i != self.index {
                     let mark = activity(t.activity, ev.bell, false);
-                    self.dirty |= mark != t.activity;
+                    self.dirty |= self.settings.is_none() && mark != t.activity;
                     t.activity = mark;
                 }
                 if let Some(raw) = ev.clipboard.take()
-                    && let Some(data) =
-                        clipboard::remote(&raw, &self.c.clipboard, i == self.index && self.focused)
+                    && let Some(data) = clipboard::remote(
+                        &raw,
+                        &self.c.clipboard,
+                        i == self.index && self.focused && self.settings.is_none(),
+                    )
                 {
                     remote = Some(data)
                 }
@@ -598,7 +604,7 @@ impl App {
                 }
                 if let Some(s) = ev.title.take() {
                     t.title = history::title(&s);
-                    self.dirty = true
+                    self.dirty |= self.settings.is_none()
                 }
                 if !ev.reply.is_empty() {
                     io.input.push(ev.reply.as_bytes());
@@ -609,7 +615,7 @@ impl App {
                     h.max_mib_per_tab.saturating_mul(MIB),
                     h.max_lines_per_tab,
                 );
-                self.dirty |= i == self.index;
+                self.dirty |= self.settings.is_none() && i == self.index;
                 if io.output.stats().0 != 0 {
                     (self.wake)()
                 }
@@ -712,7 +718,9 @@ impl App {
             return;
         }
         let win = self.window.as_ref().unwrap().clone();
-        let label = if let Some(e) = &self.active().error {
+        let label = if self.settings.is_some() {
+            self.lang.tr("Settings", "設定").into()
+        } else if let Some(e) = &self.active().error {
             self.lang.error(false, e)
         } else if !self.notice.is_empty() {
             self.notice.clone()
@@ -721,6 +729,7 @@ impl App {
         };
         win.set_title(&format!("aconsole — {label}"));
         if self.gpu.is_none() {
+            self.reset_settings_gpu();
             match Pixels::new(
                 ext.width,
                 ext.height,
@@ -754,8 +763,13 @@ impl App {
             }
         }
         let mut g = self.gpu.take().unwrap();
-        self.paint(g.frame_mut());
-        if g.render().is_ok() {
+        let result = if self.settings.is_some() {
+            self.paint_settings(&win, &g)
+        } else {
+            self.paint(g.frame_mut());
+            g.render()
+        };
+        if result.is_ok() {
             self.recovery = Recovery::default();
             if let Some((start, true)) = self.timing {
                 println!("submit_us {}", start.elapsed().as_micros());
@@ -912,6 +926,7 @@ impl App {
 }
 impl ApplicationHandler<()> for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.settings = None;
         self.save_window();
         // EGL destroys Wayland proxies during drop. Keep the event loop and
         // its display connection alive until graphics and window teardown finish.
@@ -961,6 +976,9 @@ impl ApplicationHandler<()> for App {
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         if self.tabs.is_empty() {
             el.exit();
+            return;
+        }
+        if self.settings_event(&e) {
             return;
         }
         match e {
@@ -1026,7 +1044,9 @@ impl ApplicationHandler<()> for App {
                         self.dialog = None
                     }
                 }
-                self.focus(f);
+                if self.settings.is_none() {
+                    self.focus(f);
+                }
                 self.menu = None;
                 self.dirty = true;
             }
@@ -1060,7 +1080,9 @@ impl ApplicationHandler<()> for App {
         self.scroll_tick(&mut next);
         self.reload(&mut next);
         self.measure(&mut next);
+        self.settings_tick(&mut next);
         if !self.failed
+            && self.settings.is_none()
             && self.c.cursor.blink
             && self.focused
             && !self.hidden
@@ -1133,6 +1155,7 @@ fn main() {
     first.name = cli.title;
     let tabs = vec![first];
     let mut app = App {
+        settings: None,
         composition: None,
         recovery: Recovery::default(),
         normal: None,

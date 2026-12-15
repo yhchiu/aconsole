@@ -138,3 +138,28 @@ fn truecolor() {
     assert_eq!(rgb(Color::Indexed(1), &p), [8, 7, 6]);
     assert_eq!(rgb(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), &p), [1, 2, 3]);
 }
+
+impl Fonts {
+    pub fn settings_font(&mut self) -> Option<egui::FontData> {
+        let db = self.system.get_or_insert_with(FontSystem::new).db();
+        for family in [
+            "Microsoft JhengHei",
+            "Noto Sans CJK TC",
+            "Noto Sans TC",
+            "Noto Sans CJK SC",
+            "Microsoft YaHei",
+        ] {
+            if let Some(id) = db.query(&cosmic_text::fontdb::Query {
+                families: &[Family::Name(family)],
+                ..Default::default()
+            }) {
+                return db.with_face_data(id, |bytes, index| {
+                    let mut data = egui::FontData::from_owned(bytes.to_vec());
+                    data.index = index;
+                    data
+                });
+            }
+        }
+        None
+    }
+}

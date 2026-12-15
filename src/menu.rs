@@ -33,7 +33,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         }
         7 => return (1..=19).map(|i| format!("select_tab.{i}")).collect(),
         2 => "zoom_in zoom_out zoom_reset fullscreen",
-        4 => "show_config_path toggle_passthrough",
+        4 => "settings show_config_path toggle_passthrough",
         5 => "diagnostics about",
         _ => "",
     }
@@ -270,4 +270,16 @@ fn edit_actions() {
             assert!(!c.label(&k, Lang(true)).is_empty())
         }
     }
+}
+
+#[test]
+fn preferences_leave_profile_shortcuts_available() {
+    let c =
+        Config::parse("[profiles.demo]\nprogram='sh'\n[keys.new_tab_profile]\ndemo='Ctrl+Shift+P'")
+            .unwrap();
+    assert!(entries(4, &c).iter().any(|s| s == "settings"));
+    assert_eq!(c.shortcut("settings", false), "");
+    assert_eq!(c.shortcut("new_tab_profile.demo", false), "ctrl+shift+p");
+    let c = Config::parse("[keys]\nsettings='F9'").unwrap();
+    assert_eq!(c.bindings["f9"], "settings");
 }
