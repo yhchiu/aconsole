@@ -1,0 +1,193 @@
+use super::*;
+pub const PANEL: Rgb = [35, 44, 58];
+pub const HEAD: [(&str, &str); 6] = [
+    ("File", "檔案"),
+    ("Edit", "編輯"),
+    ("View", "檢視"),
+    ("Tabs", "分頁"),
+    ("Settings", "設定"),
+    ("Help", "說明"),
+];
+pub struct Menu {
+    pub id: u64,
+    pub root: usize,
+    pub x: u32,
+    pub y: u32,
+    pub at: usize,
+    pub parent: Option<(usize, usize)>,
+    pub items: Vec<String>,
+}
+fn entries(n: usize, _c: &Config) -> Vec<String> {
+    match n {
+        2 => "zoom_in zoom_out zoom_reset",
+        4 => "show_config_path",
+        5 => "about",
+        _ => "",
+    }
+    .split_whitespace()
+    .map(String::from)
+    .collect()
+}
+impl Menu {
+    fn layout(&self, ext: PhysicalSize<u32>, cw: u32, ch: u32) -> (u32, u32, u32, usize, usize) {
+        let width = (cw * 46).min(ext.width);
+        let count = self
+            .items
+            .len()
+            .min((ext.height / ch).saturating_sub(1).max(1) as usize);
+        (
+            self.x.min(ext.width - width),
+            self.y.min(ext.height.saturating_sub(count as u32 * ch)),
+            width,
+            self.at.saturating_sub(count.saturating_sub(1)),
+            count,
+        )
+    }
+}
+impl App {
+    pub fn enabled(&self, k: &str) -> bool {
+        let t = self.active();
+        let term = &t.screen.term;
+        aconsole::action::Action::new(self.menu.as_ref().map_or(t.id, |m| m.id), k).enabled(
+            t.id,
+            self.tabs.len(),
+            term.selection.is_some(),
+            alacritty_terminal::grid::Dimensions::history_size(term.grid()) > 0,
+        )
+    }
+    pub fn popup(&mut self, n: usize, x: u32, y: u32) {
+        let items = entries(n, &self.c);
+        let at = items.iter().position(|k| self.enabled(k)).unwrap_or(0);
+        self.menu = Some(Menu {
+            id: self.active().id,
+            root: n,
+            x,
+            y,
+            items,
+            at,
+            parent: None,
+        });
+        self.dirty = true
+    }
+    pub fn heading(&mut self, n: usize) {
+        self.popup(n, n as u32 * 9 * self.cell.0, self.cell.1)
+    }
+    pub fn navigate(&mut self, k: &str) {
+        let Some(mut m) = self.menu.take() else {
+            return;
+        };
+        self.dirty = true;
+        if m.id != self.active().id {
+            return;
+        }
+        match k {
+            "escape" | "left" if m.parent.is_some() => {
+                let (n, at) = m.parent.unwrap();
+                self.popup(n, m.x, m.y);
+                self.menu.as_mut().unwrap().at = at;
+                return;
+            }
+            "escape" => return,
+            "left" | "right" if m.root < 6 => {
+                self.heading((m.root + if k == "left" { 5 } else { 1 }) % 6);
+                return;
+            }
+            "up" | "down" => {
+                let len = m.items.len();
+                for _ in 0..len {
+                    m.at = (m.at + if k == "up" { len - 1 } else { 1 }) % len;
+                    if self.enabled(&m.items[m.at]) {
+                        break;
+                    }
+                }
+            }
+            "enter" => {
+                if let Some(a) = m.items.get(m.at)
+                    && self.enabled(a)
+                {
+                    self.act(a);
+                    return;
+                }
+            }
+            _ => (),
+        }
+        self.menu = Some(m)
+    }
+    pub fn click(&mut self, button: MouseButton, down: bool) {
+        if !down {
+            return;
+        }
+        let (x, y) = self.pointer;
+        let (cw, ch) = self.cell;
+        if y < ch && (self.c.ui.show_menu_bar || self.menu.as_ref().is_some_and(|m| m.root < 6)) {
+            let n = (x / (9 * cw)) as usize;
+            if n < 6 {
+                self.heading(n)
+            } else {
+                self.menu = None;
+                self.dirty = true
+            }
+            return;
+        }
+        if let Some(m) = &mut self.menu {
+            let (left, top, w, start, count) = m.layout(self.extent, cw, ch);
+            if button == MouseButton::Left
+                && x >= left
+                && x < left + w
+                && y >= top
+                && y < top + ch * count as u32
+            {
+                m.at = start + ((y - top) / ch) as usize;
+                self.navigate("enter")
+            } else {
+                self.menu = None;
+                self.dirty = true
+            }
+        }
+    }
+    pub fn draw_menu(&self, c: &mut Canvas) {
+        let (cw, ch) = self.cell;
+        if self.c.ui.show_menu_bar || self.menu.as_ref().is_some_and(|m| m.root < 6) {
+            c.rect(0, 0, c.width, ch, PANEL);
+            for (i, (en, zh)) in HEAD.iter().enumerate() {
+                let x = i as u32 * cw * 9;
+                if self.menu.as_ref().is_some_and(|m| m.root == i) {
+                    c.rect(x, 0, 9 * cw, ch, ACTIVE)
+                }
+                c.text(x + cw, 0, self.lang.tr(en, zh), FG);
+            }
+        }
+        if let Some(m) = &self.menu {
+            let (x, y, w, start, count) = m.layout(self.extent, cw, ch);
+            for (i, k) in m.items.iter().enumerate().skip(start).take(count) {
+                let top = y + (i - start) as u32 * ch;
+                c.rect(x, top, w, ch, if i == m.at { ACTIVE } else { PANEL });
+                let color = if self.enabled(k) { FG } else { [133, 141, 155] };
+                let key = self.c.shortcut(k, false);
+                c.text(x + cw, top, &self.c.label(k, self.lang), color);
+                c.text(
+                    x + w.saturating_sub((key.len() + 2) as u32 * cw),
+                    top,
+                    &key,
+                    color,
+                );
+            }
+        }
+    }
+}
+#[test]
+fn clamp() {
+    let m = Menu {
+        id: 1,
+        root: 2,
+        x: 600,
+        y: 200,
+        at: 0,
+        parent: None,
+        items: entries(2, &Config::safe()),
+    };
+    assert_eq!(
+        m.layout(PhysicalSize::new(600, 200), 10, 20),
+        (140, 140, 460, 0, 3)
+    );
+}

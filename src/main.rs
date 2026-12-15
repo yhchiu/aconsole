@@ -1,3 +1,6 @@
+mod menu;
+use menu::Menu;
+use winit::event::MouseButton;
 mod input;
 use winit::{dpi::PhysicalPosition, event::Ime, keyboard::ModifiersState as Mods};
 mod draw;
@@ -64,6 +67,8 @@ impl Tab {
     }
 }
 struct App {
+    menu: Option<Menu>,
+    pointer: (u32, u32),
     mods: Mods,
     preedit: String,
     base: f32,
@@ -100,6 +105,9 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "show_menu" => self.heading(0),
+            "show_config_path" => self.notice = self.path.display().to_string(),
+            "about" => self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION")),
             "zoom_in" | "zoom_out" | "zoom_reset" => {
                 self.c.font.size = match key {
                     "zoom_in" => (self.c.font.size + 1.).min(96.),
@@ -112,6 +120,10 @@ impl App {
         }
     }
     fn key(&mut self, k: &str, text: &str) {
+        if self.menu.is_some() {
+            self.navigate(k);
+            return;
+        }
         self.notice.clear();
         self.dirty = true;
         if self.active().error.is_some() && k == "enter" {
@@ -201,7 +213,9 @@ impl App {
         }
         let size = Size(
             (ext.width / self.cell.0).max(2) as usize,
-            (ext.height / self.cell.1).max(1) as usize,
+            (ext.height / self.cell.1)
+                .saturating_sub(self.c.ui.show_menu_bar as u32)
+                .max(1) as usize,
         );
         if size != self.size {
             self.size = size;
@@ -254,6 +268,7 @@ impl App {
     }
     fn paint(&mut self, frame: &mut [u8]) {
         let (cw, ch) = self.cell;
+        let mut fonts = std::mem::take(&mut self.fonts);
         let mut canvas = Canvas {
             buf: frame,
             width: self.extent.width,
@@ -261,7 +276,7 @@ impl App {
             cw,
             ch,
             dpi: self.dpi,
-            fonts: &mut self.fonts,
+            fonts: &mut fonts,
             font: &self.c.font,
         };
         canvas.rect(0, 0, canvas.width, canvas.height, BG);
@@ -273,7 +288,8 @@ impl App {
             let cell = item.cell;
             let col = item.point.column.0;
             let x = col as u32 * canvas.cw;
-            let y = (item.point.line.0 + grid.display_offset() as i32) as u32 * canvas.ch;
+            let y = self.c.ui.show_menu_bar as u32 * ch
+                + (item.point.line.0 + grid.display_offset() as i32) as u32 * canvas.ch;
             let (mut fg, mut bg) = (rgb(cell.fg), rgb(cell.bg));
             if cell.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg)
@@ -310,7 +326,8 @@ impl App {
         }
         let cursor = grid.cursor.point;
         let x = cursor.column.0 as u32 * cw;
-        let y = (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
+        let y = self.c.ui.show_menu_bar as u32 * ch
+            + (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
         if let Some(w) = &self.window {
             w.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(cw, ch))
         }
@@ -327,6 +344,8 @@ impl App {
             canvas.rect(0, 0, canvas.width, ch, ACTIVE);
             canvas.text(4, 0, &label, FG);
         }
+        self.draw_menu(&mut canvas);
+        self.fonts = fonts;
     }
 }
 impl ApplicationHandler<()> for App {
@@ -336,7 +355,7 @@ impl ApplicationHandler<()> for App {
         }
         let ext = PhysicalSize::new(
             self.cell.0 * self.size.0 as u32,
-            self.cell.1 * self.size.1 as u32,
+            self.cell.1 * (self.size.1 as u32 + self.c.ui.show_menu_bar as u32),
         );
         let w = Arc::new(
             el.create_window(Window::default_attributes().with_inner_size(ext))
@@ -381,6 +400,14 @@ impl ApplicationHandler<()> for App {
                 &input::name(event.physical_key),
                 event.text.as_deref().unwrap_or(""),
             ),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = (position.x as u32, position.y as u32)
+            }
+            WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
+            WindowEvent::Focused(false) => {
+                self.menu = None;
+                self.dirty = true;
+            }
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => {
                 self.pending = Some(s);
@@ -427,6 +454,8 @@ fn main() {
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let tabs = vec![Tab::start(&c, size, wake.clone())];
     let mut app = App {
+        menu: None,
+        pointer: (0, 0),
         mods: Mods::empty(),
         preedit: String::new(),
         base: c.font.size,
