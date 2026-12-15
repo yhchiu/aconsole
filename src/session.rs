@@ -88,17 +88,22 @@ impl Session {
         thread::spawn(move || {
             let mut scratch = [0; 8192];
             loop {
-                let n = if closed.load(Ordering::Acquire) {
+                let draining = closed.load(Ordering::Acquire);
+                let n = if draining {
                     std::io::Read::read(&mut reader, &mut scratch)
                 } else {
                     output.read(&mut reader)
                 };
                 match n {
+                    Ok(0) if !draining && closed.load(Ordering::Acquire) => continue,
                     Ok(0) => break,
+                    Ok(_) if draining => continue,
                     Ok(_) => w(),
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(e) => {
-                        if !cfg!(unix) || e.raw_os_error() != Some(5) {
+                        if !(cfg!(unix) && e.raw_os_error() == Some(5)
+                            || cfg!(windows) && e.kind() == std::io::ErrorKind::BrokenPipe)
+                        {
                             state.lock().unwrap().failure = Some(e.to_string());
                         }
                         break;

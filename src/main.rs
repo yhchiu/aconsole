@@ -549,9 +549,8 @@ impl App {
             if t.paste.as_mut().is_some_and(|p| p.pump(&io.input)) {
                 t.paste = None
             }
-            let bytes = io.output.take(if i == self.index { 32768 } else { 8192 });
-            if !bytes.is_empty() {
-                t.screen.feed(&bytes);
+            let max = if i == self.index { 32768 } else { 8192 };
+            if io.output.consume(max, |bytes| t.screen.feed(bytes)) {
                 if i == self.index
                     && let Some((_, ready)) = &mut self.timing
                 {

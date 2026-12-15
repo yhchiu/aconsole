@@ -41,6 +41,23 @@ impl Pipe {
         self.ready.notify_all();
         true
     }
+    // A drained chunk remains in the byte budget until the terminal has
+    // consumed it. The producer can fill only the other part of the pipe.
+    pub fn consume(&self, max: usize, accept: impl FnOnce(&[u8])) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let n = max.min(state.data.len());
+        if n == 0 {
+            return false;
+        }
+        state.reserved = n;
+        let bytes: Vec<_> = state.data.drain(..n).collect();
+        drop(state);
+        accept(&bytes);
+        drop(bytes);
+        self.state.lock().unwrap().reserved = 0;
+        self.ready.notify_all();
+        true
+    }
     pub fn take(&self, max: usize) -> Vec<u8> {
         let mut s = self.state.lock().unwrap();
         let n = max.min(s.data.len());
@@ -51,14 +68,14 @@ impl Pipe {
     // One producer and one consumer per direction. Reserve space even while blocked in the OS.
     pub fn read(&self, r: &mut impl std::io::Read) -> std::io::Result<usize> {
         let mut s = self.state.lock().unwrap();
-        while !s.closed && s.data.len() == MIB {
+        while !s.closed && s.data.len() + s.reserved == MIB {
             s = self.ready.wait(s).unwrap()
         }
         if s.closed {
             return Ok(0);
         }
         let mut buf = [0; 16384];
-        let cap = buf.len().min(MIB - s.data.len());
+        let cap = buf.len().min(MIB - s.data.len() - s.reserved);
         drop(s);
         let n = r.read(&mut buf[..cap])?;
         if self.push(&buf[..n]) { Ok(n) } else { Ok(0) }
@@ -106,4 +123,40 @@ fn pressure() {
     p.close();
     assert!(!p.push(b"1"));
     assert_ne!(next_id(), next_id());
+}
+#[test]
+fn output_pressure() {
+    let pipe = Pipe::default();
+    let data: Vec<_> = (0..2 * MIB).map(|n| (n % 251) as u8).collect();
+    assert!(pipe.push(&data[..MIB]));
+    let mut received = vec![];
+    std::thread::scope(|scope| {
+        let producer = scope.spawn(|| {
+            let mut input = &data[MIB..];
+            while !input.is_empty() {
+                assert!(pipe.read(&mut input).unwrap() > 0)
+            }
+        });
+        while received.len() < data.len() {
+            let before = received.len();
+            if !pipe.consume(32768, |chunk| {
+                if before == 0 {
+                    assert_eq!(pipe.stats().0, MIB);
+                    assert!(!pipe.push(b"!"));
+                }
+                received.extend_from_slice(chunk);
+            }) {
+                std::thread::yield_now()
+            }
+        }
+        producer.join().unwrap()
+    });
+    assert_eq!(received, data);
+    assert_eq!(pipe.stats(), (0, MIB));
+    assert!(pipe.push(&data[..MIB]));
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| pipe.read(&mut &b"more"[..]));
+        pipe.close();
+        assert_eq!(worker.join().unwrap().unwrap(), 0);
+    });
 }
