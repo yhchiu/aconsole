@@ -20,6 +20,8 @@ pub struct Menu {
 fn entries(n: usize, c: &Config) -> Vec<String> {
     match n {
         0 => "new_tab profiles close_tab",
+        1 | 9 => "copy formats paste select_all search copy_screen copy_tab clear_scrollback",
+        10 => "copy_plain copy_ansi copy_html",
         8 => "new_tab rename_tab set_tab_color copy_screen copy_tab close_tab close_other_tabs",
         3 => "previous_tab next_tab numbers rename_tab set_tab_color close_other_tabs",
         6 => {
@@ -100,9 +102,17 @@ impl App {
             "right" | "enter"
                 if m.items
                     .get(m.at)
-                    .is_some_and(|a| matches!(a.as_str(), "profiles" | "numbers")) =>
+                    .is_some_and(|a| matches!(a.as_str(), "profiles" | "numbers" | "formats")) =>
             {
-                let n = if m.items[m.at] == "profiles" { 6 } else { 7 };
+                let n = match m.items[m.at].as_str() {
+                    "profiles" => 6,
+                    "numbers" => 7,
+                    _ => 10,
+                };
+                if !self.enabled(&m.items[m.at]) {
+                    self.menu = Some(m);
+                    return;
+                }
                 self.popup(n, m.x, m.y);
                 self.menu.as_mut().unwrap().parent = Some((m.root, m.at));
                 return;
@@ -248,4 +258,14 @@ fn edits() {
     let e = entries(3, &Config::safe());
     assert!(e.iter().any(|s| s == "rename_tab"));
     assert!(e.iter().any(|s| s == "set_tab_color"));
+}
+#[test]
+fn edit_actions() {
+    let c = Config::safe();
+    assert_eq!(entries(1, &c), entries(9, &c));
+    for i in 0..=10 {
+        for k in entries(i, &c) {
+            assert!(!c.label(&k, Lang(true)).is_empty())
+        }
+    }
 }

@@ -327,7 +327,7 @@ impl App {
             self.local_button = Some(b);
             match clipboard::local(b, self.mods, &self.c.mouse) {
                 Some("paste") => self.act("paste"),
-                Some("menu") => self.popup(1, self.pointer.0, self.pointer.1),
+                Some("menu") => self.popup(9, self.pointer.0, self.pointer.1),
                 _ => (),
             }
         }
