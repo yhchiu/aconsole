@@ -8,6 +8,11 @@ use std::{
     thread,
 };
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
+#[cfg(windows)]
+pub fn shell() -> String {
+    "powershell.exe".into()
+}
+#[cfg(unix)]
 pub fn shell() -> String {
     std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
 }
@@ -35,7 +40,10 @@ pub struct Session {
     closed: Arc<AtomicBool>,
 }
 impl Session {
-    pub fn start(mut cmd: CommandBuilder, size: Size, wake: Wake) -> Result<Self, String> {
+    pub fn start(cmd: CommandBuilder, size: Size, wake: Wake) -> Result<Self, String> {
+        #[cfg(unix)]
+        let mut cmd = cmd;
+        #[cfg(unix)]
         for (k, v) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
             if !cmd.iter_extra_env_as_str().any(|(key, _)| key == k) {
                 cmd.env(k, v);
@@ -90,7 +98,7 @@ impl Session {
                     Ok(_) => w(),
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(e) => {
-                        if e.raw_os_error() != Some(5) {
+                        if !cfg!(unix) || e.raw_os_error() != Some(5) {
                             state.lock().unwrap().failure = Some(e.to_string());
                         }
                         break;
@@ -146,10 +154,11 @@ impl Drop for Session {
         }
     }
 }
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     #[test]
+    #[cfg(unix)]
     fn real_shell() {
         let mut c = CommandBuilder::new("/bin/bash");
         c.args([
@@ -168,4 +177,21 @@ mod tests {
         assert_eq!(s.status(), Some(Ok(7)));
         assert!(String::from_utf8_lossy(&data).contains("xterm-256color truecolor 23 81"));
     }
+}
+#[cfg(all(test, windows))]
+#[test]
+fn conpty_output_before_exit() {
+    let mut cmd = CommandBuilder::new(shell());
+    cmd.args(["-NoProfile", "-Command", "Write-Output 'two words'; exit 9"]);
+    let s = Session::start(cmd, Size(80, 24), Arc::new(|| {})).unwrap();
+    let mut data = vec![];
+    for _ in 0..1000 {
+        data.extend(s.output.take(4096));
+        if s.status().is_some() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(s.status(), Some(Ok(9)));
+    assert!(String::from_utf8_lossy(&data).contains("two words"));
 }
