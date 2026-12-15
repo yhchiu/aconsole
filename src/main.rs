@@ -323,6 +323,13 @@ impl App {
             return;
         }
         let mode = *self.active().screen.term.mode();
+        if y == 0. {
+            return;
+        }
+        if input::zoom(mode, self.mods) {
+            self.act(if y > 0. { "zoom_in" } else { "zoom_out" });
+            return;
+        }
         if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
             self.mouse(
                 if y > 0. { 64 } else { 65 },

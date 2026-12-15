@@ -121,3 +121,13 @@ pub fn mouse(code: u8, x: u32, y: u32, released: bool, sgr: bool) -> Vec<u8> {
 fn release() {
     assert_eq!(mouse(2, 1, 7, true, true), b"\x1b[<2;1;7m");
 }
+pub fn zoom(mode: TermMode, m: Mods) -> bool {
+    m.control_key() && (!mode.intersects(TermMode::MOUSE_MODE) || m.shift_key())
+}
+#[test]
+fn wheel() {
+    assert!(zoom(TermMode::empty(), Mods::CONTROL));
+    assert!(!zoom(TermMode::MOUSE_DRAG, Mods::CONTROL));
+    assert!(zoom(TermMode::MOUSE_DRAG, Mods::CONTROL | Mods::SHIFT));
+    assert!(!zoom(TermMode::empty(), Mods::SHIFT));
+}
