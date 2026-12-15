@@ -5,6 +5,7 @@ pub enum Hit {
     Tab(usize),
     New,
     Close,
+    Menu,
 }
 #[derive(Default, Clone, Copy)]
 pub struct Rect(pub u32, pub u32, pub u32, pub u32);
@@ -26,22 +27,25 @@ fn layout(t: &Tabs, Rect(x, y, w, h): Rect, cell: (u32, u32), count: usize, offs
         "right" => (x + w.saturating_sub(16 * cw), y),
         _ => (x, y),
     };
+    let width = if v { (16 * cw).min(w) } else { w };
     let mut b = Bar {
-        area: Rect(x, y, if v { 16 * cw } else { w }, if v { h } else { ch }),
+        area: Rect(x, y, width, if v { h } else { ch }),
         vertical: v,
         slots: vec![],
     };
-    let len = if v { h } else { w };
+    let total = if v { h } else { w };
     let step = if v { ch } else { 15 * cw };
     let button = if v { ch } else { 3 * cw };
+    // Keep the main menu beyond all configurable buttons, even during overflow.
+    let len = total.saturating_sub(button);
     let mut pos = 0;
-    let mut place = |hit, start, width| {
+    let mut place = |hit, start, size| {
         b.slots.push((
             hit,
             if v {
-                Rect(x, y + start, 16 * cw, ch)
+                Rect(x, y + start, width, size)
             } else {
-                Rect(x + start, y, width, ch)
+                Rect(x + start, y, size, ch)
             },
         ))
     };
@@ -56,7 +60,7 @@ fn layout(t: &Tabs, Rect(x, y, w, h): Rect, cell: (u32, u32), count: usize, offs
     for group in ["start", "after_last", "end"] {
         if group == "after_last" {
             for i in offset..count {
-                if pos >= end {
+                if pos >= end || (v && end - pos < ch) {
                     break;
                 }
                 place(Hit::Tab(i), pos, step.min(end - pos));
@@ -76,6 +80,7 @@ fn layout(t: &Tabs, Rect(x, y, w, h): Rect, cell: (u32, u32), count: usize, offs
             }
         }
     }
+    place(Hit::Menu, len, total - len);
     b
 }
 impl App {
@@ -120,6 +125,7 @@ impl App {
             (Some(Hit::New), MouseButton::Right) => self.popup(6, self.pointer.0, self.pointer.1),
             (Some(Hit::New), MouseButton::Left) => self.act("new_tab"),
             (Some(Hit::Close), MouseButton::Left) => self.act("close_tab"),
+            (Some(Hit::Menu), MouseButton::Left) => self.act("show_menu"),
             (Some(Hit::Tab(i)), MouseButton::Left) => {
                 self.drag = Some(Drag {
                     id: self.tabs[i].id,
@@ -143,6 +149,18 @@ impl App {
             let text = match hit {
                 Hit::New => " +".into(),
                 Hit::Close => " ×".into(),
+                Hit::Menu => {
+                    // Draw the icon independently of the terminal font's glyphs.
+                    let width = (c.cw * 4 / 3).min(w);
+                    let gap = (h / 5).min(c.cw / 2).max(1);
+                    let stroke = (gap / 2).max(1);
+                    let left = x + (w - width) / 2;
+                    let top = y + h.saturating_sub(2 * gap + stroke) / 2;
+                    for i in 0..3 {
+                        c.rect(left, top + i * gap, width, stroke, FG);
+                    }
+                    continue;
+                }
                 Hit::Tab(i) => {
                     if i == self.index {
                         c.rect(x, y, w, h, ACTIVE);
@@ -203,10 +221,35 @@ fn buttons() {
                 let bar = layout(&t, Rect(0, 0, 800, 500), (10, 20), 2, 0);
                 assert_eq!(
                     bar.slots.len(),
-                    2 + usize::from(!a.is_empty()) + usize::from(!b.is_empty())
+                    3 + usize::from(!a.is_empty()) + usize::from(!b.is_empty())
                 );
                 assert_eq!(bar.vertical, matches!(side, "left" | "right"));
             }
+        }
+    }
+}
+#[test]
+fn menu_stays_at_the_end_without_overlapping_tabs_or_buttons() {
+    let mut t = Config::safe().tabs;
+    t.new_button.position = "end".into();
+    for side in ["top", "bottom", "left", "right"] {
+        t.position = side.into();
+        for (w, h) in [(803, 503), (20, 12)] {
+            let bar = layout(&t, Rect(0, 20, w, h), (10, 20), 100, 7);
+            let (hit, rect) = bar.slots.last().unwrap();
+            assert_eq!(*hit, Hit::Menu);
+            let Rect(x, y, width, height) = *rect;
+            if bar.vertical {
+                assert_eq!(y + height, 20 + h);
+                assert_eq!(height, h.min(20));
+            } else {
+                assert_eq!(x + width, w);
+                assert_eq!(width, w.min(30));
+            }
+            assert_eq!(
+                bar.slots.iter().filter(|(_, r)| r.contains((x, y))).count(),
+                1
+            );
         }
     }
 }

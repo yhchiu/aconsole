@@ -35,8 +35,10 @@ def edit(window, config, original):
     # Fixed Xvfb scale, 80 x 24 terminal. The settings page is independent
     # of the configured terminal typeface.
     geom = xdo("getwindowgeometry", "--shell", window)
-    height = int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
-    key("F9")
+    size = dict(line.split("=") for line in geom.splitlines())
+    height = int(size["HEIGHT"])
+    click(window, int(size["WIDTH"]) - 15, 10)  # Tab bar menu
+    key("Left", "Left", "Return")
     wait_window(window, True)
     click(window, 185, 187)  # Show menu bar
     key("Escape")
