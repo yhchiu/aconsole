@@ -20,7 +20,7 @@ pub struct Menu {
 fn entries(n: usize, c: &Config) -> Vec<String> {
     match n {
         0 => "new_tab profiles close_tab",
-        8 => "new_tab rename_tab set_tab_color close_tab close_other_tabs",
+        8 => "new_tab rename_tab set_tab_color copy_screen copy_tab close_tab close_other_tabs",
         3 => "previous_tab next_tab numbers rename_tab set_tab_color close_other_tabs",
         6 => {
             return c

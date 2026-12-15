@@ -347,7 +347,7 @@ impl App {
         self.dirty = true;
         match key {
             "select_all" => selection::all(&mut self.tab().screen),
-            "copy" | "copy_plain" | "copy_html" | "copy_ansi" | "copy_screen" => {
+            "copy_tab" | "copy" | "copy_plain" | "copy_html" | "copy_ansi" | "copy_screen" => {
                 self.copy_action(key)
             }
             "search" => self.find = Some(find::Find::default()),

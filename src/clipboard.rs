@@ -62,10 +62,13 @@ impl App {
             selection::range(s)
         };
         let mut e = copy::Encoder::new(&fmt);
-        let out = r
-            .ok_or(copy::Failure::Empty)
-            .and_then(|r| e.add(s, r, true))
-            .and_then(|_| e.finish());
+        let out = if key == "copy_tab" {
+            copy::tab(&mut self.tab().screen, &fmt)
+        } else {
+            r.ok_or(copy::Failure::Empty)
+                .and_then(|r| e.add(s, r, true))
+                .and_then(|_| e.finish())
+        };
         let l = self.lang;
         let msg = match out {
             Err(copy::Failure::Empty) => l.tr("Nothing to copy", "沒有可複製文字"),
