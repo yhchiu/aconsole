@@ -52,6 +52,7 @@ impl Config {
             "show_config_path" => ("Configuration path", "設定檔路徑"),
             "about" => ("About aconsole", "關於 aconsole"),
             "diagnostics" => ("Resource usage", "資源診斷"),
+            "fullscreen" => ("Fullscreen", "全螢幕"),
             "toggle_passthrough" => ("Pass shortcuts through", "切換快捷鍵直通"),
             "zoom_in" => ("Zoom in", "放大"),
             "zoom_out" => ("Zoom out", "縮小"),

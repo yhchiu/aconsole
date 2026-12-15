@@ -32,6 +32,7 @@ model!(Ui {
 });
 model!(Window {
     initial_columns: usize,
+    remember: bool,
     initial_rows: usize
 });
 model!(Font{family:Option<String>,size:f32,line_height:f32,ligatures:bool,fallback:Vec<String>});

@@ -3,6 +3,7 @@ mod clipboard;
 mod diagnostics;
 mod dialog;
 mod find;
+mod geometry;
 mod link;
 mod paste;
 mod reload;
@@ -112,6 +113,7 @@ impl Tab {
     }
 }
 struct App {
+    normal: Option<geometry::Geometry>,
     blink: Instant,
     cursor_on: bool,
     stats: diagnostics::Report,
@@ -408,6 +410,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "fullscreen" => self.toggle_fullscreen(),
             "diagnostics" => {
                 if self.stats.next.is_some() {
                     self.stats = Default::default()
@@ -839,9 +842,15 @@ impl App {
     }
 }
 impl ApplicationHandler<()> for App {
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.save_window()
+    }
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
+        }
+        if let Some(m) = el.primary_monitor() {
+            self.scale(m.scale_factor() as f32)
         }
         let (_, _, w, h) = self.margins();
         let ext = PhysicalSize::new(
@@ -853,9 +862,11 @@ impl ApplicationHandler<()> for App {
                 .expect("window"),
         );
         w.set_ime_allowed(true);
+        self.restore(&w);
         self.scale(w.scale_factor() as f32);
         self.pending = Some(w.inner_size());
         self.window = Some(w);
+        self.remember();
         self.dirty = true;
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
@@ -941,7 +952,9 @@ impl ApplicationHandler<()> for App {
                 }
                 self.dirty = true
             }
+            WindowEvent::Moved(_) => self.remember(),
             WindowEvent::Resized(s) => {
+                self.remember();
                 self.pending = Some(s);
                 self.dirty = true
             }
@@ -1028,6 +1041,7 @@ fn main() {
     first.name = cli.title;
     let tabs = vec![first];
     let mut app = App {
+        normal: None,
         blink: Instant::now(),
         cursor_on: true,
         stats: Default::default(),

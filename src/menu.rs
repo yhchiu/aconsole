@@ -32,7 +32,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
                 .collect();
         }
         7 => return (1..=19).map(|i| format!("select_tab.{i}")).collect(),
-        2 => "zoom_in zoom_out zoom_reset",
+        2 => "zoom_in zoom_out zoom_reset fullscreen",
         4 => "show_config_path toggle_passthrough",
         5 => "diagnostics about",
         _ => "",
@@ -252,7 +252,7 @@ fn clamp() {
     };
     assert_eq!(
         m.layout(PhysicalSize::new(600, 200), 10, 20),
-        (140, 140, 460, 0, 3)
+        (140, 120, 460, 0, 4)
     );
 }
 #[test]
