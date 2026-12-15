@@ -107,6 +107,9 @@ impl Recovery {
 }
 
 impl App {
+    pub fn display_available(&self) -> bool {
+        !self.recovery.blocked() && self.signal.pending().is_none()
+    }
     pub fn check_device(&mut self) {
         if let Some(fault) = self.signal.pending() {
             self.display_fault(fault);

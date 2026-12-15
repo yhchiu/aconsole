@@ -93,7 +93,7 @@ impl App {
                         match d.job {
                             Job::Rename(name) => self.tab().name = name,
                             Job::Color(i) => self.tab().color = i,
-                            Job::Paste(text, _) => self.deliver(text),
+                            Job::Paste(text, _) => self.deliver(d.target, text),
                             Job::Close(ids) => self.remove(&ids),
                         }
                     }

@@ -198,7 +198,7 @@ pub struct Form {
     draft: Option<Draft>,
     page: usize,
     validation: Option<String>,
-    error: Option<String>,
+    pub(super) error: Option<String>,
     new_profile: String,
     new_variable: String,
     modified: bool,

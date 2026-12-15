@@ -210,6 +210,11 @@ impl App {
         self.held.clear();
         self.hover = None;
         self.read = None;
+        if let Some(t) = self.tabs.get_mut(self.index)
+            && t.paste.as_ref().is_some_and(|p| !p.started())
+        {
+            t.paste = None;
+        }
         self.menu = None;
         self.drag = None;
         self.scrubbing = false;
@@ -315,7 +320,15 @@ impl App {
             .mode()
             .contains(TermMode::FOCUS_IN_OUT)
         {
-            self.send(if f { "\x1b[I" } else { "\x1b[O" })
+            let bytes = if f { b"\x1b[I" } else { b"\x1b[O" };
+            let t = self.tab();
+            if let Some(io) = &t.io {
+                if let Some(paste) = &mut t.paste {
+                    paste.reply(&io.input, bytes);
+                } else {
+                    io.input.push(bytes);
+                }
+            }
         }
     }
     fn coords(&self) -> (u32, u32) {
@@ -549,6 +562,18 @@ impl App {
             }
             return false;
         }
+        if repeat
+            && down
+            && self.settings.is_none()
+            && !self.active().pass
+            && self
+                .c
+                .bindings
+                .get(&input::chord(&input::name(key), self.mods))
+                .is_some_and(|a| a == "paste")
+        {
+            return false;
+        }
         self.held.accept(key, down, repeat)
     }
 
@@ -737,6 +762,8 @@ impl App {
         let h = &self.c.scrollback;
         let mut ended = Vec::new();
         let mut remote = None;
+        let mut active_failed = false;
+        let available = self.display_available();
         for (i, t) in self.tabs.iter_mut().enumerate() {
             let Some(io) = &t.io else { continue };
             if t.paste.as_mut().is_some_and(|p| p.pump(&io.input)) {
@@ -766,7 +793,8 @@ impl App {
                     self.dirty |= self.settings.is_none() && mark != t.activity;
                     t.activity = mark;
                 }
-                if let Some(raw) = ev.clipboard.take()
+                if available
+                    && let Some(raw) = ev.clipboard.take()
                     && let Some(data) = clipboard::remote(
                         &raw,
                         &self.c.clipboard,
@@ -783,7 +811,11 @@ impl App {
                     self.dirty |= self.settings.is_none()
                 }
                 if !ev.reply.is_empty() {
-                    io.input.push(ev.reply.as_bytes());
+                    if let Some(paste) = &mut t.paste {
+                        paste.reply(&io.input, ev.reply.as_bytes());
+                    } else {
+                        io.input.push(ev.reply.as_bytes());
+                    }
                 }
                 t.budget.sync(
                     &mut t.screen,
@@ -807,6 +839,8 @@ impl App {
                         if i != self.index {
                             t.activity = activity(t.activity, false, true)
                         }
+                        t.paste = None;
+                        active_failed |= i == self.index;
                         t.io = None;
                         self.dirty = true;
                     }
@@ -820,6 +854,9 @@ impl App {
                 .collect(),
             h.max_mib_total.saturating_mul(MIB),
         );
+        if active_failed {
+            self.cancel_input();
+        }
         let background = ended.iter().any(|&id| id != self.active().id);
         self.remove(&ended);
         if background {
@@ -833,7 +870,9 @@ impl App {
         {
             f.discard_evicted(&t.screen)
         }
-        if let Some(text) = remote {
+        if let Some(text) = remote
+            && self.display_available()
+        {
             let _ = self.write(copy::Output { text, html: None });
         }
     }
@@ -1344,6 +1383,7 @@ impl App {
         let wake: Wake = Arc::new(|| {});
         let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
         cmd.args(["-c", script]);
+        cmd.cwd(path.parent().unwrap());
         let first = Tab::spawn(&c, Size(80, 24), wake.clone(), String::new(), cmd);
         assert!(first.io.is_some());
         Self::new(c, path, Lang(false), first, wake, Arc::default())
@@ -1398,10 +1438,7 @@ mod input_tests {
         let path = dir.path().join("test.toml");
         let mut app = App::fixture(
             path,
-            &format!(
-                "stty raw -echo; printf '\\033]2;ready\\007'; exec cat > '{}'",
-                dir.path().join("bytes").display()
-            ),
+            "stty raw -echo; printf '\\033]2;ready\\007'; exec cat > bytes",
         );
         app.pump_until(|a| a.active().title == "ready");
         app
@@ -1533,5 +1570,112 @@ mod input_tests {
         press(&mut app, KeyCode::F5, false);
         press(&mut app, KeyCode::KeyX, false);
         received(&dir, b"\x1b[15~x");
+    }
+    #[test]
+    fn clipboard_results_expire_on_cancel_and_restart() {
+        use std::sync::mpsc::channel;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        let id = app.active().id;
+        let request = |a: &mut App| {
+            let (tx, rx) = channel();
+            a.read = Some((id, rx));
+            tx
+        };
+        for failure in [
+            arboard::Error::ContentNotAvailable,
+            arboard::Error::ClipboardOccupied,
+            arboard::Error::Unknown {
+                description: "denied".into(),
+            },
+        ] {
+            request(&mut app).send(Err(failure)).unwrap();
+            app.receive();
+            assert!(app.read.is_none());
+            assert_eq!(app.notice, "Cannot read clipboard");
+        }
+        drop(request(&mut app));
+        app.receive();
+        assert!(app.read.is_none());
+        request(&mut app)
+            .send(Ok("a".repeat(copy::LIMIT + 1)))
+            .unwrap();
+        app.receive();
+        assert_eq!(app.notice, "Paste exceeds 8 MiB");
+        for text in ["old", "a\nb"] {
+            let tx = request(&mut app);
+            if text.contains('\n') {
+                tx.send(Ok(text.into())).unwrap();
+                app.receive();
+                assert!(app.dialog.is_some());
+            }
+            app.focus_changed(false);
+            app.focus_changed(true);
+            assert!(tx.send(Ok(text.into())).is_err());
+            assert!(app.dialog.is_none());
+        }
+        let other = Tab::spawn(
+            &app.c,
+            app.size,
+            app.wake.clone(),
+            String::new(),
+            portable_pty::CommandBuilder::new("cat"),
+        );
+        app.tabs.push(other);
+        let tx = request(&mut app);
+        app.activate(1);
+        app.activate(0);
+        assert!(tx.send(Ok("late".into())).is_err());
+        let tx = request(&mut app);
+        app.display_fault(Fault::Surface);
+        app.recovery = Recovery::Ready;
+        assert!(tx.send(Ok("late".into())).is_err());
+        request(&mut app).send(Ok("new".into())).unwrap();
+        app.receive();
+        app.receive();
+        received(&dir, b"new");
+        let tx = request(&mut app);
+        app.tab().error = Some("exit".into());
+        app.key("enter", "");
+        assert_ne!(id, app.active().id);
+        assert!(tx.send(Ok("old".into())).is_err());
+        request(&mut app).send(Ok("old".into())).unwrap();
+        app.receive();
+        assert!(app.read.is_none() && app.active().paste.is_none());
+    }
+
+    #[test]
+    fn paste_finishes_through_backpressure_and_faults() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b[?2004h");
+        let text = "0123456789".repeat(200000);
+        let expected = format!("\x1b[200~{text}\x1b[201~");
+        app.deliver(app.active().id, text);
+        assert!(app.active().paste.is_some());
+        app.focus_changed(false);
+        app.display_fault(Fault::Device);
+        app.pump_until(|a| a.active().paste.is_none());
+        received(&dir, expected.as_bytes());
+    }
+
+    #[test]
+    fn exited_target_drops_tail_and_blocked_osc_is_consumed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::fixture(
+            dir.path().join("test.toml"),
+            "stty raw -echo; printf '\\033]2;ready\\007'; head -c 1 >/dev/null; printf '\\033]52;c;YQ==\\007'; exit 3",
+        );
+        app.pump_until(|a| a.active().title == "ready");
+        app.c.clipboard.osc52_write = true;
+        app.c.clipboard.osc52_background = true;
+        app.deliver(app.active().id, "a".repeat(2 * MIB));
+        app.display_fault(Fault::Memory);
+        app.pump_until(|a| a.active().io.is_none());
+        assert!(app.active().paste.is_none());
+        assert!(app.active().screen.events.0.borrow().clipboard.is_none());
+        app.recovery = Recovery::Ready;
+        app.pump();
+        assert!(app.clipboard.is_none());
     }
 }

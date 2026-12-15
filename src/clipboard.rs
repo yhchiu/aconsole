@@ -128,7 +128,10 @@ fn policy52() {
 }
 impl App {
     pub fn auto_copy(&mut self) {
-        if self.c.clipboard.copy_on_select && selection::range(&self.active().screen).is_some() {
+        if self.display_available()
+            && self.c.clipboard.copy_on_select
+            && selection::range(&self.active().screen).is_some()
+        {
             self.copy_action("copy")
         }
     }

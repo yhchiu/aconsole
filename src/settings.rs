@@ -142,33 +142,37 @@ impl App {
             _ => {}
         }
         let window = self.window.as_ref().unwrap().clone();
-        let paste = match event {
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state.is_pressed()
-                    && (self.mods.control_key() && input::name(event.physical_key) == "v"
-                        || self.mods.shift_key()
-                            && input::name(event.physical_key) == "insert") =>
-            {
-                Some(
-                    self.clipboard()
-                        .ok()
-                        .and_then(|cb| cb.get_text().ok())
-                        .filter(|s| s.len() <= 8 * MIB)
-                        .unwrap_or_default(),
-                )
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state.is_pressed()
+            && (self.mods.control_key() && input::name(event.physical_key) == "v"
+                || self.mods.shift_key() && input::name(event.physical_key) == "insert")
+        {
+            if !event.repeat && self.focused {
+                let text = self.clipboard().and_then(|cb| cb.get_text());
+                let s = self.settings.as_mut().unwrap();
+                let l = self.lang;
+                match text {
+                    Ok(text) if text.len() > copy::LIMIT => {
+                        s.form.error = Some(l.tr("Paste exceeds 8 MiB", "貼上超過 8 MiB").into())
+                    }
+                    Ok(text) => {
+                        if let Some(gfx) = &mut s.graphics {
+                            gfx.input
+                                .egui_input_mut()
+                                .events
+                                .push(egui::Event::Paste(text));
+                        }
+                    }
+                    Err(_) => {
+                        s.form.error = Some(l.tr("Cannot read clipboard", "無法讀取剪貼簿").into())
+                    }
+                }
+                self.dirty = true;
             }
-            _ => None,
-        };
-        let s = self.settings.as_mut().unwrap();
-        if let Some(gfx) = s.graphics.as_mut() {
-            let pasting = paste.is_some();
-            if let Some(text) = paste {
-                gfx.input.set_clipboard_text(text);
-            }
+            return true;
+        }
+        if let Some(gfx) = &mut self.settings.as_mut().unwrap().graphics {
             self.dirty |= gfx.input.on_window_event(&window, event).repaint;
-            if pasting {
-                gfx.input.set_clipboard_text(String::new());
-            }
         }
         matches!(
             event,
@@ -206,20 +210,26 @@ impl App {
         let raw = gfx.input.take_egui_input(window);
         let l = self.lang;
         let mut action = Action::None;
-        let out = gfx.input.egui_ctx().run(raw, |ctx| {
+        let mut out = gfx.input.egui_ctx().run(raw, |ctx| {
             let next = s.form.show(ctx, &self.c, &self.path, l);
             if !matches!(next, Action::None) {
                 action = next;
             }
         });
-        let copied = out
-            .platform_output
-            .commands
-            .iter()
-            .find_map(|cmd| match cmd {
-                egui::OutputCommand::CopyText(text) if text.len() <= 8 * MIB => Some(text.clone()),
-                _ => None,
-            });
+        // Route explicit copies through the system clipboard exactly once.
+        let mut copied = None;
+        out.platform_output.commands.retain(|cmd| {
+            if let egui::OutputCommand::CopyText(text) = cmd {
+                copied = Some(if text.len() <= copy::LIMIT {
+                    Ok(text.clone())
+                } else {
+                    Err(l.tr("Copy exceeds 8 MiB", "複製內容超過 8 MiB"))
+                });
+                false
+            } else {
+                true
+            }
+        });
         s.repaint =
             Instant::now().checked_add(out.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
         gfx.submit(window, g, out)?;
@@ -246,10 +256,19 @@ impl App {
                 }
             }
         }
-        if let Some(text) = copied
-            && let Ok(cb) = self.clipboard()
+        if let Some(copy) = copied
+            && let Err(e) = copy.and_then(|text| {
+                self.clipboard()
+                    .and_then(|cb| cb.set_text(text))
+                    .map_err(|_| l.tr("Clipboard write failed", "剪貼簿寫入失敗"))
+            })
         {
-            let _ = cb.set_text(text);
+            if let Some(s) = &mut self.settings {
+                s.form.error = Some(e.into());
+                self.dirty = true;
+            } else {
+                self.toast(e);
+            }
         }
         Ok(())
     }
