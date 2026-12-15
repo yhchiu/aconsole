@@ -4,6 +4,35 @@
 
 已有從階段 1 至 7 的可執行版本。階段 5 的效能和實機驗收尚未通過，仍沿用[原訂門檻](acceptance.md)。[啟動與測試方式](../../../README.md)及[範例 TOML](../../../examples/aconsole.toml)可直接在倉庫使用。
 
+## Linux 舊版本相容性
+
+2026-12-16 · 程式版本 666c048 · 驗證腳本 870164b · Linux x86-64
+
+使用 Rust 1.94.0、cargo-zigbuild 0.20.1、Zig 0.14.1 和 `x86_64-unknown-linux-gnu.2.28` 產出一份動態連結的 ELF，保留 X11、Wayland、wgpu 和 egui。Zig 方案通過檢查，本次沒有使用 Debian 10 建置環境、替代 sysroot 或 musl。執行檔為 18,557,784 位元組，SHA256 為 `339f0666aad65f75d1922fc4982d16b89e1f2b2a770727514e77eb4081bc2edc`。壓縮檔的校驗碼見發行目錄內的 `SHA256SUMS`。
+
+### ELF 與桌面測試
+
+原先 Debian 13 本機建置的最高需求為 `GLIBC_2.39`。新檔案與從發行包解出的檔案逐位元組相同，`readelf -W -V` 的最高需求均為 **GLIBC_2.28**。動態載入器為 `/lib64/ld-linux-x86-64.so.2`，直接依賴為 libm、libpthread、libc、libdl、ld-linux-x86-64 和 libutil。四版 `ldd -r` 均無缺少函式庫或未解析符號。檢查腳本會拒絕原執行檔、偽造的高版本需求、缺少版本表、非 x86-64 及非預期直接依賴。
+
+下列是本機 Docker 測試結果，四個容器共用 Linux 6.12 主機核心。以 Xvfb 測試 X11 啟動、開啟並退出 egui 設定頁、PTY 回顯後提交畫面及正常退出。以無頭 Weston 測試 Wayland 啟動與退出。全部為軟體繪圖。
+
+| Debian | glibc | Mesa | libwayland-client | X11、egui、PTY | Wayland | wgpu |
+|---|---|---|---|---|---|---|
+| 10.13 | 2.28 | 18.3.6 | 1.16.0 | 通過 | 使用主機 Weston 14 通過，容器 Weston 5 的 X11 回退通過 | OpenGL |
+| 11.11 | 2.31 | 20.3.5 | 1.18.0 | 通過 | 通過 | OpenGL |
+| 12.15 | 2.36 | 22.3.6 | 1.21.0 | 通過 | 通過 | Vulkan |
+| 13.8 | 2.41 | 25.0.7 | 1.23.1 | 通過 | 通過 | Vulkan |
+
+Debian 10 的 Weston 5 只公布舊版桌面協定，原生啟動在 winit 要求 `xdg_wm_base` 時失敗。只改 winit 後，EGL 仍選用 Wayland 而無法配置 X11 表面。最後在兩種顯示環境並存且初始化失敗時，以空的 `WAYLAND_DISPLAY` 重新執行一次，這條回退路徑已通過。沒有 X11 的 Weston 5 仍不支援。Debian 11 的 Xvfb 未提供 DRI3，wgpu 使用 OpenGL 通過。
+
+### 舊核心與回歸測試
+
+QEMU TCG 使用 Debian 10 套件建立的精簡檔案系統，開機 Linux 4.19.0-21-amd64 與 glibc 2.28。相同執行檔在 Xvfb 以 OpenGL 啟動，開關 egui、PTY 回顯及正常退出皆通過。新增一個忽略 SIGHUP 的工作階段，關閉分頁後確認子行程從 /proc 消失。此核心早於 [pidfd_open](https://man7.org/linux/man-pages/man2/pidfd_open.2.html) 和 [pidfd_send_signal](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)。回退時使用 [waitid 的 WNOWAIT](https://man7.org/linux/man-pages/man2/waitpid.2.html) 等候退出，停用以數字 PID 發送的訊號後才回收子行程。
+
+Linux 通過 62 項自動測試，另行執行 Vim、less 和 tmux 的三項 PTY 測試也通過。在 Debian 13 主機使用發行執行檔重跑 Xvfb 雙語操作、剪貼簿、設定重載、取消、衝突、重試、儲存以及 Weston 雙語啟動與退出，均通過。Rust 格式、Linux 與 Windows GNU Clippy、Windows GNU release 交叉編譯與 ShellCheck 通過。Windows 原有壓縮檔的 SHA256 維持不變。
+
+**尚未實測**　遠端 GitHub Actions、Debian 11 與 12 各自的發行核心、實體 GPU、實機 Wayland 設定操作、多螢幕、輸入法及 Windows 原生啟動。本次驗證未覆蓋階段 5 的長時間負載與效能門檻。
+
 ## 階段 7 圖形設定
 
 程式版本 ad1f3c0，桌面測試版本 187a5b1。Linux 與 Windows GNU 交叉建置的 release 執行檔分別為 23,351,312 和 29,972,332 位元組。兩個目標的 Clippy 通過。Linux 通過 60 項自動測試，另行執行 Vim、less、本機 tmux 三項 PTY 測試也通過。

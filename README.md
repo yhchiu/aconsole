@@ -2,7 +2,39 @@
 
 以 Rust、winit、wgpu、cosmic-text 和 alacritty_terminal 建立的桌面終端機。仍在開發中，[驗收計畫](docs/plans/20261215_aconsole/acceptance.md)列出實機與長時間負載要求。
 
-## 建置
+## Debian 10 至 13 共用發行版
+
+四個版本共用同一個 **x86-64 動態連結執行檔**，最低 glibc 為 2.28。發行包解壓後直接執行 `./aconsole`。也可以只複製 `aconsole` 到目標機器，保留執行權限。目標機器需要可用的 X11 或 Wayland 工作階段、字型和 wgpu 可使用的圖形驅動。
+
+若桌面環境未備齊函式庫，以下是 Debian 測試使用的執行期套件，另加繁中字型。依實體 GPU 選用對應的驅動。Xvfb、Weston、Rust 和 Zig 只在測試或建置時需要。
+
+~~~sh
+sudo apt-get install libx11-xcb1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 \
+  libwayland-client0 libwayland-egl1 libegl1 libgles2 libgl1-mesa-dri \
+  libvulkan1 mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
+~~~
+
+- 原生 Wayland 需要合成器提供 `xdg_wm_base`。Debian 10 的 Weston 5 缺少這個協定。若同時有 `DISPLAY` 與 `WAYLAND_DISPLAY`，Wayland 事件迴圈初始化失敗時會在啟動 shell 前以 X11 重試一次。收到預先開啟的 `WAYLAND_SOCKET` 時不自動重試。只有舊合成器且沒有 X11 的環境需改用支援穩定版 xdg-shell 的合成器。
+- 圖形問題可用 `WGPU_BACKEND=gl ./aconsole` 或 `WGPU_BACKEND=vulkan ./aconsole` 分別測試。需要手動指定 X11 且已設定 `DISPLAY` 時可用 `WAYLAND_DISPLAY= ./aconsole`。動態載入的圖形與輸入函式庫仍需用桌面啟動測試確認。
+- 四版容器、Debian 10 核心模擬與尚未實測的範圍見[相容性驗證紀錄](docs/plans/20261215_aconsole/verification.md#linux-舊版本相容性)。
+
+### 建置與核對發行包
+
+在 x86-64 Linux 使用 Rust 1.94.0、C 編譯工具、pkg-config、libwayland-dev、binutils、GNU tar 及 Python venv。以下指令在倉庫根目錄執行。
+
+~~~sh
+python3 -m venv target/zig-tools
+. target/zig-tools/bin/activate
+python -m pip install cargo-zigbuild==0.20.1 ziglang==0.14.1
+export PATH="$(python -c 'import ziglang; print(ziglang.__path__[0])'):$PATH"
+sh tools/package-linux.sh
+sh tools/test-linux-abi.sh target/dist/aconsole
+(cd target/dist && sha256sum -c SHA256SUMS)
+~~~
+
+只建置執行檔可執行 `sh tools/build-linux.sh`。腳本使用 [cargo-zigbuild 的 glibc 版本目標](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28`，輸出至 `target/x86_64-unknown-linux-gnu/release/aconsole`。封裝腳本會產生 `target/dist/aconsole`、`aconsole-linux-x86_64.tar.gz` 和 `SHA256SUMS`。建置與解包後都會用 `readelf` 檢查架構、載入器、直接依賴和版本需求。若未來 Zig 連結遇到相容性問題，使用 Debian 10 建置環境或對應 sysroot 重建，再通過相同的 ELF 與桌面檢查。
+
+### 本機開發與 Windows 建置
 
 使用 Rust 1.94 或較新版本。Debian 13 需要 C 編譯工具、pkg-config、libwayland-dev、libxkbcommon-x11-0、圖形驅動及支援繁體中文的字型，例如 fonts-noto-cjk。Windows 11 可使用 Rust MSVC 工具鏈搭配 Visual Studio C++ Build Tools。
 
@@ -11,7 +43,7 @@ cargo build --locked --release
 cargo run --locked --release
 ~~~
 
-Linux 執行 target/release/aconsole，Windows 執行 target/release/aconsole.exe。預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
+Linux 本機建置的 `target/release/aconsole` 會使用建置機的 glibc，跨版本部署請使用 `target/dist/aconsole`。Windows 執行 `target/release/aconsole.exe`。預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
 
 按 Ctrl+Shift+M 開啟主選單，方向鍵導覽。Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。右鍵和中鍵預設直接貼上，Ctrl+Shift+右鍵顯示操作選單。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
 
@@ -77,6 +109,17 @@ timeout 45 sh tools/wayland.sh
 xvfb-run -a python3 tools/soak.py cycles
 xvfb-run -a python3 tools/soak.py steady
 xvfb-run -a python3 tools/soak.py rotate
+~~~
+
+### Debian 相容性回歸
+
+先產生發行包，再於 Linux x86-64 主機執行下列指令。主機需安裝 Docker 與支援穩定版 xdg-shell 的 Weston。四個容器共用主機核心，逐版檢查同一份執行檔的 ABI、動態依賴、X11、設定頁、PTY 和 Wayland。最後一項使用前面建立的 buster 映像檔，在 QEMU 啟動 Debian 10 的 Linux 4.19 核心，驗證沒有 pidfd 時仍能回收忽略 SIGHUP 的子行程。
+
+~~~sh
+for suite in buster bullseye bookworm trixie; do
+    sh tools/compat/debian.sh "$suite" || exit 1
+done
+sh tools/compat/kernel.sh
 ~~~
 
 已執行的案例與限制見[實作與驗證紀錄](docs/plans/20261215_aconsole/verification.md)。
