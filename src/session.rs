@@ -1,5 +1,7 @@
 use crate::{Size, pipe::Pipe};
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
+#[cfg(not(target_os = "linux"))]
+use portable_pty::ChildKiller;
+use portable_pty::{CommandBuilder, MasterPty, PtySize};
 use std::{
     sync::{
         Arc, Mutex,
@@ -33,13 +35,67 @@ struct State {
 #[cfg(target_os = "linux")]
 mod process {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    pub fn handle(pid: u32) -> Option<OwnedFd> {
+    use std::sync::Mutex;
+
+    pub enum Target {
+        Descriptor(OwnedFd),
+        Unreaped(Mutex<Option<libc::pid_t>>),
+    }
+    impl Target {
+        pub fn open(pid: u32) -> Self {
+            match handle(pid).filter(|fd| signal(fd, 0)) {
+                Some(fd) => Self::Descriptor(fd),
+                None => Self::legacy(pid),
+            }
+        }
+        pub fn legacy(pid: u32) -> Self {
+            Self::Unreaped(Mutex::new(i32::try_from(pid).ok().filter(|p| *p > 0)))
+        }
+        // Without pidfds, defer reaping until numeric signals have been disabled.
+        // The waiter owns the only Child. It never blocks with the mutex held.
+        pub fn before_wait(&self) {
+            let Self::Unreaped(slot) = self else { return };
+            let Some(pid) = *slot.lock().unwrap() else {
+                return;
+            };
+            let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+            loop {
+                // SAFETY: pid is our child, info is writable and never read.
+                let r = unsafe {
+                    libc::waitid(
+                        libc::P_PID,
+                        pid as _,
+                        info.as_mut_ptr(),
+                        libc::WEXITED | libc::WNOWAIT,
+                    )
+                };
+                if r == 0
+                    || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+                {
+                    break;
+                }
+            }
+            *slot.lock().unwrap() = None;
+        }
+        pub fn send(&self, sig: i32) -> bool {
+            match self {
+                Self::Descriptor(fd) => signal(fd, sig),
+                Self::Unreaped(slot) => {
+                    let guard = slot.lock().unwrap();
+                    let Some(pid) = *guard else { return false };
+                    // SAFETY: positive pid remains reserved until before_wait takes this lock.
+                    unsafe { libc::kill(pid, sig) == 0 }
+                }
+            }
+        }
+    }
+    fn handle(pid: u32) -> Option<OwnedFd> {
         // SAFETY: pidfd_open takes a numeric PID and zero flags. On success it
         // returns a fresh descriptor for this child, which is still unreaped.
         let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
         (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as i32) })
     }
-    pub fn signal(fd: &OwnedFd, sig: i32) -> bool {
+    fn signal(fd: &OwnedFd, sig: i32) -> bool {
         // SAFETY: the descriptor remains owned for the call. Null siginfo and
         // zero flags request an ordinary signal to the exact referenced process.
         unsafe {
@@ -55,17 +111,32 @@ mod process {
 }
 pub struct Session {
     #[cfg(target_os = "linux")]
-    handle: Option<std::os::fd::OwnedFd>,
+    handle: Option<Arc<process::Target>>,
     pub input: Arc<Pipe>,
     pub output: Arc<Pipe>,
     pub pid: Option<u32>,
     master: Master,
+    #[cfg(not(target_os = "linux"))]
     killer: Box<dyn ChildKiller + Send + Sync>,
     state: Arc<Mutex<State>>,
     closed: Arc<AtomicBool>,
 }
 impl Session {
     pub fn start(cmd: CommandBuilder, size: Size, wake: Wake) -> Result<Self, String> {
+        Self::spawn(
+            cmd,
+            size,
+            wake,
+            #[cfg(target_os = "linux")]
+            process::Target::open,
+        )
+    }
+    fn spawn(
+        cmd: CommandBuilder,
+        size: Size,
+        wake: Wake,
+        #[cfg(target_os = "linux")] target: fn(u32) -> process::Target,
+    ) -> Result<Self, String> {
         #[cfg(unix)]
         let mut cmd = cmd;
         #[cfg(unix)]
@@ -84,11 +155,12 @@ impl Session {
         let session = Self {
             pid: child.process_id(),
             #[cfg(target_os = "linux")]
-            handle: child.process_id().and_then(process::handle),
+            handle: child.process_id().map(target).map(Arc::new),
             input: Arc::default(),
             output: Arc::default(),
             state: Arc::default(),
             master: Arc::new(Mutex::new(Some(pair.master))),
+            #[cfg(not(target_os = "linux"))]
             killer: child.clone_killer(),
             closed: Arc::default(),
         };
@@ -145,7 +217,13 @@ impl Session {
             session.master.clone(),
             session.input.clone(),
         );
+        #[cfg(target_os = "linux")]
+        let handle = session.handle.clone();
         thread::spawn(move || {
+            #[cfg(target_os = "linux")]
+            if let Some(handle) = handle {
+                handle.before_wait();
+            }
             let result = child
                 .wait()
                 .map(|s| s.exit_code())
@@ -183,18 +261,15 @@ impl Drop for Session {
         self.output.close();
         if self.state.lock().unwrap().status.is_none() {
             #[cfg(target_os = "linux")]
-            if let Some(handle) = self.handle.take() {
-                if process::signal(&handle, libc::SIGHUP) {
-                    let state = self.state.clone();
-                    thread::spawn(move || {
-                        thread::sleep(std::time::Duration::from_millis(500));
-                        if state.lock().unwrap().status.is_none() {
-                            process::signal(&handle, libc::SIGKILL);
-                        }
-                    });
-                }
-                return;
+            if let Some(handle) = self.handle.take()
+                && handle.send(libc::SIGHUP)
+            {
+                thread::spawn(move || {
+                    thread::sleep(std::time::Duration::from_millis(500));
+                    handle.send(libc::SIGKILL);
+                });
             }
+            #[cfg(not(target_os = "linux"))]
             let _ = self.killer.kill();
         }
     }
@@ -243,10 +318,20 @@ fn conpty_output_before_exit() {
 #[cfg(all(test, target_os = "linux"))]
 #[test]
 fn resistant_child() {
+    check_shutdown(process::Target::open);
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn resistant_child_without_pidfd() {
+    check_shutdown(process::Target::legacy);
+}
+#[cfg(all(test, target_os = "linux"))]
+fn check_shutdown(target: fn(u32) -> process::Target) {
     use std::time::Duration;
     let mut c = CommandBuilder::new("/bin/sh");
     c.args(["-c", "trap '' HUP; printf ready; exec /bin/sleep 10"]);
-    let s = Session::start(c, Size(80, 24), Arc::new(|| {})).unwrap();
+    let s = Session::spawn(c, Size(80, 24), Arc::new(|| {}), target).unwrap();
+    let handle = s.handle.clone().unwrap();
     let state = s.state.clone();
     for _ in 0..200 {
         if s.output.stats().0 != 0 {
@@ -258,6 +343,7 @@ fn resistant_child() {
     drop(s);
     for _ in 0..300 {
         if state.lock().unwrap().status.is_some() {
+            assert!(!handle.send(0));
             return;
         }
         thread::sleep(Duration::from_millis(10))
