@@ -62,3 +62,71 @@ fn whole() {
         assert_eq!(r.end.line, Line(160 / w as i32));
     }
 }
+use alacritty_terminal::grid::{Dimensions, Scroll};
+impl App {
+    pub fn scroll(&mut self, n: i32) {
+        self.tab().screen.term.scroll_display(Scroll::Delta(n));
+        self.dirty = true
+    }
+    pub fn scroll_tick(&mut self, next: &mut Option<Instant>) {
+        if !self.selecting || self.tabs.is_empty() {
+            return;
+        }
+        let y = self.margins().1;
+        let dir = if self.pointer.1 <= y {
+            1
+        } else if self.pointer.1 + 1 >= y + self.size.1 as u32 * self.cell.1 {
+            -1
+        } else {
+            return;
+        };
+        if Instant::now() >= self.scroll_time {
+            self.scroll(dir);
+            self.extend();
+            self.scroll_time = Instant::now() + Duration::from_millis(45)
+        }
+        *next = Some(self.scroll_time);
+    }
+    pub fn track(&self) -> Option<bar::Rect> {
+        let mode = &self.c.scrolling.show_scrollbar;
+        let g = self.active().screen.term.grid();
+        if mode == "never" || mode == "auto" && g.history_size() == 0 {
+            return None;
+        }
+        let (x, y, _, _) = self.margins();
+        Some(bar::Rect(
+            x + (self.cell.0 * self.size.0 as u32).saturating_sub(6),
+            y,
+            6,
+            self.cell.1 * self.size.1 as u32,
+        ))
+    }
+    pub fn scrub(&mut self) {
+        if let Some(bar::Rect(_, y, _, h)) = self.track() {
+            let g = self.active().screen.term.grid();
+            let frac = 1. - self.pointer.1.saturating_sub(y).min(h) as f64 / h as f64;
+            self.scroll((frac * g.history_size() as f64) as i32 - g.display_offset() as i32)
+        }
+    }
+    pub fn draw_scroll(&self, c: &mut Canvas) {
+        if let Some(bar::Rect(x, y, w, h)) = self.track() {
+            let g = self.active().screen.term.grid();
+            let height = (h as usize * g.screen_lines() / g.total_lines())
+                .max(8)
+                .min(h as usize);
+            let top = (g.history_size() - g.display_offset()) * (h as usize - height)
+                / g.history_size().max(1);
+            c.rect(x, y + top as u32, w, height as u32, [97, 116, 140])
+        }
+    }
+}
+#[test]
+fn history() {
+    let mut s = Screen::new(Size(80, 3), 100, String::new());
+    s.feed(b"a\r\nb\r\nc\r\nd");
+    s.term.scroll_display(Scroll::Top);
+    s.feed(b"\r\ne");
+    assert_eq!(s.term.grid().display_offset(), 2);
+    s.term.grid_mut().clear_history();
+    assert_eq!(s.term.grid().history_size(), 0);
+}

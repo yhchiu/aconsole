@@ -90,6 +90,8 @@ impl Tab {
     }
 }
 struct App {
+    scrubbing: bool,
+    scroll_time: Instant,
     selecting: bool,
     clicks: Option<(alacritty_terminal::index::Point, Instant, u8)>,
     dialog: Option<dialog::Dialog>,
@@ -227,6 +229,9 @@ impl App {
         if self.dialog.is_some() {
             return;
         }
+        if self.scrubbing {
+            return self.scrub();
+        }
         if self.selecting {
             return self.extend();
         }
@@ -274,9 +279,16 @@ impl App {
                 false,
                 mode.contains(TermMode::SGR_MOUSE),
             )
+        } else {
+            let n = self.c.scrolling.wheel_lines;
+            self.scroll(if y > 0. { n } else { -n })
         }
     }
     fn press(&mut self, b: MouseButton) {
+        if b == MouseButton::Left && self.track().is_some_and(|r| r.contains(self.pointer)) {
+            self.scrubbing = true;
+            return self.scrub();
+        }
         let mode = *self.active().screen.term.mode();
         if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
             let code = match b {
@@ -295,6 +307,12 @@ impl App {
     }
 
     fn send(&mut self, data: &str) {
+        if self.c.scrolling.scroll_to_bottom_on_input && !data.is_empty() {
+            self.tab()
+                .screen
+                .term
+                .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
+        }
         if !data.is_empty()
             && let Some(io) = &self.active().io
             && !io.input.push(data.as_bytes())
@@ -306,6 +324,13 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "clear_scrollback" => {
+                let s = &mut self.tab().screen.term;
+                s.selection = None;
+                s.scroll_display(alacritty_terminal::grid::Scroll::Bottom);
+                s.grid_mut().clear_history();
+                s.grid_mut().truncate();
+            }
             "toggle_passthrough" => self.tab().pass = !self.active().pass,
             "close_other_tabs" => self.others(),
             "rename_tab" | "set_tab_color" => self.edit_tab(key),
@@ -396,6 +421,11 @@ impl App {
             let bytes = io.output.take(if i == self.index { 32768 } else { 8192 });
             if !bytes.is_empty() {
                 t.screen.feed(&bytes);
+                if self.c.scrolling.scroll_to_bottom_on_output {
+                    t.screen
+                        .term
+                        .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
+                }
                 let mut ev = std::mem::take(&mut *t.screen.events.0.borrow_mut());
                 if ev.directory.is_some() {
                     t.dir = ev.directory.take()
@@ -604,6 +634,7 @@ impl App {
             canvas.rect(0, 0, canvas.width, ch, ACTIVE);
             canvas.text(4, 0, &label, FG);
         }
+        self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
@@ -711,6 +742,7 @@ impl ApplicationHandler<()> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let mut next = None;
         self.drag_tick(&mut next);
+        self.scroll_tick(&mut next);
         el.set_control_flow(
             next.map(winit::event_loop::ControlFlow::WaitUntil)
                 .unwrap_or(winit::event_loop::ControlFlow::Wait),
@@ -753,6 +785,8 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        scrubbing: false,
+        scroll_time: Instant::now(),
         selecting: false,
         clicks: None,
         dialog: None,

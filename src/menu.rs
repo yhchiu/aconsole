@@ -148,6 +148,7 @@ impl App {
         }
         if !down {
             if button == MouseButton::Left {
+                self.scrubbing = false;
                 self.selecting = false;
             }
             if self.drag.is_some() {
