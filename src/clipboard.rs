@@ -56,20 +56,7 @@ impl App {
         }
         .to_owned();
         let colors = self.c.colors;
-        let s = &self.active().screen;
-        let r = if key == "copy_screen" {
-            Some(selection::screen_range(s))
-        } else {
-            selection::range(s)
-        };
-        let mut e = copy::Encoder::new(&fmt, colors);
-        let out = if key == "copy_tab" {
-            copy::tab(&mut self.tab().screen, &fmt, colors)
-        } else {
-            r.ok_or(copy::Failure::Empty)
-                .and_then(|r| e.add(s, r, true))
-                .and_then(|_| e.finish())
-        };
+        let out = copy::capture(&mut self.tab().screen, key, &fmt, colors);
         let l = self.lang;
         let msg = match out {
             Err(copy::Failure::Empty) => l.tr("Nothing to copy", "沒有可複製文字"),

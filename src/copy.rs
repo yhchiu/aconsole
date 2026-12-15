@@ -125,7 +125,7 @@ impl<'a> Encoder<'a> {
                     self.push(ch)?
                 }
             }
-            if (y != end || !trim && y != r.end.line.0) && (r.is_block || !wrap) {
+            if y != end && (r.is_block || !wrap) {
                 self.push('\n')?
             }
         }
@@ -177,6 +177,25 @@ fn formats() {
     }
 }
 use alacritty_terminal::index::Point;
+pub fn capture(
+    s: &mut Screen,
+    key: &str,
+    fmt: &str,
+    colors: config::Colors,
+) -> Result<Output, Failure> {
+    let visible = key == "copy_screen";
+    if key == "copy_tab" || !visible && s.selected_all && selection::range(s).is_some() {
+        return tab(s, fmt, colors);
+    }
+    let r = if visible {
+        selection::screen_range(s)
+    } else {
+        selection::range(s).ok_or(Failure::Empty)?
+    };
+    let mut e = Encoder::new(fmt, colors);
+    e.add(s, r, visible)?;
+    e.finish()
+}
 pub fn tab(s: &mut Screen, fmt: &str, colors: config::Colors) -> Result<Output, Failure> {
     let mut e = Encoder::new(fmt, colors);
     let alt = s.term.mode().contains(TermMode::ALT_SCREEN);
@@ -232,4 +251,20 @@ fn retained() {
         tab(&mut s, "plain", Config::safe().colors).unwrap().text,
         "abcdefghij"
     );
+}
+#[test]
+fn alternate_selection() {
+    let mut s = Screen::new(Size(8, 2), 20, String::new());
+    s.feed(b"old\r\nprimary\r\nlast\x1b[?1049h\x1b[Halt");
+    selection::all(&mut s);
+    let c = Config::safe().colors;
+    assert_eq!(
+        capture(&mut s, "copy", "plain", c).unwrap().text,
+        "old\nalt"
+    );
+    assert_eq!(
+        capture(&mut s, "copy_screen", "plain", c).unwrap().text,
+        "alt"
+    );
+    assert!(selection::range(&s).is_some());
 }

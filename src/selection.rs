@@ -22,6 +22,7 @@ impl App {
         }
     }
     pub fn select(&mut self) {
+        self.tab().screen.selected_all = false;
         let p = self.point();
         let count = if let Some((at, t, n)) = self.clicks
             && p == at
@@ -150,6 +151,7 @@ pub fn all(s: &mut Screen) {
         Point::new(g.bottommost_line(), g.last_column()),
         Side::Right,
     );
+    s.selected_all = true;
     s.term.selection = Some(sel)
 }
 #[test]

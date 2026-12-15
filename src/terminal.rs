@@ -30,6 +30,7 @@ impl EventListener for Listener {
     }
 }
 pub struct Screen {
+    pub selected_all: bool,
     pub links: Links,
     pub term: Term<Listener>,
     pub events: Listener,
@@ -76,6 +77,7 @@ impl Screen {
         );
         Self {
             term,
+            selected_all: false,
             links: Links::default(),
             events,
             parser: Processor::new(),
@@ -154,6 +156,9 @@ impl Screen {
         }
         self.parser.advance(&mut self.term, &bytes[start..]);
         self.parser.stop_sync(&mut self.term);
+        if self.term.selection.is_none() {
+            self.selected_all = false
+        }
     }
 }
 #[test]
