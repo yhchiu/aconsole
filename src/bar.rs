@@ -169,7 +169,11 @@ impl App {
                     } else {
                         String::new()
                     };
-                    format!(" {prefix}{}", self.tabs[i].label())
+                    format!(
+                        " {prefix}{}{}",
+                        if self.tabs[i].pass { "⇢ " } else { "" },
+                        self.tabs[i].label()
+                    )
                 }
             };
             let mut n = 0;

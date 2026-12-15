@@ -134,7 +134,7 @@ pub fn chord(key: &str) -> Option<String> {
 impl Config {
     pub fn load(file: &Path) -> Result<Self, String> {
         match fs::read_to_string(file) {
-            Ok(s) => Self::parse(&s),
+            Ok(s) => Self::parse_at(&s, file),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::parse(""),
             Err(e) => Err(e.to_string()),
         }
@@ -145,6 +145,9 @@ impl Config {
         c
     }
     pub fn parse(s: &str) -> Result<Self, String> {
+        Self::parse_at(s, Path::new("aconsole.toml"))
+    }
+    fn parse_at(s: &str, file: &Path) -> Result<Self, String> {
         let mut v: Value = toml::from_str(DEFAULT).unwrap();
         let mut custom: Value = toml::from_str(s).map_err(|e| e.to_string())?;
         if let Some(m) = custom.get_mut("mouse").and_then(Value::as_table_mut)
@@ -159,6 +162,27 @@ impl Config {
             }
         }
         let defaults = v["keys"].clone();
+        if let Some(name) = custom
+            .get("general")
+            .and_then(|x| x.get("keymap_file"))
+            .and_then(Value::as_str)
+        {
+            let file = file
+                .with_file_name("aconsole.toml")
+                .parent()
+                .unwrap()
+                .join(name);
+            let raw = fs::read_to_string(file).map_err(|e| format!("general.keymap_file {e}"))?;
+            let map: Value =
+                toml::from_str(&raw).map_err(|e| format!("general.keymap_file {e}"))?;
+            if !map
+                .as_table()
+                .is_some_and(|t| t.len() == 1 && t.contains_key("keys"))
+            {
+                return Err("general.keymap_file".into());
+            }
+            merge(&mut v, map);
+        }
         merge(&mut v, custom);
         let mut c: Self = v.try_into().map_err(|e: toml::de::Error| e.to_string())?;
         macro_rules! require {
@@ -299,4 +323,19 @@ fn validate() {
     }
     let safe = Config::safe();
     assert!(safe.tabs.confirm_close && !safe.clipboard.osc52_write);
+}
+#[test]
+fn keymap() {
+    let root = std::env::temp_dir().join(format!("aconsole-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("keys.toml"), "[keys]\ncopy='F5'\npaste='F6'").unwrap();
+    let c = Config::parse_at(
+        "[general]\nkeymap_file='keys.toml'\n[keys]\ncopy=''\nenable_tab_numbers=false",
+        &root.join("main.toml"),
+    )
+    .unwrap();
+    assert_eq!(c.bindings["f6"], "paste");
+    assert!(!c.bindings.contains_key("alt+1"));
+    assert!(!c.bindings.contains_key("f5"));
+    fs::remove_file(root.join("keys.toml")).unwrap();
 }

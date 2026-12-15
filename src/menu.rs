@@ -31,7 +31,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         }
         7 => return (1..=19).map(|i| format!("select_tab.{i}")).collect(),
         2 => "zoom_in zoom_out zoom_reset",
-        4 => "show_config_path",
+        4 => "show_config_path toggle_passthrough",
         5 => "about",
         _ => "",
     }
@@ -207,7 +207,7 @@ impl App {
                 let top = y + (i - start) as u32 * ch;
                 c.rect(x, top, w, ch, if i == m.at { ACTIVE } else { PANEL });
                 let color = if self.enabled(k) { FG } else { [133, 141, 155] };
-                let key = self.c.shortcut(k, false);
+                let key = self.c.shortcut(k, self.active().pass);
                 c.text(x + cw, top, &self.c.label(k, self.lang), color);
                 c.text(
                     x + w.saturating_sub((key.len() + 2) as u32 * cw),

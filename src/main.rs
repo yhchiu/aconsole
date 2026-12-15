@@ -36,6 +36,7 @@ use winit::{
     window::{Window, WindowId},
 };
 struct Tab {
+    pass: bool,
     name: String,
     color: usize,
     dir: Option<String>,
@@ -75,6 +76,7 @@ impl Tab {
         let error = result.as_ref().err().cloned();
         Self {
             id: next_id(),
+            pass: false,
             name: String::new(),
             color: 0,
             dir: None,
@@ -294,6 +296,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "toggle_passthrough" => self.tab().pass = !self.active().pass,
             "close_other_tabs" => self.others(),
             "rename_tab" | "set_tab_color" => self.edit_tab(key),
             "close_tab" => self.close(false),
@@ -347,7 +350,9 @@ impl App {
             *self.tab() = t;
             return;
         }
-        if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned() {
+        if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned()
+            && (!self.active().pass || a == "toggle_passthrough")
+        {
             self.act(&a);
             return;
         }
