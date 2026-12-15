@@ -339,7 +339,11 @@ impl App {
         if self.active().paste.is_some() {
             return self.toast(self.lang.tr("Paste in progress", "正在貼上"));
         }
-        if self.c.scrolling.scroll_to_bottom_on_input && !data.is_empty() {
+        if self.c.scrolling.scroll_to_bottom_on_input
+            && !data.is_empty()
+            && self.active().screen.term.grid().display_offset() != 0
+        {
+            self.dirty = true;
             self.tab()
                 .screen
                 .term
@@ -423,13 +427,14 @@ impl App {
             self.dirty = true;
             return;
         }
-        if self.until.is_none() {
+        if self.until.is_none() && !self.notice.is_empty() {
             self.notice.clear();
+            self.dirty = true
         }
-        self.dirty = true;
         if self.active().error.is_some() && k == "enter" {
             let t = Tab::start(&self.c, self.size, self.wake.clone(), None, self.cwd());
             *self.tab() = t;
+            self.dirty = true;
             return;
         }
         if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned()
@@ -592,7 +597,15 @@ impl App {
                 ext.height,
                 SurfaceTexture::new(ext.width, ext.height, win.clone()),
             ) {
-                Ok(g) => {
+                Ok(mut g) => {
+                    g.enable_vsync(false);
+                    if self.bench {
+                        println!(
+                            "adapter {:?} {:?}",
+                            g.adapter().get_info().backend,
+                            g.adapter().get_info().device_type
+                        );
+                    }
                     self.lost = Arc::default();
                     let (lost, wake) = (self.lost.clone(), self.wake.clone());
                     g.device().set_device_lost_callback(move |_, _| {
@@ -674,6 +687,12 @@ impl App {
             if cell.flags.intersects(
                 Flags::HIDDEN | Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER,
             ) {
+                continue;
+            }
+            if cell.c == ' '
+                && cell.extra.is_none()
+                && !cell.flags.intersects(Flags::ALL_UNDERLINES)
+            {
                 continue;
             }
             let mut text = cell.c.to_string();

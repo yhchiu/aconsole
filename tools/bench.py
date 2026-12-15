@@ -58,6 +58,7 @@ def run(app, args):
     proc = Path("/proc") / str(app.pid)
     window = xdo("search", "--sync", "--pid", str(app.pid)).splitlines()[0]
     xdo("windowfocus", window)
+    print(app.stdout.readline().decode().strip(), flush=True)
     time.sleep(args.warm)
     sample(proc, args.seconds)
     latency(app, args.events, "x")
