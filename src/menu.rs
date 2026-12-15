@@ -34,7 +34,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         7 => return (1..=19).map(|i| format!("select_tab.{i}")).collect(),
         2 => "zoom_in zoom_out zoom_reset",
         4 => "show_config_path toggle_passthrough",
-        5 => "about",
+        5 => "diagnostics about",
         _ => "",
     }
     .split_whitespace()

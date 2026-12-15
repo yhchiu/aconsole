@@ -1,5 +1,6 @@
 mod cli;
 mod clipboard;
+mod diagnostics;
 mod dialog;
 mod find;
 mod link;
@@ -111,6 +112,7 @@ impl Tab {
     }
 }
 struct App {
+    stats: diagnostics::Report,
     watch: Option<reload::Watch>,
     hover: Option<String>,
     bench: bool,
@@ -397,6 +399,13 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "diagnostics" => {
+                if self.stats.next.is_some() {
+                    self.stats = Default::default()
+                } else {
+                    self.stats.next = Some(Instant::now())
+                }
+            }
             "paste" => self.paste(),
             "select_all" => {
                 selection::all(&mut self.tab().screen);
@@ -802,6 +811,7 @@ impl App {
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
+        self.draw_stats(&mut canvas);
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
         self.fonts = fonts;
@@ -927,6 +937,7 @@ impl ApplicationHandler<()> for App {
         self.drag_tick(&mut next);
         self.scroll_tick(&mut next);
         self.reload(&mut next);
+        self.measure(&mut next);
         if let Some(t) = self.until {
             if t <= Instant::now() {
                 self.notice.clear();
@@ -976,6 +987,7 @@ fn main() {
     first.name = cli.title;
     let tabs = vec![first];
     let mut app = App {
+        stats: Default::default(),
         watch: reload::Watch::new(&path, &c, wake.clone()).ok(),
         hover: None,
         bench: std::env::var_os("ACONSOLE_BENCH").is_some(),

@@ -45,6 +45,7 @@ large_paste_threshold = 65536
 show_menu = "Ctrl+Shift+M"
 show_config_path = ""
 about = ""
+diagnostics = "Ctrl+Shift+I"
 enable_tab_numbers = true
 toggle_passthrough = "Ctrl+Shift+F12"
 zoom_in = "Ctrl+Equal"
