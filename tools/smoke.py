@@ -10,7 +10,7 @@ def run(*args):
 
 def key(*keys):
     run("xdotool", "key", "--delay", "35", *keys)
-    time.sleep(.25)
+    time.sleep(.45)
 
 def clipboard(kind="UTF8_STRING"):
     return run("xclip", "-selection", "clipboard", "-o", "-target", kind)
@@ -34,7 +34,7 @@ initial_rows = 24
             try:
                 window = run("xdotool", "search", "--sync", "--pid", str(p.pid)).splitlines()[0]
                 run("xdotool", "windowfocus", window)
-                time.sleep(1)
+                time.sleep(3)
                 key("ctrl+shift+m", "Right", "Escape")
                 key("ctrl+shift+d")
                 assert clipboard() == b"abc<123>"
@@ -58,3 +58,61 @@ initial_rows = 24
 
 for locale in ("en", "zh-TW"):
     smoke(locale)
+
+def reload_and_restore():
+    import tomllib
+    with tempfile.TemporaryDirectory() as root:
+        file = Path(root) / "custom.toml"
+        mapping = Path(root) / "keys.toml"
+        config = """
+[window]
+remember = true
+[general]
+keymap_file = 'keys.toml'
+[profiles.demo]
+program = '/bin/cat'
+[keys]
+copy_tab = 'F7'
+"""
+        file.write_text(config)
+        mapping.write_text("[keys]\ncopy_screen='F6'")
+        env = dict(os.environ, XDG_RUNTIME_DIR=root)
+        command = ["target/release/aconsole", "--config", file, "--title", "Synthetic",
+                   "--profile", "demo", "--working-directory", root, "-e", "/bin/sh", "-c",
+                   "printf '%s' \"$1\"; exec /bin/cat", "fixture", "--flag two"]
+        for first in (True, False):
+            with subprocess.Popen(command, env=env) as p:
+                try:
+                    window = run("xdotool", "search", "--sync", "--pid", str(p.pid)).splitlines()[0]
+                    run("xdotool", "windowfocus", window)
+                    time.sleep(3)
+                    assert b"Synthetic" in run("xdotool", "getwindowname", window)
+                    if first:
+                        run("xdotool", "windowsize", window, "720", "480")
+                        key("F7")
+                        assert clipboard() == b"--flag two"
+                        key("x")
+                        mapping.write_text("[keys]\ncopy_screen='F7'")
+                        time.sleep(.8)
+                        key("F6")
+                        assert clipboard() == b"--flag twox"
+                        mapping.write_text("[keys]\ncopy_screen='F8'")
+                        file.write_text(config + "\n[cursor]\nshape='bar'\nblink=true\n")
+                        time.sleep(.8)
+                        key("y", "F8")
+                        assert clipboard() == b"--flag twoxy"
+                        key("ctrl+shift+i", "ctrl+shift+i", "F11", "F11")
+                        run("xdotool", "windowsize", window, "720", "480")
+                    else:
+                        assert b"720x480" in run("xdotool", "getwindowgeometry", window)
+                    key("ctrl+shift+w", "Right", "Return")
+                    assert p.wait(timeout=5) == 0
+                    geo = tomllib.loads((file.parent / "aconsole-window.toml").read_text())
+                    assert set(geo) <= {"width", "height", "pos", "dpi"}
+                    assert (geo["width"], geo["height"]) == (720, 480)
+                finally:
+                    if p.poll() is None:
+                        p.terminate()
+        print("launch, reload and restore ok")
+
+reload_and_restore()
