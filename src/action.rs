@@ -1,0 +1,95 @@
+use crate::{config::Config, lang::Lang};
+pub type Id = u64;
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub target: Id,
+    pub key: String,
+}
+impl Action {
+    pub fn new(target: Id, key: &str) -> Self {
+        Self {
+            target,
+            key: key.into(),
+        }
+    }
+    pub fn enabled(&self, id: Id, count: usize, selection: bool, history: bool) -> bool {
+        self.target == id
+            && match self.key.as_str() {
+                "close_other_tabs" => count > 1,
+                "copy" | "copy_plain" | "copy_ansi" | "copy_html" | "formats" => selection,
+                "clear_scrollback" => history,
+                _ => true,
+            }
+    }
+}
+impl Config {
+    pub fn shortcut(&self, key: &str, pass: bool) -> String {
+        self.bindings
+            .iter()
+            .find(|(_, a)| **a == key)
+            .map(|(k, _)| {
+                if pass && key != "toggle_passthrough" {
+                    format!("({k})")
+                } else {
+                    k.clone()
+                }
+            })
+            .unwrap_or_default()
+    }
+    pub fn label(&self, k: &str, l: Lang) -> String {
+        if let Some(n) = k.strip_prefix("select_tab.") {
+            return n.into();
+        }
+        if let Some(n) = k.strip_prefix("new_tab_profile.") {
+            return self
+                .profiles
+                .get(n)
+                .and_then(|p| p.name.clone())
+                .unwrap_or_else(|| n.into());
+        }
+        let (en, zh) = match k {
+            "show_menu" => ("Menu", "選單"),
+            "show_config_path" => ("Configuration path", "設定檔路徑"),
+            "about" => ("About aconsole", "關於 aconsole"),
+            "toggle_passthrough" => ("Pass shortcuts through", "切換快捷鍵直通"),
+            "zoom_in" => ("Zoom in", "放大"),
+            "zoom_out" => ("Zoom out", "縮小"),
+            "zoom_reset" => ("Reset zoom", "重設字級"),
+            "new_tab" => ("New tab", "新增分頁"),
+            "close_tab" => ("Close tab", "關閉分頁"),
+            "close_other_tabs" => ("Close other tabs", "關閉其他分頁"),
+            "rename_tab" => ("Rename tab", "重新命名"),
+            "set_tab_color" => ("Tab color", "分頁色彩"),
+            "previous_tab" => ("Previous tab", "上一頁"),
+            "next_tab" => ("Next tab", "下一頁"),
+            "copy" => ("Copy", "複製"),
+            "copy_plain" => ("Plain text", "純文字"),
+            "copy_ansi" => ("ANSI text", "ANSI 文字"),
+            "copy_html" => ("HTML", "HTML"),
+            "copy_screen" => ("Copy screen", "複製目前畫面"),
+            "copy_tab" => ("Copy tab with history", "複製分頁含歷史文字"),
+            "paste" => ("Paste", "貼上"),
+            "select_all" => ("Select all", "全選"),
+            "search" => ("Find", "搜尋"),
+            "clear_scrollback" => ("Clear history", "清除回捲紀錄"),
+            "profiles" => ("New from profile >", "依 Profile 新增 >"),
+            "numbers" => ("Go to tab >", "依序號切換 >"),
+            "formats" => ("Copy as >", "指定格式複製 >"),
+            _ => ("", ""),
+        };
+        l.tr(en, zh).into()
+    }
+}
+#[test]
+fn dispatch() {
+    let c = Config::parse("").unwrap();
+    for key in c.bindings.values() {
+        for l in [Lang(true), Lang(false)] {
+            assert!(!c.label(key, l).is_empty())
+        }
+    }
+    let copy = Action::new(3, "copy");
+    assert!(!copy.enabled(4, 1, true, true));
+    assert!(!copy.enabled(3, 1, false, true));
+    assert_eq!(c.shortcut("select_tab.19", true), "(alt+shift+9)");
+}

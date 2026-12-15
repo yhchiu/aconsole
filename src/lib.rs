@@ -32,5 +32,6 @@ fn replay() {
     };
     assert_eq!(run(1), run(100));
 }
+pub mod action;
 pub mod config;
 pub mod lang;
