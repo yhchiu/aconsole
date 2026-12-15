@@ -55,15 +55,16 @@ impl App {
             _ => &self.c.clipboard.default_copy_format,
         }
         .to_owned();
+        let colors = self.c.colors;
         let s = &self.active().screen;
         let r = if key == "copy_screen" {
             Some(selection::screen_range(s))
         } else {
             selection::range(s)
         };
-        let mut e = copy::Encoder::new(&fmt);
+        let mut e = copy::Encoder::new(&fmt, colors);
         let out = if key == "copy_tab" {
-            copy::tab(&mut self.tab().screen, &fmt)
+            copy::tab(&mut self.tab().screen, &fmt, colors)
         } else {
             r.ok_or(copy::Failure::Empty)
                 .and_then(|r| e.add(s, r, true))

@@ -1,43 +1,26 @@
-use aconsole::config::Font;
+use aconsole::config::{self, Font};
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 use std::collections::HashMap;
 pub type Rgb = [u8; 3];
-pub const BG: Rgb = [19, 24, 32];
+
 pub const FG: Rgb = [222, 230, 239];
 pub const ACTIVE: Rgb = [47, 91, 133];
-pub fn rgb(c: alacritty_terminal::vte::ansi::Color) -> Rgb {
+pub fn rgb(c: alacritty_terminal::vte::ansi::Color, p: &config::Colors) -> Rgb {
     use alacritty_terminal::vte::ansi::{Color::*, NamedColor::*};
     let n = match c {
         Spec(v) => return [v.r, v.g, v.b],
-        Named(Background) => return BG,
+        Named(Background) => return p.background,
         Named(v) => v as usize,
         Indexed(v) => v as usize,
     };
     match n {
-        0..16 => [
-            [25, 31, 39],
-            [231, 93, 103],
-            [99, 198, 143],
-            [228, 184, 90],
-            [92, 159, 226],
-            [189, 136, 230],
-            [84, 196, 204],
-            [196, 205, 216],
-            [110, 124, 143],
-            [255, 134, 139],
-            [144, 231, 167],
-            [255, 214, 125],
-            [144, 197, 255],
-            [217, 175, 255],
-            [130, 230, 235],
-            [255; 3],
-        ][n],
+        0..16 => p.ansi[n],
         16..232 => {
             let x = n - 16;
             [x / 36, x / 6 % 6, x % 6].map(|a| [0, 95, 135, 175, 215, 255][a])
         }
         232..256 => [8 + (n as u8 - 232) * 10; 3],
-        _ => FG,
+        _ => p.foreground,
     }
 }
 pub fn metrics(f: &Font, dpi: f32) -> (u32, u32) {
@@ -146,4 +129,12 @@ impl Canvas<'_> {
 fn scale() {
     let f = aconsole::config::Config::safe().font;
     assert!(metrics(&f, 2.).0 > metrics(&f, 1.).0);
+}
+#[test]
+fn truecolor() {
+    use alacritty_terminal::vte::ansi::{Color, Rgb};
+    let mut p = aconsole::config::Config::safe().colors;
+    p.ansi[1] = [8, 7, 6];
+    assert_eq!(rgb(Color::Indexed(1), &p), [8, 7, 6]);
+    assert_eq!(rgb(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), &p), [1, 2, 3]);
 }

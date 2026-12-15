@@ -14,6 +14,18 @@ macro_rules! model{
  pub struct $name {$(pub $k:$t),*}
  }
 }
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Colors {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+    pub selection: [u8; 3],
+    pub ansi: [[u8; 3]; 16],
+}
+model!(Cursor {
+    shape: String,
+    blink: bool
+});
 model!(Ui {
     language: String,
     show_menu_bar: bool
@@ -67,6 +79,8 @@ model!(General{default_profile:Option<String>,keymap_file:Option<PathBuf>});
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub ui: Ui,
+    pub colors: Colors,
+    pub cursor: Cursor,
     pub window: Window,
     pub font: Font,
     pub tabs: Tabs,
@@ -193,6 +207,10 @@ impl Config {
                 }
             };
         }
+        require!(
+            matches!(c.cursor.shape.as_str(), "block" | "bar" | "underline"),
+            "cursor.shape"
+        );
         let t = &c.tabs;
         require!(
             matches!(t.position.as_str(), "top" | "bottom" | "left" | "right"),

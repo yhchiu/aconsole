@@ -112,6 +112,8 @@ impl Tab {
     }
 }
 struct App {
+    blink: Instant,
+    cursor_on: bool,
     stats: diagnostics::Report,
     watch: Option<reload::Watch>,
     hover: Option<String>,
@@ -453,6 +455,9 @@ impl App {
         }
     }
     fn key(&mut self, k: &str, text: &str) {
+        self.dirty |= !self.cursor_on;
+        self.cursor_on = true;
+        self.blink = Instant::now() + Duration::from_millis(550);
         if self.dialog.is_some() {
             return self.dialog_key(k, text);
         }
@@ -724,7 +729,7 @@ impl App {
             fonts: &mut fonts,
             font: &self.c.font,
         };
-        canvas.rect(0, 0, canvas.width, canvas.height, BG);
+        canvas.rect(0, 0, canvas.width, canvas.height, self.c.colors.background);
         let t = &self.tabs[self.index];
         let term = &t.screen.term;
         let grid = term.grid();
@@ -740,19 +745,28 @@ impl App {
             let x = self.margins().0 + col as u32 * canvas.cw;
             let y = self.margins().1
                 + (item.point.line.0 + grid.display_offset() as i32) as u32 * canvas.ch;
-            let (mut fg, mut bg) = (rgb(cell.fg), rgb(cell.bg));
+            let (mut fg, mut bg) = (rgb(cell.fg, &self.c.colors), rgb(cell.bg, &self.c.colors));
             if cell.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg)
             }
             if selected.is_some_and(|r| r.contains(item.point)) {
-                bg = ACTIVE
+                bg = self.c.colors.selection
             }
-            if bg != BG {
+            if bg != self.c.colors.background {
                 canvas.rect(x, y, cw, ch, bg)
             }
-            if term.mode().contains(TermMode::SHOW_CURSOR) && grid.cursor.point == item.point {
-                canvas.rect(x, y, cw, ch, fg);
-                fg = bg;
+            if self.cursor_on
+                && term.mode().contains(TermMode::SHOW_CURSOR)
+                && grid.cursor.point == item.point
+            {
+                match self.c.cursor.shape.as_str() {
+                    "bar" => canvas.rect(x, y, 2, ch, fg),
+                    "underline" => canvas.rect(x, y + ch - 2, cw, 2, fg),
+                    _ => {
+                        canvas.rect(x, y, cw, ch, fg);
+                        fg = bg
+                    }
+                }
             }
             if skip > 0 {
                 skip -= 1;
@@ -938,6 +952,26 @@ impl ApplicationHandler<()> for App {
         self.scroll_tick(&mut next);
         self.reload(&mut next);
         self.measure(&mut next);
+        if self.c.cursor.blink
+            && self.focused
+            && !self.hidden
+            && !self.tabs.is_empty()
+            && self
+                .active()
+                .screen
+                .term
+                .mode()
+                .contains(TermMode::SHOW_CURSOR)
+        {
+            if Instant::now() >= self.blink {
+                self.cursor_on = !self.cursor_on;
+                self.dirty = true;
+                self.blink = Instant::now() + Duration::from_millis(550)
+            }
+            next = Some(next.map_or(self.blink, |n| n.min(self.blink)))
+        } else {
+            self.cursor_on = true
+        }
         if let Some(t) = self.until {
             if t <= Instant::now() {
                 self.notice.clear();
@@ -987,6 +1021,8 @@ fn main() {
     first.name = cli.title;
     let tabs = vec![first];
     let mut app = App {
+        blink: Instant::now(),
+        cursor_on: true,
         stats: Default::default(),
         watch: reload::Watch::new(&path, &c, wake.clone()).ok(),
         hover: None,

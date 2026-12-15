@@ -19,14 +19,16 @@ pub struct Output {
 }
 pub const LIMIT: usize = 8 * MIB;
 pub struct Encoder<'a> {
+    colors: config::Colors,
     out: Output,
     fmt: &'a str,
     last: Option<Style>,
     limit: usize,
 }
 impl<'a> Encoder<'a> {
-    pub fn new(fmt: &'a str) -> Self {
+    pub fn new(fmt: &'a str, colors: config::Colors) -> Self {
         Self {
+            colors,
             fmt,
             out: Output {
                 text: String::new(),
@@ -44,8 +46,8 @@ impl<'a> Encoder<'a> {
         }
     }
     fn style(&mut self, c: &Cell) {
-        let mut fg = rgb(c.fg);
-        let mut bg = rgb(c.bg);
+        let mut fg = rgb(c.fg, &self.colors);
+        let mut bg = rgb(c.bg, &self.colors);
         if c.flags.contains(Flags::INVERSE) {
             std::mem::swap(&mut fg, &mut bg)
         }
@@ -156,7 +158,7 @@ fn formats() {
         false,
     );
     for fmt in ["plain", "html", "ansi"] {
-        let mut enc = Encoder::new(fmt);
+        let mut enc = Encoder::new(fmt, Config::safe().colors);
         enc.add(&s, r, false).unwrap();
         let data = enc.finish().unwrap();
         assert!(
@@ -169,14 +171,14 @@ fn formats() {
         if fmt == "ansi" {
             assert!(data.text.ends_with("\x1b[0m"))
         }
-        let mut enc = Encoder::new(fmt);
+        let mut enc = Encoder::new(fmt, Config::safe().colors);
         enc.limit = 160;
         assert_eq!(enc.add(&s, r, false), Err(Failure::Limit));
     }
 }
 use alacritty_terminal::{grid::Grid, index::Point};
-pub fn tab(s: &mut Screen, fmt: &str) -> Result<Output, Failure> {
-    let mut e = Encoder::new(fmt);
+pub fn tab(s: &mut Screen, fmt: &str, colors: config::Colors) -> Result<Output, Failure> {
+    let mut e = Encoder::new(fmt, colors);
     let alt = s.term.mode().contains(TermMode::ALT_SCREEN);
     if alt {
         // Access retained history without including the hidden primary viewport.
@@ -222,10 +224,19 @@ fn retained() {
     let mut s = Screen::new(Size(4, 2), 20, String::new());
     s.feed(b"abcdefghij");
     s.term.scroll_display(alacritty_terminal::grid::Scroll::Top);
-    assert_eq!(tab(&mut s, "plain").unwrap().text, "abcdefghij");
+    assert_eq!(
+        tab(&mut s, "plain", Config::safe().colors).unwrap().text,
+        "abcdefghij"
+    );
     assert_eq!(s.term.grid().display_offset(), 1);
     s.feed(b"\x1b[?1049h\x1b[Hxy");
-    assert_eq!(tab(&mut s, "plain").unwrap().text, "abcdxy");
+    assert_eq!(
+        tab(&mut s, "plain", Config::safe().colors).unwrap().text,
+        "abcdxy"
+    );
     s.feed(b"\x1b[?1049l");
-    assert_eq!(tab(&mut s, "plain").unwrap().text, "abcdefghij");
+    assert_eq!(
+        tab(&mut s, "plain", Config::safe().colors).unwrap().text,
+        "abcdefghij"
+    );
 }

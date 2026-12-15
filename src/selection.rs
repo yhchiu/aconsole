@@ -159,7 +159,7 @@ fn visible() {
     s.term.scroll_display(Scroll::Delta(1));
     all(&mut s);
     assert_eq!(range(&s).unwrap().start.line, Line(-2));
-    let mut e = copy::Encoder::new("plain");
+    let mut e = copy::Encoder::new("plain", Config::safe().colors);
     e.add(&s, screen_range(&s), true).unwrap();
     assert_eq!(e.finish().unwrap().text, "b\nc");
 }
