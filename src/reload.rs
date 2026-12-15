@@ -68,39 +68,12 @@ impl App {
             return;
         }
         w.due = None;
+        if let Some(s) = &mut self.settings {
+            s.form.external = true;
+        }
         match Config::load(&self.path) {
             Ok(c) => {
-                self.lang = Lang::new(
-                    &c.ui.language,
-                    &sys_locale::get_locale().unwrap_or_default(),
-                );
-                self.base = c.font.size;
-                self.c = c;
-                self.scale(self.dpi);
-                self.offset = 0;
-                if let Some(m) = self.menu.take() {
-                    self.popup(m.root, m.x, m.y)
-                }
-                for tab in &mut self.tabs {
-                    tab.screen
-                        .term
-                        .set_options(alacritty_terminal::term::Config {
-                            scrolling_history: self.c.scrollback.max_lines_per_tab,
-                            semantic_escape_chars: self.c.mouse.word_delimiters.clone(),
-                            osc52: alacritty_terminal::term::Osc52::Disabled,
-                            ..Default::default()
-                        });
-                    tab.screen.events.0.borrow_mut().title = None;
-                    let h = &self.c.scrollback;
-                    tab.screen.with_primary(|s| {
-                        tab.budget.sync(
-                            s,
-                            self.tick,
-                            h.max_mib_per_tab.saturating_mul(MIB),
-                            h.max_lines_per_tab,
-                        )
-                    });
-                }
+                self.apply_config(c);
                 self.toast(self.lang.tr("Settings reloaded", "設定已重新載入"))
             }
             Err(e) => self.toast(&format!(
@@ -111,6 +84,42 @@ impl App {
                 )
             )),
         }
+        self.watch_config();
+    }
+    pub fn apply_config(&mut self, c: Config) {
+        self.lang = Lang::new(
+            &c.ui.language,
+            &sys_locale::get_locale().unwrap_or_default(),
+        );
+        self.base = c.font.size;
+        self.c = c;
+        self.scale(self.dpi);
+        self.offset = 0;
+        if let Some(m) = self.menu.take() {
+            self.popup(m.root, m.x, m.y)
+        }
+        for tab in &mut self.tabs {
+            tab.screen
+                .term
+                .set_options(alacritty_terminal::term::Config {
+                    scrolling_history: self.c.scrollback.max_lines_per_tab,
+                    semantic_escape_chars: self.c.mouse.word_delimiters.clone(),
+                    osc52: alacritty_terminal::term::Osc52::Disabled,
+                    ..Default::default()
+                });
+            tab.screen.events.0.borrow_mut().title = None;
+            let h = &self.c.scrollback;
+            tab.screen.with_primary(|s| {
+                tab.budget.sync(
+                    s,
+                    self.tick,
+                    h.max_mib_per_tab.saturating_mul(MIB),
+                    h.max_lines_per_tab,
+                )
+            });
+        }
+    }
+    pub fn watch_config(&mut self) {
         if let Ok(w) = Watch::new(&self.path, &self.c, self.wake.clone()) {
             self.watch = Some(w)
         }

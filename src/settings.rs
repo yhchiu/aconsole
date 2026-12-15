@@ -1,8 +1,11 @@
 use super::*;
+mod form;
 use egui_wgpu::{Renderer, ScreenDescriptor};
+use form::{Action, Form};
 use pixels::wgpu;
 
 pub struct Settings {
+    pub form: Form,
     graphics: Option<Graphics>,
     repaint: Option<Instant>,
 }
@@ -16,6 +19,24 @@ impl Graphics {
     fn new(window: &Window, g: &Pixels, fonts: &mut Fonts) -> Self {
         let ctx = egui::Context::default();
         ctx.set_visuals(egui::Visuals::dark());
+        ctx.style_mut(|style| {
+            use egui::{Color32, TextStyle};
+            let v = &mut style.visuals;
+            v.panel_fill = Color32::from_rgb(24, 31, 42);
+            v.extreme_bg_color = Color32::from_rgb(12, 18, 28);
+            v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(192, 205, 222);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(48, 62, 82);
+            v.selection.bg_fill = Color32::from_rgb(34, 88, 144);
+            style.spacing.button_padding = egui::vec2(9., 4.);
+            style.spacing.interact_size.y = 24.;
+            for (kind, font) in &mut style.text_styles {
+                font.size = match kind {
+                    TextStyle::Heading => 20.,
+                    TextStyle::Small => 13.,
+                    _ => 15.,
+                };
+            }
+        });
         if let Some(data) = fonts.settings_font() {
             let mut defs = egui::FontDefinitions::default();
             defs.font_data.insert("cjk".into(), Arc::new(data));
@@ -92,6 +113,7 @@ impl App {
         self.drag = None;
         self.scrubbing = false;
         self.settings = Some(Box::new(Settings {
+            form: Form::new(&self.path),
             graphics: None,
             repaint: None,
         }));
@@ -126,9 +148,33 @@ impl App {
             _ => {}
         }
         let window = self.window.as_ref().unwrap().clone();
+        let paste = match event {
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state.is_pressed()
+                    && (self.mods.control_key() && input::name(event.physical_key) == "v"
+                        || self.mods.shift_key()
+                            && input::name(event.physical_key) == "insert") =>
+            {
+                Some(
+                    self.clipboard()
+                        .ok()
+                        .and_then(|cb| cb.get_text().ok())
+                        .filter(|s| s.len() <= 8 * MIB)
+                        .unwrap_or_default(),
+                )
+            }
+            _ => None,
+        };
         let s = self.settings.as_mut().unwrap();
         if let Some(gfx) = s.graphics.as_mut() {
+            let pasting = paste.is_some();
+            if let Some(text) = paste {
+                gfx.input.set_clipboard_text(text);
+            }
             self.dirty |= gfx.input.on_window_event(&window, event).repaint;
+            if pasting {
+                gfx.input.set_clipboard_text(String::new());
+            }
         }
         matches!(
             event,
@@ -164,28 +210,48 @@ impl App {
             .get_or_insert_with(|| Graphics::new(window, g, &mut self.fonts));
         let raw = gfx.input.take_egui_input(window);
         let l = self.lang;
-        let mut close = false;
+        let mut action = Action::None;
         let out = gfx.input.egui_ctx().run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading(l.tr("Settings", "設定"));
-                ui.label(self.path.display().to_string());
-                ui.label(format!(
-                    "{}    {}",
-                    l.tr("Language", "介面語言"),
-                    self.c.ui.language
-                ));
-                close = ui.button(l.tr("Close", "關閉")).clicked()
-                    || ctx.input(|i| i.key_pressed(egui::Key::Escape));
-            });
+            let next = s.form.show(ctx, &self.c, &self.path, l);
+            if !matches!(next, Action::None) {
+                action = next;
+            }
         });
+        let copied = out
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|cmd| match cmd {
+                egui::OutputCommand::CopyText(text) if text.len() <= 8 * MIB => Some(text.clone()),
+                _ => None,
+            });
         s.repaint =
             Instant::now().checked_add(out.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
         let result = gfx.submit(window, g, out);
         if self.bench {
             println!("settings_frame");
         }
-        if close {
-            self.dismiss_settings();
+        match action {
+            Action::None => (),
+            Action::Cancel => self.dismiss_settings(),
+            Action::Reload => {
+                s.form.reload(&self.path, l);
+                self.dirty = true;
+            }
+            Action::Save => {
+                self.dirty = true;
+                if let Some(c) = s.form.save(l) {
+                    self.dismiss_settings();
+                    self.apply_config(c);
+                    self.watch_config();
+                    self.toast(self.lang.tr("Settings saved", "設定已儲存"));
+                }
+            }
+        }
+        if let Some(text) = copied
+            && let Ok(cb) = self.clipboard()
+        {
+            let _ = cb.set_text(text);
         }
         result
     }

@@ -104,6 +104,26 @@ pub struct Config {
     #[serde(skip)]
     pub bindings: Map<String, String>,
 }
+pub fn defaults() -> &'static Value {
+    &DEFAULTS
+}
+
+pub fn choices(name: &str) -> &'static [&'static str] {
+    match name {
+        "ui.language" => &["auto", "en", "zh-TW"],
+        "cursor.shape" => &["block", "bar", "underline"],
+        "tabs.position" => &["top", "bottom", "left", "right"],
+        "tabs.new_button.position" | "tabs.close_button.position" => {
+            &["start", "end", "after_last"]
+        }
+        "tabs.new_tab_directory" => &["inherit", "home", "profile"],
+        "mouse.right_click" => &["paste", "menu"],
+        "mouse.middle_click" => &["paste", "none"],
+        "scrolling.show_scrollbar" => &["auto", "never", "always"],
+        "clipboard.default_copy_format" => &["plain", "html", "ansi"],
+        _ => &[],
+    }
+}
 pub fn path() -> PathBuf {
     let dir = std::env::var_os(if cfg!(windows) {
         "APPDATA"
@@ -220,10 +240,23 @@ impl Config {
                 }
             };
         }
-        require!(
-            matches!(c.cursor.shape.as_str(), "block" | "bar" | "underline"),
-            "cursor.shape"
-        );
+        let t = &c.tabs;
+        for (key, value) in [
+            ("cursor.shape", &c.cursor.shape),
+            ("tabs.position", &t.position),
+            ("tabs.new_button.position", &t.new_button.position),
+            ("tabs.close_button.position", &t.close_button.position),
+            ("tabs.new_tab_directory", &t.new_tab_directory),
+            ("mouse.right_click", &c.mouse.right_click),
+            ("mouse.middle_click", &c.mouse.middle_click),
+            ("scrolling.show_scrollbar", &c.scrolling.show_scrollbar),
+            (
+                "clipboard.default_copy_format",
+                &c.clipboard.default_copy_format,
+            ),
+        ] {
+            require!(choices(key).contains(&value.as_str()), key);
+        }
         for (id, profile) in c
             .profiles
             .iter()
@@ -245,21 +278,6 @@ impl Config {
                 );
             }
         }
-        let t = &c.tabs;
-        require!(
-            matches!(t.position.as_str(), "top" | "bottom" | "left" | "right"),
-            "tabs.position"
-        );
-        for b in [&t.new_button, &t.close_button] {
-            require!(
-                matches!(b.position.as_str(), "start" | "end" | "after_last"),
-                "tabs.button.position"
-            );
-        }
-        require!(
-            matches!(t.new_tab_directory.as_str(), "inherit" | "home" | "profile"),
-            "tabs.new_tab_directory"
-        );
         let fmt = t.number_format.replacen("{n}", "", 1);
         let fmt = if fmt == t.number_format {
             fmt.replacen("{n:02}", "", 1)
@@ -269,28 +287,6 @@ impl Config {
         require!(
             fmt != t.number_format && !fmt.contains(['{', '}']),
             "tabs.number_format"
-        );
-        require!(
-            matches!(c.mouse.right_click.as_str(), "paste" | "menu"),
-            "mouse.right_click"
-        );
-        require!(
-            matches!(c.mouse.middle_click.as_str(), "paste" | "none"),
-            "mouse.middle_click"
-        );
-        require!(
-            matches!(
-                c.scrolling.show_scrollbar.as_str(),
-                "auto" | "never" | "always"
-            ),
-            "scrolling.show_scrollbar"
-        );
-        require!(
-            matches!(
-                c.clipboard.default_copy_format.as_str(),
-                "plain" | "html" | "ansi"
-            ),
-            "clipboard.default_copy_format"
         );
         require!(
             (2..=4096).contains(&c.window.initial_columns)
