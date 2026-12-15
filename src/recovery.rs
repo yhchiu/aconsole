@@ -170,3 +170,98 @@ fn one_retry_until_submission() {
         Fault::Init.title(Lang(false))
     );
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires an isolated X11 display with a compatible adapter"]
+fn rebuild_with_live_sessions() {
+    use alacritty_terminal::grid::Dimensions;
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    let el = EventLoop::builder()
+        .with_x11()
+        .with_any_thread(true)
+        .build()
+        .unwrap();
+    #[allow(deprecated)]
+    let w = el
+        .create_window(Window::default_attributes().with_inner_size(PhysicalSize::new(800, 600)))
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(
+        dir.path().join("test.toml"),
+        "stty -echo; seq 60; read x; seq 61 120; read x",
+    );
+    let first = app.active();
+    let second = Tab::spawn(
+        &app.c,
+        app.size,
+        app.wake.clone(),
+        String::new(),
+        first.command.clone(),
+    );
+    app.tabs.push(second);
+    app.pending = Some(w.inner_size());
+    app.window = Some(Arc::new(w));
+    app.redraw();
+    let ids = |a: &App| {
+        a.tabs
+            .iter()
+            .map(|t| (t.id, t.io.as_ref().unwrap().pid))
+            .collect::<Vec<_>>()
+    };
+    let original = ids(&app);
+    app.pump_until(|a| {
+        a.tabs
+            .iter()
+            .all(|t| t.screen.term.grid().history_size() > 30)
+    });
+    app.scroll(10);
+    app.tab().pass = true;
+    app.open_settings();
+    app.settings.as_mut().unwrap().form.modify_for_test();
+    app.redraw();
+    assert!(app.gpu.is_some());
+    let old = app.signal.clone();
+    old.notify(false, &app.wake);
+    old.notify(false, &app.wake);
+    app.check_device();
+    assert!(app.gpu.is_none());
+    assert_eq!(app.recovery, Recovery::Retrying);
+    for t in &app.tabs {
+        assert!(t.io.as_ref().unwrap().input.push(b"\r"));
+    }
+    app.pump_until(|a| {
+        a.tabs
+            .iter()
+            .all(|t| t.screen.term.grid().history_size() > 90)
+    });
+    app.redraw();
+    let current = app.signal.clone();
+    assert!(!Arc::ptr_eq(&current, &old));
+    old.notify(false, &app.wake);
+    app.check_device();
+    assert_eq!(app.recovery, Recovery::Ready);
+    assert!(app.gpu.is_some() && Arc::ptr_eq(&app.signal, &current));
+    assert_eq!(original, ids(&app));
+    assert!(app.active().pass && app.active().screen.term.grid().display_offset() >= 10);
+    app.settings.as_ref().unwrap().form.assert_draft();
+    assert!(!app.path.exists());
+    for t in &mut app.tabs {
+        let out = copy::tab(&mut t.screen, "plain", app.c.colors).unwrap();
+        assert!(out.text.lines().eq((1..=120).map(|i| i.to_string())));
+    }
+    current.notify(false, &app.wake);
+    app.check_device();
+    assert!(app.tabs[1].io.as_ref().unwrap().input.push(b"\r"));
+    app.pump_until(|a| a.tabs.len() == 1);
+    assert_eq!(ids(&app), original[..1]);
+    app.redraw();
+    app.settings.as_ref().unwrap().form.assert_draft();
+    app.settings_event(&WindowEvent::CloseRequested);
+    app.redraw();
+    assert_eq!(app.recovery, Recovery::Ready);
+    app.close(true);
+    app.dialog_key("right", "");
+    app.dialog_key("enter", "");
+    assert!(app.tabs.is_empty());
+}

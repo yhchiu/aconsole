@@ -1173,65 +1173,108 @@ fn main() {
     });
     let mut first = Tab::spawn(&c, size, wake.clone(), shell, cmd);
     first.name = cli.title;
-    let tabs = vec![first];
-    let mut app = App {
-        settings: None,
-        composition: None,
-        recovery: Recovery::default(),
-        normal: None,
-        blink: Instant::now(),
-        cursor_on: true,
-        stats: Default::default(),
-        watch: reload::Watch::new(&path, &c, wake.clone()).ok(),
-        hover: None,
-        bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
-        timing: None,
-        read: None,
-        until: None,
-        clipboard: None,
-        local_button: None,
-        find: None,
-        scrubbing: false,
-        scroll_time: Instant::now(),
-        selecting: false,
-        clicks: None,
-        dialog: None,
-        drag: None,
-        offset: 0,
-        signal: Arc::default(),
-        focused: true,
-        report: None,
-        menu: None,
-        pointer: (0, 0),
-        mods: Mods::empty(),
-        preedit: String::new(),
-        base: c.font.size,
-        fonts: Fonts::default(),
-        dpi: 1.,
-        cell: metrics(&c.font, 1.),
-        c,
-        lang,
-        path,
-        notice,
-        tabs,
-        index: 0,
-        size,
-
-        window: None,
-        gpu: None,
-        extent: PhysicalSize::default(),
-        pending: None,
-        wake,
-        queued,
-        tick: 0,
-        dirty: true,
-        hidden: false,
-    };
+    let mut app = App::new(c, path, lang, first, wake, queued);
+    app.watch_config();
+    app.notice = notice;
     if !app.notice.is_empty() {
         eprintln!("{} {}", app.path.display(), app.notice)
     }
 
     el.run_app(&mut app).unwrap();
+}
+impl App {
+    fn new(
+        c: Config,
+        path: PathBuf,
+        lang: Lang,
+        first: Tab,
+        wake: Wake,
+        queued: Arc<AtomicBool>,
+    ) -> Self {
+        let size = Size(c.window.initial_columns, c.window.initial_rows);
+        let tabs = vec![first];
+        Self {
+            settings: None,
+            composition: None,
+            recovery: Recovery::default(),
+            normal: None,
+            blink: Instant::now(),
+            cursor_on: true,
+            stats: Default::default(),
+            watch: None,
+            hover: None,
+            bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
+            timing: None,
+            read: None,
+            until: None,
+            clipboard: None,
+            local_button: None,
+            find: None,
+            scrubbing: false,
+            scroll_time: Instant::now(),
+            selecting: false,
+            clicks: None,
+            dialog: None,
+            drag: None,
+            offset: 0,
+            signal: Arc::default(),
+            focused: true,
+            report: None,
+            menu: None,
+            pointer: (0, 0),
+            mods: Mods::empty(),
+            preedit: String::new(),
+            base: c.font.size,
+            fonts: Fonts::default(),
+            dpi: 1.,
+            cell: metrics(&c.font, 1.),
+            c,
+            lang,
+            path,
+            notice: String::new(),
+            tabs,
+            index: 0,
+            size,
+
+            window: None,
+            gpu: None,
+            extent: PhysicalSize::default(),
+            pending: None,
+            wake,
+            queued,
+            tick: 0,
+            dirty: true,
+            hidden: false,
+        }
+    }
+}
+#[cfg(all(test, target_os = "linux"))]
+impl App {
+    fn fixture(path: PathBuf, script: &str) -> Self {
+        let mut c = Config::safe();
+        c.window.initial_columns = 80;
+        c.window.initial_rows = 24;
+        let wake: Wake = Arc::new(|| {});
+        let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", script]);
+        let first = Tab::spawn(&c, Size(80, 24), wake.clone(), String::new(), cmd);
+        assert!(first.io.is_some());
+        Self::new(c, path, Lang(false), first, wake, Arc::default())
+    }
+    fn pump_until(&mut self, ready: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            self.pump();
+            if ready(self) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "PTY did not reach expected state"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 #[test]
 fn latest_size() {

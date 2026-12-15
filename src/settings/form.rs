@@ -686,6 +686,17 @@ fn strings(ui: &mut Ui, values: &mut Vec<Value>, l: Lang) -> bool {
     changed
 }
 
+#[cfg(all(test, target_os = "linux"))]
+impl Form {
+    pub fn modify_for_test(&mut self) {
+        self.edit(&["ui", "language"], Some("zh-TW".into()));
+    }
+    pub fn assert_draft(&self) {
+        assert!(self.modified);
+        assert_eq!(self.draft().validate().unwrap().ui.language, "zh-TW");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
