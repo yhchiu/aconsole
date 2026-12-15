@@ -169,6 +169,8 @@ struct App {
     tick: u64,
     dirty: bool,
     hidden: bool,
+    suspended: bool,
+    reconfigure: bool,
 }
 impl App {
     fn activate(&mut self, i: usize) {
@@ -541,7 +543,7 @@ impl App {
         self.dpi = dpi;
         self.fonts.clear();
         self.cell = metrics(&self.c.font, dpi);
-        self.pending = Some(self.extent);
+        self.pending.get_or_insert(self.extent);
         self.dirty = true;
     }
     fn active(&self) -> &Tab {
@@ -655,6 +657,10 @@ impl App {
             let _ = self.write(copy::Output { text, html: None });
         }
     }
+    fn drawable(&self) -> bool {
+        let size = self.pending.unwrap_or(self.extent);
+        !self.hidden && !self.suspended && size.width != 0 && size.height != 0
+    }
     fn resize(&mut self) {
         let Some(ext) = self.pending.take() else {
             return;
@@ -694,15 +700,18 @@ impl App {
                 .collect(),
             self.c.scrollback.max_mib_total.saturating_mul(MIB),
         );
-        if let Some(g) = &mut self.gpu
-            && (g.resize_surface(ext.width, ext.height).is_err()
-                || g.resize_buffer(ext.width, ext.height).is_err())
-        {
-            self.display_fault(Fault::Init);
+        let force = std::mem::take(&mut self.reconfigure);
+        if let Some(g) = &mut self.gpu {
+            let changed = (g.texture().width(), g.texture().height()) != (ext.width, ext.height);
+            if ((force || changed) && g.resize_surface(ext.width, ext.height).is_err())
+                || (changed && g.resize_buffer(ext.width, ext.height).is_err())
+            {
+                self.display_fault(Fault::Init);
+            }
         }
     }
     fn redraw(&mut self) {
-        if !self.recovery.can_draw(Instant::now()) {
+        if !self.drawable() || !self.recovery.can_draw(Instant::now()) {
             return;
         }
         self.dirty = false;
@@ -711,9 +720,6 @@ impl App {
             return;
         }
         let ext = self.extent;
-        if self.hidden || ext.width == 0 || ext.height == 0 {
-            return;
-        }
         let win = self.window.as_ref().unwrap().clone();
         let label = if self.settings.is_some() {
             self.lang.tr("Settings", "設定").into()
@@ -918,8 +924,15 @@ impl ApplicationHandler<()> for App {
         self.clipboard = None;
         self.window = None;
     }
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.suspended = true;
+    }
     fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.window.is_some() {
+        self.suspended = false;
+        if let Some(w) = &self.window {
+            self.pending = Some(w.inner_size());
+            self.dirty = true;
+            self.remember();
             return;
         }
         if let Some(m) = el.primary_monitor() {
@@ -978,7 +991,10 @@ impl ApplicationHandler<()> for App {
             return;
         }
         match e {
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.scale(scale_factor as f32),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.scale(scale_factor as f32);
+                self.remember();
+            }
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::Ime(Ime::Preedit(s, _)) => {
                 if !s.is_empty() {
@@ -1024,6 +1040,9 @@ impl ApplicationHandler<()> for App {
             WindowEvent::Focused(f) => {
                 self.drag = None;
                 self.focused = f;
+                if f {
+                    self.remember();
+                }
                 if !f {
                     self.hover = None;
                     self.preedit.clear();
@@ -1058,13 +1077,18 @@ impl ApplicationHandler<()> for App {
             }
             WindowEvent::Moved(_) => self.remember(),
             WindowEvent::Resized(s) => {
-                self.remember();
                 self.pending = Some(s);
+                if self.drawable() {
+                    self.remember();
+                }
                 self.dirty = true
             }
             WindowEvent::Occluded(b) => {
                 self.hidden = b;
-                self.dirty = !b
+                if !b {
+                    self.remember();
+                    self.dirty = true;
+                }
             }
             WindowEvent::RedrawRequested => self.redraw(),
             _ => (),
@@ -1077,19 +1101,19 @@ impl ApplicationHandler<()> for App {
         self.reload(&mut next);
         self.measure(&mut next);
         if let Recovery::Timeout(due) = self.recovery
-            && !self.hidden
+            && self.drawable()
             && due > Instant::now()
         {
             next = Some(next.map_or(due, |n| n.min(due)));
         }
-        if !self.recovery.blocked() {
+        if !self.recovery.blocked() && self.drawable() {
             self.settings_tick(&mut next);
         }
         if !self.recovery.blocked()
             && self.settings.is_none()
             && self.c.cursor.blink
             && self.focused
-            && !self.hidden
+            && self.drawable()
             && !self.tabs.is_empty()
             && self
                 .active()
@@ -1124,7 +1148,7 @@ impl ApplicationHandler<()> for App {
             el.exit()
         } else if self.dirty
             && self.recovery.can_draw(Instant::now())
-            && !self.hidden
+            && self.drawable()
             && let Some(w) = &self.window
         {
             w.request_redraw()
@@ -1245,6 +1269,8 @@ impl App {
             tick: 0,
             dirty: true,
             hidden: false,
+            suspended: false,
+            reconfigure: false,
         }
     }
 }
@@ -1276,16 +1302,6 @@ impl App {
         }
     }
 }
-#[test]
-fn latest_size() {
-    let mut pending = None;
-    for i in 0..1000 {
-        pending = Some(PhysicalSize::new(i, i));
-    }
-    assert_eq!(pending.take().unwrap().width, 999);
-    assert!(pending.is_none());
-}
-
 fn ordinal(k: &str) -> Option<usize> {
     k.strip_prefix("select_tab.")?
         .parse::<usize>()

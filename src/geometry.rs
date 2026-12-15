@@ -23,16 +23,8 @@ impl Geometry {
         let Some(first) = screens.first() else {
             return self;
         };
-        let screen = screens
-            .iter()
-            .find(|m| match (m.pos, self.pos) {
-                (Some((x, y)), Some((a, b))) => {
-                    (0..m.width as i64).contains(&(a as i64 - x as i64))
-                        && (0..m.height as i64).contains(&(b as i64 - y as i64))
-                }
-                _ => false,
-            })
-            .unwrap_or(first);
+        let visible = screens.iter().find(|m| self.intersects(m));
+        let screen = visible.unwrap_or(first);
         let scale = screen.dpi / self.dpi;
         self.width = ((self.width as f64 * scale).round() as u32)
             .max(160)
@@ -41,7 +33,9 @@ impl Geometry {
             .max(100)
             .min(screen.height.saturating_sub(48).max(1));
         self.dpi = screen.dpi;
-        if let (Some((x, y)), Some((a, b))) = (screen.pos, self.pos) {
+        if visible.is_none()
+            && let (Some((x, y)), Some((a, b))) = (screen.pos, self.pos)
+        {
             self.pos = Some((
                 a.clamp(x, x.saturating_add((screen.width - self.width) as i32)),
                 b.clamp(
@@ -52,18 +46,33 @@ impl Geometry {
         }
         self
     }
-    fn restore(self, w: &Window) {
-        let screens: Vec<_> = w
-            .available_monitors()
+    fn intersects(&self, other: &Self) -> bool {
+        let (Some((x, y)), Some((a, b))) = (self.pos, other.pos) else {
+            return false;
+        };
+        let dx = i64::from(a) - i64::from(x);
+        let dy = i64::from(b) - i64::from(y);
+        dx < i64::from(self.width)
+            && dx > -i64::from(other.width)
+            && dy < i64::from(self.height)
+            && dy > -i64::from(other.height)
+    }
+    fn screens(w: &Window) -> Vec<Self> {
+        w.available_monitors()
             .map(|m| Self {
                 pos: Some(m.position().into()),
                 width: m.size().width,
                 height: m.size().height,
                 dpi: m.scale_factor(),
             })
-            .collect();
-        let g = self.clamp(&screens);
-        if let Some((x, y)) = g.pos {
+            .filter(|m| m.width != 0 && m.height != 0)
+            .collect()
+    }
+    fn restore(self, w: &Window) {
+        let g = self.clamp(&Self::screens(w));
+        if let Some((x, y)) = g.pos
+            && w.outer_position().is_ok()
+        {
             w.set_outer_position(PhysicalPosition::new(x, y))
         }
         let _ = w.request_inner_size(PhysicalSize::new(g.width, g.height));
@@ -71,6 +80,7 @@ impl Geometry {
 }
 impl App {
     pub fn toggle_fullscreen(&mut self) {
+        self.remember();
         let Some(w) = &self.window else { return };
         if w.fullscreen().is_some() {
             w.set_fullscreen(None);
@@ -78,7 +88,6 @@ impl App {
                 g.restore(w)
             }
         } else {
-            self.normal = Some(Geometry::capture(w));
             w.set_fullscreen(Some(Fullscreen::Borderless(w.current_monitor())))
         }
     }
@@ -90,7 +99,17 @@ impl App {
         {
             let g = Geometry::capture(w);
             if g.width != 0 && g.height != 0 {
-                self.normal = Some(g)
+                let mut normal = g;
+                if g.pos.is_some() {
+                    let pos = g.clamp(&Geometry::screens(w)).pos;
+                    if pos != g.pos
+                        && let Some((x, y)) = pos
+                    {
+                        w.set_outer_position(PhysicalPosition::new(x, y));
+                        normal.pos = pos;
+                    }
+                }
+                self.normal = Some(normal)
             }
         }
     }
@@ -158,4 +177,64 @@ fn can_save(path: &std::path::Path) -> bool {
 #[test]
 fn unrelated_file() {
     assert!(!can_save(std::path::Path::new("examples/aconsole.toml")));
+}
+
+#[test]
+fn keep_visible_or_compositor_managed_positions() {
+    let screen = Geometry {
+        pos: Some((0, 0)),
+        width: 1024,
+        height: 768,
+        dpi: 1.,
+    };
+    let other = Geometry {
+        pos: Some((-1024, 0)),
+        ..screen
+    };
+    let saved = Geometry {
+        pos: Some((-650, 20)),
+        width: 600,
+        height: 420,
+        ..screen
+    };
+    assert_eq!(saved.clamp(&[screen, other]), saved);
+    assert_eq!(saved.clamp(&[screen]).pos, Some((0, 20)));
+    for pos in [None, Some((-599, 20)), Some((1023, 20))] {
+        let g = Geometry { pos, ..saved };
+        assert_eq!(g.clamp(&[screen]), g);
+        assert_eq!(g.clamp(&[]), g);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn resize_batch_zero_and_dpi() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    for width in 1..=1000 {
+        app.pending = Some(PhysicalSize::new(width, 600));
+    }
+    app.resize();
+    assert_eq!(app.extent.width, 1000);
+    assert!(app.pending.is_none());
+    let grid = app.size;
+    let cell = app.cell;
+    app.pending = Some(PhysicalSize::new(0, 600));
+    assert!(!app.drawable());
+    app.resize();
+    assert_eq!(app.size, grid);
+    app.pending = Some(PhysicalSize::new(1000, 600));
+    app.scale(2.);
+    app.resize();
+    assert_eq!(app.extent.width, 1000);
+    assert_ne!(app.size, grid);
+    assert_ne!(app.cell, cell);
+    let (x, y, _, _) = app.margins();
+    app.pointer = (x + app.cell.0, y + app.cell.1);
+    assert_eq!(app.coords(), (2, 2));
+    app.scale(1.);
+    app.resize();
+    assert_eq!(app.size, grid);
+    app.suspended = true;
+    assert!(!app.drawable());
 }

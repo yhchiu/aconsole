@@ -121,6 +121,7 @@ impl App {
             self.reset_settings_gpu();
             self.gpu = None;
         } else if fault == Fault::Surface {
+            self.reconfigure = true;
             self.pending.get_or_insert(self.extent);
         }
         self.dirty = true;
