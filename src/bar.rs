@@ -1,0 +1,184 @@
+use super::*;
+use aconsole::config::Tabs;
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Hit {
+    Tab(usize),
+    New,
+    Close,
+}
+#[derive(Default, Clone, Copy)]
+pub struct Rect(pub u32, pub u32, pub u32, pub u32);
+impl Rect {
+    pub fn contains(self, (x, y): (u32, u32)) -> bool {
+        x >= self.0 && x < self.0 + self.2 && y >= self.1 && y < self.1 + self.3
+    }
+}
+pub struct Bar {
+    pub area: Rect,
+    pub slots: Vec<(Hit, Rect)>,
+    pub vertical: bool,
+}
+fn layout(t: &Tabs, Rect(x, y, w, h): Rect, cell: (u32, u32), count: usize, offset: usize) -> Bar {
+    let (cw, ch) = cell;
+    let v = matches!(t.position.as_str(), "left" | "right");
+    let (x, y) = match t.position.as_str() {
+        "bottom" => (x, y + h.saturating_sub(ch)),
+        "right" => (x + w.saturating_sub(16 * cw), y),
+        _ => (x, y),
+    };
+    let mut b = Bar {
+        area: Rect(x, y, if v { 16 * cw } else { w }, if v { h } else { ch }),
+        vertical: v,
+        slots: vec![],
+    };
+    let len = if v { h } else { w };
+    let step = if v { ch } else { 15 * cw };
+    let button = if v { ch } else { 3 * cw };
+    let mut pos = 0;
+    let mut place = |hit, start, width| {
+        b.slots.push((
+            hit,
+            if v {
+                Rect(x, y + start, 16 * cw, ch)
+            } else {
+                Rect(x + start, y, width, ch)
+            },
+        ))
+    };
+    let buttons = [(Hit::New, &t.new_button), (Hit::Close, &t.close_button)];
+    let end = len.saturating_sub(
+        button
+            * buttons
+                .iter()
+                .filter(|(_, s)| s.visible && s.position == "end")
+                .count() as u32,
+    );
+    for group in ["start", "after_last", "end"] {
+        if group == "after_last" {
+            for i in offset..count {
+                if pos >= end {
+                    break;
+                }
+                place(Hit::Tab(i), pos, step.min(end - pos));
+                pos += step
+            }
+        }
+        if group == "end" {
+            pos = end
+        }
+        for (hit, s) in buttons {
+            if s.visible
+                && s.position == group
+                && pos + button <= if group == "end" { len } else { end }
+            {
+                place(hit, pos, button);
+                pos += button
+            }
+        }
+    }
+    b
+}
+impl App {
+    pub fn margins(&self) -> (u32, u32, u32, u32) {
+        let (x, y) = (16 * self.cell.0, self.cell.1);
+        let m = self.c.ui.show_menu_bar as u32 * y;
+        match self.c.tabs.position.as_str() {
+            "left" => (x, m, x, m),
+            "right" => (0, m, x, m),
+            "bottom" => (0, m, 0, y + m),
+            _ => (0, y + m, 0, y + m),
+        }
+    }
+    pub fn bar(&self) -> Bar {
+        let top = self.c.ui.show_menu_bar as u32 * self.cell.1;
+        layout(
+            &self.c.tabs,
+            Rect(
+                0,
+                top,
+                self.extent.width,
+                self.extent.height.saturating_sub(top),
+            ),
+            self.cell,
+            self.tabs.len(),
+            self.offset,
+        )
+    }
+    pub fn hit(&self) -> Option<Hit> {
+        self.bar()
+            .slots
+            .into_iter()
+            .find(|(_, r)| r.contains(self.pointer))
+            .map(|(h, _)| h)
+    }
+    pub fn bar_click(&mut self, b: MouseButton) {
+        match (self.hit(), b) {
+            (Some(Hit::New), MouseButton::Right) => self.popup(6, self.pointer.0, self.pointer.1),
+            (Some(Hit::New), MouseButton::Left) => self.act("new_tab"),
+            (Some(Hit::Close), MouseButton::Left) => self.act("close_tab"),
+            (Some(Hit::Tab(i)), MouseButton::Left) => self.activate(i),
+            _ => (),
+        }
+    }
+    pub fn draw_tabs(&self, c: &mut Canvas) {
+        let bar = self.bar();
+        debug_assert_eq!(
+            bar.vertical,
+            matches!(self.c.tabs.position.as_str(), "left" | "right")
+        );
+        let Rect(x, y, w, h) = bar.area;
+        c.rect(x, y, w, h, menu::PANEL);
+        for (hit, Rect(x, y, w, h)) in bar.slots {
+            let text = match hit {
+                Hit::New => " +".into(),
+                Hit::Close => " ×".into(),
+                Hit::Tab(i) => {
+                    if i == self.index {
+                        c.rect(x, y, w, h, ACTIVE);
+                        c.rect(x, y + h - 2, w, 2, [110, 215, 220])
+                    }
+                    let prefix = if self.c.tabs.show_numbers {
+                        self.c
+                            .tabs
+                            .number_format
+                            .replace("{n}", &(i + 1).to_string())
+                            .replace("{n:02}", &format!("{:02}", i + 1))
+                    } else {
+                        String::new()
+                    };
+                    format!(" {prefix}{}", self.tabs[i].title)
+                }
+            };
+            let mut n = 0;
+            let label: String = text
+                .chars()
+                .take_while(|&ch| {
+                    n += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+                    n <= w as usize / c.cw as usize
+                })
+                .collect();
+            c.text(x, y, &label, FG)
+        }
+    }
+}
+#[test]
+fn buttons() {
+    let mut t = Config::safe().tabs;
+    for side in ["left", "right", "top", "bottom"] {
+        t.position = side.into();
+        for a in ["start", "end", "after_last", ""] {
+            for b in ["start", "end", "after_last", ""] {
+                t.new_button.visible = !a.is_empty();
+                t.new_button.position = a.into();
+                t.close_button.visible = !b.is_empty();
+                t.close_button.position = b.into();
+                let bar = layout(&t, Rect(0, 0, 800, 500), (10, 20), 2, 0);
+                assert_eq!(
+                    bar.slots.len(),
+                    2 + usize::from(!a.is_empty()) + usize::from(!b.is_empty())
+                );
+                assert_eq!(bar.vertical, matches!(side, "left" | "right"));
+            }
+        }
+    }
+}

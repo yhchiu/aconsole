@@ -172,6 +172,9 @@ impl App {
                 self.dirty = true
             }
         } else {
+            if self.bar().area.contains(self.pointer) {
+                return self.bar_click(button);
+            }
             self.press(button)
         }
     }

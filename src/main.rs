@@ -1,3 +1,4 @@
+mod bar;
 use aconsole::launch::{directory, local};
 mod menu;
 use menu::Menu;
@@ -73,6 +74,7 @@ impl Tab {
     }
 }
 struct App {
+    offset: usize,
     lost: Arc<AtomicBool>,
     failed: bool,
     focused: bool,
@@ -111,6 +113,14 @@ impl App {
             self.focus(false);
             self.reset_input();
             self.index = i;
+            if !self
+                .bar()
+                .slots
+                .iter()
+                .any(|(hit, _)| *hit == bar::Hit::Tab(i))
+            {
+                self.offset = i;
+            }
             self.focus(true);
         }
         self.dirty = true;
@@ -128,6 +138,7 @@ impl App {
         if ended.is_empty() || self.tabs.is_empty() {
             return;
         }
+        self.offset = 0;
         let id = self.active().id;
         self.tabs.retain(|t| !ended.contains(&t.id));
         self.index = self
@@ -171,10 +182,10 @@ impl App {
         }
     }
     fn coords(&self) -> (u32, u32) {
+        let (x, y, _, _) = self.margins();
         (
-            (self.pointer.0 / self.cell.0 + 1).min(self.size.0 as u32),
-            ((self.pointer.1 / self.cell.1).saturating_sub(self.c.ui.show_menu_bar as u32) + 1)
-                .min(self.size.1 as u32),
+            (self.pointer.0.saturating_sub(x) / self.cell.0 + 1).min(self.size.0 as u32),
+            (self.pointer.1.saturating_sub(y) / self.cell.1 + 1).min(self.size.1 as u32),
         )
     }
     fn mouse(&self, b: u8, release: bool, sgr: bool) {
@@ -184,6 +195,9 @@ impl App {
         }
     }
     fn motion(&mut self) {
+        if self.report.is_none() && self.bar().area.contains(self.pointer) {
+            return;
+        }
         if self.menu.is_some() {
             return;
         }
@@ -197,6 +211,14 @@ impl App {
         }
     }
     fn wheel(&mut self, y: f32) {
+        if self.menu.is_none() && self.bar().area.contains(self.pointer) {
+            self.offset = self
+                .offset
+                .saturating_add_signed(if y > 0. { -1 } else { 1 })
+                .min(self.tabs.len() - 1);
+            self.dirty = true;
+            return;
+        }
         if self.menu.is_some() {
             self.navigate(if y > 0. { "up" } else { "down" });
             return;
@@ -238,6 +260,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "close_tab" => self.remove(&[self.active().id]),
             "next_tab" => self.activate((self.index + 1) % self.tabs.len()),
             "previous_tab" => self.activate((self.index + self.tabs.len() - 1) % self.tabs.len()),
             k if k.starts_with("select_tab.") => {
@@ -364,11 +387,10 @@ impl App {
         if ext.width == 0 || ext.height == 0 {
             return;
         }
+        let (_, _, w, h) = self.margins();
         let size = Size(
-            (ext.width / self.cell.0).max(2) as usize,
-            (ext.height / self.cell.1)
-                .saturating_sub(self.c.ui.show_menu_bar as u32)
-                .max(1) as usize,
+            (ext.width.saturating_sub(w) / self.cell.0).max(2) as usize,
+            (ext.height.saturating_sub(h) / self.cell.1).max(1) as usize,
         );
         if size != self.size {
             self.size = size;
@@ -460,8 +482,8 @@ impl App {
         for item in grid.display_iter() {
             let cell = item.cell;
             let col = item.point.column.0;
-            let x = col as u32 * canvas.cw;
-            let y = self.c.ui.show_menu_bar as u32 * ch
+            let x = self.margins().0 + col as u32 * canvas.cw;
+            let y = self.margins().1
                 + (item.point.line.0 + grid.display_offset() as i32) as u32 * canvas.ch;
             let (mut fg, mut bg) = (rgb(cell.fg), rgb(cell.bg));
             if cell.flags.contains(Flags::INVERSE) {
@@ -498,9 +520,8 @@ impl App {
             }
         }
         let cursor = grid.cursor.point;
-        let x = cursor.column.0 as u32 * cw;
-        let y = self.c.ui.show_menu_bar as u32 * ch
-            + (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
+        let x = self.margins().0 + cursor.column.0 as u32 * cw;
+        let y = self.margins().1 + (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
         if let Some(w) = &self.window {
             w.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(cw, ch))
         }
@@ -517,6 +538,7 @@ impl App {
             canvas.rect(0, 0, canvas.width, ch, ACTIVE);
             canvas.text(4, 0, &label, FG);
         }
+        self.draw_tabs(&mut canvas);
         self.draw_menu(&mut canvas);
         self.fonts = fonts;
     }
@@ -526,9 +548,10 @@ impl ApplicationHandler<()> for App {
         if self.window.is_some() {
             return;
         }
+        let (_, _, w, h) = self.margins();
         let ext = PhysicalSize::new(
-            self.cell.0 * self.size.0 as u32,
-            self.cell.1 * (self.size.1 as u32 + self.c.ui.show_menu_bar as u32),
+            self.cell.0 * self.size.0 as u32 + w,
+            self.cell.1 * self.size.1 as u32 + h,
         );
         let w = Arc::new(
             el.create_window(Window::default_attributes().with_inner_size(ext))
@@ -647,6 +670,7 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        offset: 0,
         lost: Arc::default(),
         failed: false,
         focused: true,
