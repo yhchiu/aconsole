@@ -33,6 +33,23 @@ impl Find {
         self.scan =
             (!self.query.is_empty() && self.pattern.is_some()).then_some(s.term.topmost_line().0);
     }
+    pub fn invalidate(&mut self, s: &Screen) {
+        if self.pattern.is_some() && !self.query.is_empty() {
+            self.at = 0;
+            self.matches.clear();
+            self.resume = 0;
+            self.scan = Some(s.term.topmost_line().0)
+        }
+    }
+    pub fn discard_evicted(&mut self, s: &Screen) {
+        if self
+            .matches
+            .first()
+            .is_some_and(|r| r.start.line < s.term.topmost_line())
+        {
+            self.invalidate(s)
+        }
+    }
     fn batch(&mut self, s: &Screen) {
         let Some(mut y) = self.scan else { return };
         let g = s.term.grid();
@@ -90,6 +107,12 @@ impl Find {
 impl App {
     pub fn find_key(&mut self, k: &str, text: &str) {
         self.dirty = true;
+        if matches!(
+            k,
+            "shiftleft" | "shiftright" | "controlleft" | "controlright" | "altleft" | "altright"
+        ) {
+            return;
+        }
         let Some(mut f) = self.find.take() else {
             return;
         };
@@ -148,9 +171,19 @@ impl App {
         }
         self.find = Some(f)
     }
+    pub fn find_y(&self) -> u32 {
+        let top = self.margins().1;
+        if self.find.as_ref().and_then(Find::hit).is_some_and(|hit| {
+            hit.start.line.0 + self.active().screen.term.grid().display_offset() as i32 == 0
+        }) {
+            top + (self.size.1.saturating_sub(1) as u32) * self.cell.1
+        } else {
+            top
+        }
+    }
     pub fn draw_find(&self, c: &mut Canvas) {
         if let Some(f) = &self.find {
-            let y = self.margins().1;
+            let y = self.find_y();
             c.rect(0, y, c.width, c.ch, menu::PANEL);
             let msg = if f.regex && f.pattern.is_none() {
                 self.lang.tr("Invalid regex", "正規表示式無效")

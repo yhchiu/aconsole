@@ -114,6 +114,7 @@ impl Tab {
     }
 }
 struct App {
+    composition: Option<u64>,
     recovery: Recovery,
     normal: Option<geometry::Geometry>,
     blink: Instant,
@@ -490,6 +491,13 @@ impl App {
             return;
         }
         if self.find.is_some() {
+            if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned()
+                && (matches!(a.as_str(), "previous_tab" | "next_tab")
+                    || a.starts_with("select_tab."))
+            {
+                self.act(&a);
+                return;
+            }
             return self.find_key(k, text);
         }
         if k == "escape" && self.tab().screen.term.selection.take().is_some() {
@@ -557,6 +565,12 @@ impl App {
             }
             let max = if i == self.index { 32768 } else { 8192 };
             if io.output.consume(max, |bytes| t.screen.feed(bytes)) {
+                if i == self.index
+                    && let Some(f) = &mut self.find
+                {
+                    f.invalidate(&t.screen)
+                }
+
                 if i == self.index
                     && let Some((_, ready)) = &mut self.timing
                 {
@@ -631,6 +645,11 @@ impl App {
         }
         if !self.tabs.is_empty() {
             self.tab().activity = ""
+        }
+        if let Some(f) = &mut self.find
+            && let Some(t) = self.tabs.get(self.index)
+        {
+            f.discard_evicted(&t.screen)
         }
         if let Some(text) = remote {
             let _ = self.write(copy::Output { text, html: None });
@@ -852,14 +871,16 @@ impl App {
             }
         }
         let cursor = grid.cursor.point;
-        let x = self.margins().0 + cursor.column.0 as u32 * cw;
-        let y = self.margins().1 + (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
+        let mut x = self.margins().0 + cursor.column.0 as u32 * cw;
+        let mut y = self.margins().1 + (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
+        if let Some(f) = &self.find {
+            x = (14 + unicode_width::UnicodeWidthStr::width(f.query.as_str()) as u32) * cw;
+            y = self.find_y();
+        }
+        x = x.min(canvas.width.saturating_sub(cw));
+        y = y.min(canvas.height.saturating_sub(ch));
         if let Some(w) = &self.window {
             w.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(cw, ch))
-        }
-        if !self.preedit.is_empty() {
-            canvas.rect(x, y, canvas.width, ch, ACTIVE);
-            canvas.text(x, y, &self.preedit, FG)
         }
         if !self.notice.is_empty() || t.error.is_some() {
             let label = t
@@ -879,6 +900,10 @@ impl App {
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
+        if !self.preedit.is_empty() {
+            canvas.rect(x, y, canvas.width, ch, ACTIVE);
+            canvas.text(x, y, &self.preedit, FG)
+        }
         self.draw_stats(&mut canvas);
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
@@ -937,11 +962,18 @@ impl ApplicationHandler<()> for App {
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.scale(scale_factor as f32),
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::Ime(Ime::Preedit(s, _)) => {
+                if !s.is_empty() {
+                    self.composition = Some(self.active().id)
+                }
+
                 self.preedit = s;
                 self.dirty = true
             }
             WindowEvent::Ime(Ime::Commit(s)) => {
                 self.preedit.clear();
+                if !input::commit_allowed(self.composition.take(), self.active().id, self.focused) {
+                    return;
+                }
                 if self.dialog.is_some() {
                     self.dialog_key("", &s)
                 } else if self.menu.is_none() {
@@ -974,6 +1006,13 @@ impl ApplicationHandler<()> for App {
                 self.drag = None;
                 self.focused = f;
                 if !f {
+                    self.hover = None;
+                    self.preedit.clear();
+                    self.mods = Mods::empty();
+                    self.selecting = false;
+                    self.scrubbing = false;
+                    self.local_button = None;
+                    self.report = None;
                     self.read = None;
                     if matches!(
                         self.dialog.as_ref().map(|d| &d.job),
@@ -1089,6 +1128,7 @@ fn main() {
     first.name = cli.title;
     let tabs = vec![first];
     let mut app = App {
+        composition: None,
         recovery: Recovery::default(),
         normal: None,
         blink: Instant::now(),

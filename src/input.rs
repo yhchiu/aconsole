@@ -131,3 +131,12 @@ fn wheel() {
     assert!(zoom(TermMode::MOUSE_DRAG, Mods::CONTROL | Mods::SHIFT));
     assert!(!zoom(TermMode::empty(), Mods::SHIFT));
 }
+pub fn commit_allowed(owner: Option<u64>, active: u64, focused: bool) -> bool {
+    focused && owner.is_none_or(|id| id == active)
+}
+#[test]
+fn ime_session() {
+    assert!(commit_allowed(Some(1), 1, true));
+    assert!(!commit_allowed(Some(1), 2, true));
+    assert!(!commit_allowed(None, 1, false));
+}
