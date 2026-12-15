@@ -6,6 +6,8 @@ mod dialog;
 mod find;
 mod geometry;
 mod link;
+#[cfg(target_os = "linux")]
+mod linux_display;
 mod paste;
 mod reload;
 mod selection;
@@ -1139,7 +1141,22 @@ fn main() {
     let notice = error.map(|e| lang.error(true, &e)).unwrap_or_default();
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let (shell, cmd) = cli.command(&c).unwrap_or_else(|e| cli::invalid(e));
+    #[cfg(target_os = "linux")]
+    let fallback = linux_display::retry();
     let el = EventLoop::with_user_event().build().unwrap_or_else(|e| {
+        #[cfg(target_os = "linux")]
+        if let Some(mut cmd) = fallback {
+            use std::os::unix::process::CommandExt;
+            eprintln!(
+                "{} — {e}",
+                lang.tr(
+                    "Wayland unavailable, retrying with X11",
+                    "Wayland 無法啟動，改用 X11 重試"
+                )
+            );
+            let error = cmd.exec();
+            eprintln!("{error}");
+        }
         eprintln!("{} — {e}", lang.tr("Cannot open desktop", "無法開啟桌面"));
         std::process::exit(1)
     });
