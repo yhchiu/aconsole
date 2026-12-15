@@ -67,6 +67,8 @@ impl Tab {
     }
 }
 struct App {
+    lost: Arc<AtomicBool>,
+    failed: bool,
     focused: bool,
     report: Option<(u8, bool)>,
     menu: Option<Menu>,
@@ -189,6 +191,11 @@ impl App {
         }
     }
     fn key(&mut self, k: &str, text: &str) {
+        if self.failed && k == "f5" {
+            self.failed = false;
+            self.dirty = true;
+            return;
+        }
         if self.menu.is_some() {
             self.navigate(k);
             return;
@@ -295,13 +302,18 @@ impl App {
                 }
             }
         }
-        if let Some(g) = &mut self.gpu {
-            let _ = g.resize_surface(ext.width, ext.height);
-            let _ = g.resize_buffer(ext.width, ext.height);
+        if let Some(g) = &mut self.gpu
+            && (g.resize_surface(ext.width, ext.height).is_err()
+                || g.resize_buffer(ext.width, ext.height).is_err())
+        {
+            self.gpu = None;
         }
     }
     fn redraw(&mut self) {
         self.dirty = false;
+        if self.failed {
+            return;
+        }
         self.resize();
         let ext = self.extent;
         if self.hidden || ext.width == 0 || ext.height == 0 {
@@ -322,9 +334,21 @@ impl App {
                 ext.height,
                 SurfaceTexture::new(ext.width, ext.height, win.clone()),
             ) {
-                Ok(g) => self.gpu = Some(g),
+                Ok(g) => {
+                    self.lost = Arc::default();
+                    let (lost, wake) = (self.lost.clone(), self.wake.clone());
+                    g.device().set_device_lost_callback(move |_, _| {
+                        lost.store(true, Ordering::Release);
+                        wake()
+                    });
+                    self.gpu = Some(g);
+                }
                 Err(e) => {
-                    win.set_title(&e.to_string());
+                    self.failed = true;
+                    win.set_title(&format!(
+                        "{} — {e}",
+                        self.lang.tr("Press F5 to retry display", "按 F5 重試顯示")
+                    ));
                     return;
                 }
             }
@@ -333,6 +357,9 @@ impl App {
         self.paint(g.frame_mut());
         if g.render().is_ok() {
             self.gpu = Some(g)
+        } else {
+            self.fonts.clear();
+            self.dirty = true;
         }
     }
     fn paint(&mut self, frame: &mut [u8]) {
@@ -438,6 +465,11 @@ impl ApplicationHandler<()> for App {
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
         self.queued.store(false, Ordering::Release);
+        if self.lost.swap(false, Ordering::AcqRel) {
+            self.gpu = None;
+            self.fonts.clear();
+            self.dirty = true;
+        }
         self.pump();
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
@@ -530,6 +562,8 @@ fn main() {
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let tabs = vec![Tab::start(&c, size, wake.clone())];
     let mut app = App {
+        lost: Arc::default(),
+        failed: false,
         focused: true,
         report: None,
         menu: None,
@@ -572,4 +606,11 @@ fn latest_size() {
     }
     assert_eq!(pending.take().unwrap().width, 999);
     assert!(pending.is_none());
+}
+
+#[test]
+fn loss_is_coalesced() {
+    let lost = AtomicBool::new(true);
+    assert!(lost.swap(false, Ordering::AcqRel));
+    assert!(!lost.swap(false, Ordering::AcqRel));
 }
