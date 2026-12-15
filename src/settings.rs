@@ -140,11 +140,6 @@ impl App {
                 return true;
             }
             WindowEvent::RedrawRequested => return false,
-            WindowEvent::KeyboardInput { event: k, .. }
-                if self.failed && input::name(k.physical_key) == "f5" =>
-            {
-                return false;
-            }
             _ => {}
         }
         let window = self.window.as_ref().unwrap().clone();
@@ -227,7 +222,10 @@ impl App {
             });
         s.repaint =
             Instant::now().checked_add(out.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
-        let result = gfx.submit(window, g, out);
+        gfx.submit(window, g, out)?;
+        if self.signal.pending().is_some() {
+            return Ok(());
+        }
         if self.bench {
             println!("settings_frame");
         }
@@ -253,6 +251,6 @@ impl App {
         {
             let _ = cb.set_text(text);
         }
-        result
+        Ok(())
     }
 }

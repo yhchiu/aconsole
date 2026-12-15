@@ -9,6 +9,8 @@ mod link;
 #[cfg(target_os = "linux")]
 mod linux_display;
 mod paste;
+mod recovery;
+use recovery::{Fault, Recovery, Signal};
 mod reload;
 mod selection;
 mod settings;
@@ -140,8 +142,7 @@ struct App {
     dialog: Option<dialog::Dialog>,
     drag: Option<bar::Drag>,
     offset: usize,
-    lost: Arc<AtomicBool>,
-    failed: bool,
+    signal: Arc<Signal>,
     focused: bool,
     report: Option<(u8, bool)>,
     menu: Option<Menu>,
@@ -482,15 +483,6 @@ impl App {
             self.dirty = true;
             return;
         }
-        if self.failed && k != "f5" {
-            return;
-        }
-        if self.failed && k == "f5" {
-            self.failed = false;
-            self.recovery = Recovery::default();
-            self.dirty = true;
-            return;
-        }
         if self.menu.is_some() {
             self.navigate(k);
             return;
@@ -706,15 +698,18 @@ impl App {
             && (g.resize_surface(ext.width, ext.height).is_err()
                 || g.resize_buffer(ext.width, ext.height).is_err())
         {
-            self.gpu = None;
+            self.display_fault(Fault::Init);
         }
     }
     fn redraw(&mut self) {
-        self.dirty = false;
-        if self.failed {
+        if !self.recovery.can_draw(Instant::now()) {
             return;
         }
+        self.dirty = false;
         self.resize();
+        if self.recovery == Recovery::Manual {
+            return;
+        }
         let ext = self.extent;
         if self.hidden || ext.width == 0 || ext.height == 0 {
             return;
@@ -746,20 +741,11 @@ impl App {
                             g.adapter().get_info().device_type
                         );
                     }
-                    self.lost = Arc::default();
-                    let (lost, wake) = (self.lost.clone(), self.wake.clone());
-                    g.device().set_device_lost_callback(move |_, _| {
-                        lost.store(true, Ordering::Release);
-                        wake()
-                    });
+                    self.signal.listen(g.device(), self.wake.clone());
                     self.gpu = Some(g);
                 }
-                Err(e) => {
-                    self.failed = true;
-                    win.set_title(&format!(
-                        "{} — {e}",
-                        self.lang.tr("Press F5 to retry display", "按 F5 重試顯示")
-                    ));
+                Err(_) => {
+                    self.display_fault(Fault::Init);
                     return;
                 }
             }
@@ -771,22 +757,18 @@ impl App {
             self.paint(g.frame_mut());
             g.render()
         };
-        if result.is_ok() {
-            self.recovery = Recovery::default();
+        self.gpu = Some(g);
+        if let Some(fault) = self
+            .signal
+            .pending()
+            .or_else(|| result.err().map(Fault::from))
+        {
+            self.display_fault(fault);
+        } else {
+            self.recovery = Recovery::Ready;
             if let Some((start, true)) = self.timing {
                 println!("submit_us {}", start.elapsed().as_micros());
                 self.timing = None;
-            }
-            self.gpu = Some(g)
-        } else {
-            self.fonts.clear();
-            self.dirty = self.recovery.retry();
-            if !self.dirty {
-                self.failed = true;
-                win.set_title(self.lang.tr(
-                    "Display unavailable. Press F5 to retry",
-                    "無法顯示，請按 F5 重試",
-                ))
             }
         }
     }
@@ -962,11 +944,7 @@ impl ApplicationHandler<()> for App {
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
         self.queued.store(false, Ordering::Release);
-        if self.lost.swap(false, Ordering::AcqRel) {
-            self.gpu = None;
-            self.fonts.clear();
-            self.dirty = true;
-        }
+        self.check_device();
         if !self.tabs.is_empty() {
             self.pump();
             self.receive();
@@ -978,6 +956,22 @@ impl ApplicationHandler<()> for App {
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         if self.tabs.is_empty() {
             el.exit();
+            return;
+        }
+        self.check_device();
+        if let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } = &e
+            && self.recovery.blocked()
+        {
+            if event.state.is_pressed()
+                && input::name(event.physical_key) == "f5"
+                && self.recovery.retry(event.repeat)
+            {
+                self.dirty = true;
+            }
             return;
         }
         if self.settings_event(&e) {
@@ -1082,8 +1076,16 @@ impl ApplicationHandler<()> for App {
         self.scroll_tick(&mut next);
         self.reload(&mut next);
         self.measure(&mut next);
-        self.settings_tick(&mut next);
-        if !self.failed
+        if let Recovery::Timeout(due) = self.recovery
+            && !self.hidden
+            && due > Instant::now()
+        {
+            next = Some(next.map_or(due, |n| n.min(due)));
+        }
+        if !self.recovery.blocked() {
+            self.settings_tick(&mut next);
+        }
+        if !self.recovery.blocked()
             && self.settings.is_none()
             && self.c.cursor.blink
             && self.focused
@@ -1121,6 +1123,7 @@ impl ApplicationHandler<()> for App {
         if self.tabs.is_empty() {
             el.exit()
         } else if self.dirty
+            && self.recovery.can_draw(Instant::now())
             && !self.hidden
             && let Some(w) = &self.window
         {
@@ -1195,8 +1198,7 @@ fn main() {
         dialog: None,
         drag: None,
         offset: 0,
-        lost: Arc::default(),
-        failed: false,
+        signal: Arc::default(),
         focused: true,
         report: None,
         menu: None,
@@ -1241,12 +1243,6 @@ fn latest_size() {
     assert!(pending.is_none());
 }
 
-#[test]
-fn loss_is_coalesced() {
-    let lost = AtomicBool::new(true);
-    assert!(lost.swap(false, Ordering::AcqRel));
-    assert!(!lost.swap(false, Ordering::AcqRel));
-}
 fn ordinal(k: &str) -> Option<usize> {
     k.strip_prefix("select_tab.")?
         .parse::<usize>()
@@ -1272,20 +1268,4 @@ fn activity(old: &'static str, bell: bool, exit: bool) -> &'static str {
 fn markers() {
     assert_eq!(activity("! ", false, false), "! ");
     assert_ne!(activity("", false, true), activity("", false, false))
-}
-#[derive(Default)]
-struct Recovery {
-    attempted: bool,
-}
-impl Recovery {
-    fn retry(&mut self) -> bool {
-        !std::mem::replace(&mut self.attempted, true)
-    }
-}
-#[test]
-fn renderer_backoff() {
-    let mut policy = Recovery::default();
-    assert!(policy.retry());
-    assert!(!policy.retry());
-    assert!(!policy.retry());
 }
