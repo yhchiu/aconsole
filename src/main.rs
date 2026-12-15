@@ -457,6 +457,7 @@ impl App {
         self.tick += 1;
         let h = &self.c.scrollback;
         let mut ended = Vec::new();
+        let mut remote = None;
         for (i, t) in self.tabs.iter_mut().enumerate() {
             let Some(io) = &t.io else { continue };
             if t.paste.as_mut().is_some_and(|p| p.pump(&io.input)) {
@@ -471,6 +472,12 @@ impl App {
                         .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
                 }
                 let mut ev = std::mem::take(&mut *t.screen.events.0.borrow_mut());
+                if let Some(raw) = ev.clipboard.take()
+                    && let Some(data) =
+                        clipboard::remote(&raw, &self.c.clipboard, i == self.index && self.focused)
+                {
+                    remote = Some(data)
+                }
                 if ev.directory.is_some() {
                     t.dir = ev.directory.take()
                 }
@@ -514,6 +521,9 @@ impl App {
             h.max_mib_total.saturating_mul(MIB),
         );
         self.remove(&ended);
+        if let Some(text) = remote {
+            let _ = self.write(copy::Output { text, html: None });
+        }
     }
     fn resize(&mut self) {
         let Some(ext) = self.pending.take() else {

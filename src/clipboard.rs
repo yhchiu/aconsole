@@ -96,3 +96,32 @@ fn messages() {
     assert!(success(Lang(true), "html").contains("HTML"));
     assert!(success(Lang(false), "ansi").contains("ANSI"));
 }
+pub fn remote(bytes: &[u8], policy: &config::Clipboard, foreground: bool) -> Option<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    if !policy.osc52_write || !foreground && !policy.osc52_background {
+        return None;
+    }
+    let pos = bytes.iter().position(|b| *b == b';')?;
+    if !matches!(&bytes[..pos], b"c" | b"") {
+        return None;
+    }
+    let raw = &bytes[pos + 1..];
+    if raw.is_empty() || raw.len() > MIB.div_ceil(3) * 4 {
+        return None;
+    }
+    let mut buf = vec![0; MIB.min(raw.len())];
+    let n = STANDARD.decode_slice(raw, &mut buf).ok()?;
+    buf.truncate(n);
+    String::from_utf8(buf).ok()
+}
+#[test]
+fn policy52() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let c = Config::parse("").unwrap().clipboard;
+    assert!(remote(b"c;?", &c, true).is_none());
+    assert!(remote(b"c;YQ==", &c, false).is_none());
+    for n in [MIB, MIB + 1] {
+        let s = format!("c;{}", STANDARD.encode(vec![b'A'; n]));
+        assert_eq!(remote(s.as_bytes(), &c, true).is_some(), n == MIB)
+    }
+}
