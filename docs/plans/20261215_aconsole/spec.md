@@ -91,6 +91,12 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 預設焦點在「取消」。取消、按 `Esc` 或關閉提示框都保留原有分頁、焦點及工作階段。只有確認後才能關閉原先指定的工作階段，若該工作階段已結束，不得改關同位置的其他分頁。設定為 `false` 時直接關閉。分頁的 shell 自行結束時不詢問。
 
+### TAB-09　複製目前分頁
+
+- 按 `duplicate_tab` 快捷鍵或在目前分頁標籤的右鍵選單選擇「複製目前分頁」。新頁插在來源頁的下一個位置，取得焦點並捲入可見區。操作不讀寫剪貼簿。
+- 沿用來源頁的 Profile，依該 Profile 的程式、參數及環境設定啟動新的工作階段。未使用 Profile 時沿用原本的本機 shell 設定。目錄遵循 CWD-01，預設優先繼承可核實的本機目錄，否則依序使用 Profile 目錄與家目錄。
+- 新頁有獨立識別碼、PTY 及子行程。排除原頁的回捲、選取、搜尋、直通狀態及執行中變更的環境變數。不重播已輸入的指令或一次性的 `-e` 參數，也不接手原有的 SSH 或 tmux 連線。啟動失敗依 SESSION-01 處理，來源頁仍可操作。
+
 ### KEY-01　自訂快捷鍵與輸入法
 
 每個動作都可在 TOML 中獨立改綁。下表的欄位位於 `[keys]`，指定序號的快捷鍵分別放在 `[keys.select_tab]`。
@@ -99,6 +105,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 |---|---|---|
 | 複製選取文字、貼上 | `copy`、`paste` | `Ctrl+Shift+C`、`Ctrl+Shift+V` |
 | 新增、關閉目前分頁 | `new_tab`、`close_tab` | `Ctrl+Shift+T`、`Ctrl+Shift+W` |
+| 複製目前分頁 | `duplicate_tab` | `Ctrl+Shift+D` |
 | 上一頁、下一頁 | `previous_tab`、`next_tab` | `Ctrl+Shift+Tab`、`Ctrl+Tab` |
 | 切換至第 1 至 9 頁 | `select_tab.1` 至 `select_tab.9` | `Alt+1` 至 `Alt+9` |
 | 切換至第 10 頁 | `select_tab.10` | `Alt+0` |
@@ -241,6 +248,7 @@ zoom_out = "Ctrl+Minus"
 zoom_reset = "Ctrl+0"
 clear_scrollback = "Ctrl+Shift+K"
 new_tab = "Ctrl+Shift+T"
+duplicate_tab = "Ctrl+Shift+D"
 close_tab = "Ctrl+Shift+W"
 next_tab = "Ctrl+Tab"
 previous_tab = "Ctrl+Shift+Tab"
