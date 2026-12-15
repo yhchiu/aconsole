@@ -1,5 +1,6 @@
 mod cli;
 mod clipboard;
+mod copy;
 mod diagnostics;
 mod dialog;
 mod find;
@@ -113,6 +114,7 @@ impl Tab {
     }
 }
 struct App {
+    recovery: Recovery,
     normal: Option<geometry::Geometry>,
     blink: Instant,
     cursor_on: bool,
@@ -474,8 +476,12 @@ impl App {
             self.dirty = true;
             return;
         }
+        if self.failed && k != "f5" {
+            return;
+        }
         if self.failed && k == "f5" {
             self.failed = false;
+            self.recovery = Recovery::default();
             self.dirty = true;
             return;
         }
@@ -731,6 +737,7 @@ impl App {
         let mut g = self.gpu.take().unwrap();
         self.paint(g.frame_mut());
         if g.render().is_ok() {
+            self.recovery = Recovery::default();
             if let Some((start, true)) = self.timing {
                 println!("submit_us {}", start.elapsed().as_micros());
                 self.timing = None;
@@ -738,7 +745,14 @@ impl App {
             self.gpu = Some(g)
         } else {
             self.fonts.clear();
-            self.dirty = true;
+            self.dirty = self.recovery.retry();
+            if !self.dirty {
+                self.failed = true;
+                win.set_title(self.lang.tr(
+                    "Display unavailable. Press F5 to retry",
+                    "無法顯示，請按 F5 重試",
+                ))
+            }
         }
     }
     fn paint(&mut self, frame: &mut [u8]) {
@@ -763,23 +777,38 @@ impl App {
             .as_ref()
             .and_then(find::Find::hit)
             .or_else(|| selection::range(&t.screen));
-        let mut skip = 0;
-        for item in grid.display_iter() {
-            let cell = item.cell;
-            let col = item.point.column.0;
-            let x = self.margins().0 + col as u32 * canvas.cw;
-            let y = self.margins().1
-                + (item.point.line.0 + grid.display_offset() as i32) as u32 * canvas.ch;
+        // Paint all backgrounds first. A spacer must not erase the right half
+        // of a full-width glyph, ligature or selection painted by its neighbor.
+        let (ox, oy, _, _) = self.margins();
+        let position = |p: alacritty_terminal::index::Point| {
+            (
+                ox + p.column.0 as u32 * cw,
+                oy + (p.line.0 + grid.display_offset() as i32) as u32 * ch,
+            )
+        };
+        let colors = |cell: &alacritty_terminal::term::cell::Cell, point| {
             let (mut fg, mut bg) = (rgb(cell.fg, &self.c.colors), rgb(cell.bg, &self.c.colors));
             if cell.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg)
             }
-            if selected.is_some_and(|r| r.contains(item.point)) {
+            if selected.is_some_and(|r| r.contains(point)) {
                 bg = self.c.colors.selection
             }
+            (fg, bg)
+        };
+        for item in grid.display_iter() {
+            let (x, y) = position(item.point);
+            let (_, bg) = colors(item.cell, item.point);
             if bg != self.c.colors.background {
                 canvas.rect(x, y, cw, ch, bg)
             }
+        }
+        let mut skip = 0;
+        for item in grid.display_iter() {
+            let cell = item.cell;
+            let col = item.point.column.0;
+            let (x, y) = position(item.point);
+            let (mut fg, bg) = colors(cell, item.point);
             if self.cursor_on
                 && term.mode().contains(TermMode::SHOW_CURSOR)
                 && grid.cursor.point == item.point
@@ -987,7 +1016,8 @@ impl ApplicationHandler<()> for App {
         self.scroll_tick(&mut next);
         self.reload(&mut next);
         self.measure(&mut next);
-        if self.c.cursor.blink
+        if !self.failed
+            && self.c.cursor.blink
             && self.focused
             && !self.hidden
             && !self.tabs.is_empty()
@@ -1043,7 +1073,10 @@ fn main() {
     let notice = error.map(|e| lang.error(true, &e)).unwrap_or_default();
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let (shell, cmd) = cli.command(&c).unwrap_or_else(|e| cli::invalid(e));
-    let el = EventLoop::with_user_event().build().unwrap();
+    let el = EventLoop::with_user_event().build().unwrap_or_else(|e| {
+        eprintln!("{} — {e}", lang.tr("Cannot open desktop", "無法開啟桌面"));
+        std::process::exit(1)
+    });
     let proxy = el.create_proxy();
     let queued = Arc::new(AtomicBool::new(false));
     let flag = queued.clone();
@@ -1056,6 +1089,7 @@ fn main() {
     first.name = cli.title;
     let tabs = vec![first];
     let mut app = App {
+        recovery: Recovery::default(),
         normal: None,
         blink: Instant::now(),
         cursor_on: true,
@@ -1140,7 +1174,6 @@ fn numbers() {
     assert_eq!(ordinal("select_tab.19"), Some(18));
     assert_eq!(ordinal("select_tab.20"), None);
 }
-pub mod copy;
 fn activity(old: &'static str, bell: bool, exit: bool) -> &'static str {
     if exit {
         "× "
@@ -1154,4 +1187,20 @@ fn activity(old: &'static str, bell: bool, exit: bool) -> &'static str {
 fn markers() {
     assert_eq!(activity("! ", false, false), "! ");
     assert_ne!(activity("", false, true), activity("", false, false))
+}
+#[derive(Default)]
+struct Recovery {
+    attempted: bool,
+}
+impl Recovery {
+    fn retry(&mut self) -> bool {
+        !std::mem::replace(&mut self.attempted, true)
+    }
+}
+#[test]
+fn renderer_backoff() {
+    let mut policy = Recovery::default();
+    assert!(policy.retry());
+    assert!(!policy.retry());
+    assert!(!policy.retry());
 }
