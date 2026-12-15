@@ -40,6 +40,7 @@ use winit::{
     window::{Window, WindowId},
 };
 struct Tab {
+    activity: &'static str,
     paste: Option<paste::Paste>,
     pass: bool,
     name: String,
@@ -81,6 +82,7 @@ impl Tab {
         let error = result.as_ref().err().cloned();
         Self {
             id: next_id(),
+            activity: "",
             paste: None,
             pass: false,
             name: String::new(),
@@ -147,6 +149,7 @@ impl App {
             self.focus(false);
             self.reset_input();
             self.index = i;
+            self.tab().activity = "";
             if !self
                 .bar()
                 .slots
@@ -490,6 +493,11 @@ impl App {
                         .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
                 }
                 let mut ev = std::mem::take(&mut *t.screen.events.0.borrow_mut());
+                if i != self.index {
+                    let mark = activity(t.activity, ev.bell, false);
+                    self.dirty |= mark != t.activity;
+                    t.activity = mark;
+                }
                 if let Some(raw) = ev.clipboard.take()
                     && let Some(data) =
                         clipboard::remote(&raw, &self.c.clipboard, i == self.index && self.focused)
@@ -525,6 +533,9 @@ impl App {
                             Ok(n) => n.to_string(),
                             Err(e) => e,
                         });
+                        if i != self.index {
+                            t.activity = activity(t.activity, false, true)
+                        }
                         t.io = None;
                         self.dirty = true;
                     }
@@ -538,7 +549,14 @@ impl App {
                 .collect(),
             h.max_mib_total.saturating_mul(MIB),
         );
+        let background = ended.iter().any(|&id| id != self.active().id);
         self.remove(&ended);
+        if background {
+            self.toast(self.lang.tr("Background tab exited", "背景分頁已結束"))
+        }
+        if !self.tabs.is_empty() {
+            self.tab().activity = ""
+        }
         if let Some(text) = remote {
             let _ = self.write(copy::Output { text, html: None });
         }
@@ -986,3 +1004,17 @@ fn numbers() {
     assert_eq!(ordinal("select_tab.20"), None);
 }
 pub mod copy;
+fn activity(old: &'static str, bell: bool, exit: bool) -> &'static str {
+    if exit {
+        "× "
+    } else if bell || old == "! " {
+        "! "
+    } else {
+        "• "
+    }
+}
+#[test]
+fn markers() {
+    assert_eq!(activity("! ", false, false), "! ");
+    assert_ne!(activity("", false, true), activity("", false, false))
+}

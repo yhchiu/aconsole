@@ -170,7 +170,8 @@ impl App {
                         String::new()
                     };
                     format!(
-                        " {prefix}{}{}",
+                        " {}{prefix}{}{}",
+                        self.tabs[i].activity,
                         if self.tabs[i].pass { "⇢ " } else { "" },
                         self.tabs[i].label()
                     )
