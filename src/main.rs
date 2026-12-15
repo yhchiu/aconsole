@@ -1,3 +1,4 @@
+mod draw;
 use aconsole::{
     Size,
     config::{self, Config},
@@ -7,6 +8,8 @@ use aconsole::{
     session::{Session, Wake},
     terminal::{MIB, Screen},
 };
+use alacritty_terminal::term::{TermMode, cell::Flags};
+use draw::*;
 use pixels::{Pixels, SurfaceTexture};
 use portable_pty::CommandBuilder;
 use std::{
@@ -59,6 +62,8 @@ impl Tab {
     }
 }
 struct App {
+    fonts: Fonts,
+    dpi: f32,
     c: Config,
     lang: Lang,
     path: PathBuf,
@@ -78,6 +83,13 @@ struct App {
     hidden: bool,
 }
 impl App {
+    fn scale(&mut self, dpi: f32) {
+        self.dpi = dpi;
+        self.fonts.clear();
+        self.cell = metrics(&self.c.font, dpi);
+        self.pending = Some(self.extent);
+        self.dirty = true;
+    }
     fn active(&self) -> &Tab {
         &self.tabs[self.index]
     }
@@ -197,23 +209,69 @@ impl App {
         }
     }
     fn paint(&mut self, frame: &mut [u8]) {
-        for p in frame.chunks_exact_mut(4) {
-            p.copy_from_slice(&[19, 24, 32, 255]);
-        }
-        for item in self.active().screen.term.grid().display_iter() {
-            if item.cell.c == ' ' {
+        let (cw, ch) = self.cell;
+        let mut canvas = Canvas {
+            buf: frame,
+            width: self.extent.width,
+            height: self.extent.height,
+            cw,
+            ch,
+            dpi: self.dpi,
+            fonts: &mut self.fonts,
+            font: &self.c.font,
+        };
+        canvas.rect(0, 0, canvas.width, canvas.height, BG);
+        let t = &self.tabs[self.index];
+        let term = &t.screen.term;
+        let grid = term.grid();
+        let mut skip = 0;
+        for item in grid.display_iter() {
+            let cell = item.cell;
+            let col = item.point.column.0;
+            let x = col as u32 * canvas.cw;
+            let y = (item.point.line.0 + grid.display_offset() as i32) as u32 * canvas.ch;
+            let (mut fg, mut bg) = (rgb(cell.fg), rgb(cell.bg));
+            if cell.flags.contains(Flags::INVERSE) {
+                std::mem::swap(&mut fg, &mut bg)
+            }
+            if bg != BG {
+                canvas.rect(x, y, cw, ch, bg)
+            }
+            if term.mode().contains(TermMode::SHOW_CURSOR) && grid.cursor.point == item.point {
+                canvas.rect(x, y, cw, ch, fg);
+                fg = bg;
+            }
+            if skip > 0 {
+                skip -= 1;
                 continue;
             }
-            let x = item.point.column.0 * self.cell.0 as usize;
-            let y = (item.point.line.0 + self.active().screen.term.grid().display_offset() as i32)
-                as usize
-                * self.cell.1 as usize;
-            if let Some(px) = frame
-                .get_mut((y * self.extent.width as usize + x) * 4..)
-                .and_then(|r| r.get_mut(..4))
-            {
-                px.fill(255)
+            if cell.flags.intersects(
+                Flags::HIDDEN | Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER,
+            ) {
+                continue;
             }
+            let mut text = cell.c.to_string();
+            text.extend(cell.zerowidth().unwrap_or_default());
+            if self.c.font.ligatures && "=-><!".contains(cell.c) && col + 1 < self.size.0 {
+                let next = &grid[item.point.line][alacritty_terminal::index::Column(col + 1)];
+                if "=-><".contains(next.c) && next.fg == cell.fg && next.bg == cell.bg {
+                    text.push(next.c);
+                    skip = 1
+                }
+            }
+            canvas.run(x, y, &text, fg, cell.flags.contains(Flags::BOLD));
+            if cell.flags.intersects(Flags::ALL_UNDERLINES) {
+                canvas.rect(x, y + ch - 2, cw, 1, fg)
+            }
+        }
+        if !self.notice.is_empty() || t.error.is_some() {
+            let label = t
+                .error
+                .as_ref()
+                .map(|e| self.lang.error(false, e))
+                .unwrap_or_else(|| self.notice.clone());
+            canvas.rect(0, 0, canvas.width, ch, ACTIVE);
+            canvas.text(4, 0, &label, FG);
         }
     }
 }
@@ -230,6 +288,7 @@ impl ApplicationHandler<()> for App {
             el.create_window(Window::default_attributes().with_inner_size(ext))
                 .expect("window"),
         );
+        self.scale(w.scale_factor() as f32);
         self.pending = Some(w.inner_size());
         self.window = Some(w);
         self.dirty = true;
@@ -244,6 +303,7 @@ impl ApplicationHandler<()> for App {
             return;
         }
         match e {
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.scale(scale_factor as f32),
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => {
                 self.pending = Some(s);
@@ -290,6 +350,9 @@ fn main() {
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let tabs = vec![Tab::start(&c, size, wake.clone())];
     let mut app = App {
+        fonts: Fonts::default(),
+        dpi: 1.,
+        cell: metrics(&c.font, 1.),
         c,
         lang,
         path,
@@ -297,7 +360,7 @@ fn main() {
         tabs,
         index: 0,
         size,
-        cell: (11, 24),
+
         window: None,
         gpu: None,
         extent: PhysicalSize::default(),
