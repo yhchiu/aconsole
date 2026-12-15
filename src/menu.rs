@@ -17,8 +17,18 @@ pub struct Menu {
     pub parent: Option<(usize, usize)>,
     pub items: Vec<String>,
 }
-fn entries(n: usize, _c: &Config) -> Vec<String> {
+fn entries(n: usize, c: &Config) -> Vec<String> {
     match n {
+        0 => "new_tab profiles",
+        3 => "previous_tab next_tab numbers",
+        6 => {
+            return c
+                .profiles
+                .keys()
+                .map(|k| format!("new_tab_profile.{k}"))
+                .collect();
+        }
+        7 => return (1..=19).map(|i| format!("select_tab.{i}")).collect(),
         2 => "zoom_in zoom_out zoom_reset",
         4 => "show_config_path",
         5 => "about",
@@ -46,6 +56,11 @@ impl Menu {
 }
 impl App {
     pub fn enabled(&self, k: &str) -> bool {
+        if k == "profiles" && self.c.profiles.is_empty()
+            || ordinal(k).is_some_and(|i| i >= self.tabs.len())
+        {
+            return false;
+        }
         let t = self.active();
         let term = &t.screen.term;
         aconsole::action::Action::new(self.menu.as_ref().map_or(t.id, |m| m.id), k).enabled(
@@ -81,6 +96,16 @@ impl App {
             return;
         }
         match k {
+            "right" | "enter"
+                if m.items
+                    .get(m.at)
+                    .is_some_and(|a| matches!(a.as_str(), "profiles" | "numbers")) =>
+            {
+                let n = if m.items[m.at] == "profiles" { 6 } else { 7 };
+                self.popup(n, m.x, m.y);
+                self.menu.as_mut().unwrap().parent = Some((m.root, m.at));
+                return;
+            }
             "escape" | "left" if m.parent.is_some() => {
                 let (n, at) = m.parent.unwrap();
                 self.popup(n, m.x, m.y);

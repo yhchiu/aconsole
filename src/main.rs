@@ -103,6 +103,47 @@ struct App {
     hidden: bool,
 }
 impl App {
+    fn activate(&mut self, i: usize) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        if self.index != i {
+            self.focus(false);
+            self.reset_input();
+            self.index = i;
+            self.focus(true);
+        }
+        self.dirty = true;
+    }
+    fn reset_input(&mut self) {
+        self.menu = None;
+        self.report = None;
+        self.preedit.clear();
+        if let Some(w) = &self.window {
+            w.set_ime_allowed(false);
+            w.set_ime_allowed(true)
+        }
+    }
+    fn remove(&mut self, ended: &[u64]) {
+        if ended.is_empty() || self.tabs.is_empty() {
+            return;
+        }
+        let id = self.active().id;
+        self.tabs.retain(|t| !ended.contains(&t.id));
+        self.index = self
+            .tabs
+            .iter()
+            .position(|t| t.id == id)
+            .unwrap_or(self.index.min(self.tabs.len().saturating_sub(1)));
+        if ended.contains(&id) {
+            self.reset_input();
+            if !self.tabs.is_empty() {
+                self.focus(true)
+            }
+        }
+        self.dirty = true;
+    }
+
     fn cwd(&self) -> Option<PathBuf> {
         let t = self.active();
         let pid = t.io.as_ref()?.pid;
@@ -116,7 +157,7 @@ impl App {
             name,
             self.cwd(),
         ));
-        self.index = self.tabs.len() - 1;
+        self.activate(self.tabs.len() - 1);
     }
     fn focus(&mut self, f: bool) {
         if self
@@ -197,6 +238,14 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "next_tab" => self.activate((self.index + 1) % self.tabs.len()),
+            "previous_tab" => self.activate((self.index + self.tabs.len() - 1) % self.tabs.len()),
+            k if k.starts_with("select_tab.") => {
+                if let Some(i) = ordinal(k) {
+                    self.activate(i)
+                }
+            }
+
             "new_tab" => self.new_tab(None),
             k if k.starts_with("new_tab_profile.") => {
                 self.new_tab(k.strip_prefix("new_tab_profile."))
@@ -305,13 +354,7 @@ impl App {
                 .collect(),
             h.max_mib_total.saturating_mul(MIB),
         );
-        let id = self.active().id;
-        self.tabs.retain(|t| !ended.contains(&t.id));
-        self.index = self
-            .tabs
-            .iter()
-            .position(|t| t.id == id)
-            .unwrap_or(self.index.min(self.tabs.len().saturating_sub(1)));
+        self.remove(&ended);
     }
     fn resize(&mut self) {
         let Some(ext) = self.pending.take() else {
@@ -504,7 +547,9 @@ impl ApplicationHandler<()> for App {
             self.fonts.clear();
             self.dirty = true;
         }
-        self.pump();
+        if !self.tabs.is_empty() {
+            self.pump();
+        }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         if self.tabs.is_empty() {
@@ -653,4 +698,16 @@ fn loss_is_coalesced() {
     let lost = AtomicBool::new(true);
     assert!(lost.swap(false, Ordering::AcqRel));
     assert!(!lost.swap(false, Ordering::AcqRel));
+}
+fn ordinal(k: &str) -> Option<usize> {
+    k.strip_prefix("select_tab.")?
+        .parse::<usize>()
+        .ok()?
+        .checked_sub(1)
+        .filter(|&n| n < 19)
+}
+#[test]
+fn numbers() {
+    assert_eq!(ordinal("select_tab.19"), Some(18));
+    assert_eq!(ordinal("select_tab.20"), None);
 }
