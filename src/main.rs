@@ -912,7 +912,12 @@ impl App {
 }
 impl ApplicationHandler<()> for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        self.save_window()
+        self.save_window();
+        // EGL destroys Wayland proxies during drop. Keep the event loop and
+        // its display connection alive until graphics and window teardown finish.
+        self.gpu = None;
+        self.clipboard = None;
+        self.window = None;
     }
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
