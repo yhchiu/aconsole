@@ -80,9 +80,15 @@ aconsole --profile dev -e git status --short
 | 顯示及開啟連結 | 按住 Ctrl 移到連結上查看目的地，Ctrl 加左鍵開啟 HTTP 或 HTTPS |
 | 縮放 | Ctrl 加滾輪，前景程式接管滑鼠時加按 Shift。Ctrl+0 還原 |
 | 全螢幕與診斷 | F11 切換全螢幕。Ctrl+Shift+I 顯示或隱藏用量與峰值 |
-| 復原 | 工作階段異常退出後按 Enter 重啟，顯示初始化失敗時按 F5 重試 |
+| 復原 | 工作階段異常退出後按 Enter 重啟，視窗標題提示顯示失敗時按 F5 重試 |
 
 [設定範例](examples/aconsole.toml)含完整預設值。colors 使用 RGB 三個整數，每項介於 0 到 255。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
+
+## 顯示復原
+
+視窗尺寸為零或暫停時保留最後有效的 PTY 欄列。單次顯示逾時會延後重繪。確認無法顯示時，原有分頁仍會處理輸出，終端和設定頁暫停接收新操作。未確認的貼上會取消，已開始的貼上只送往原工作階段。
+
+若視窗標題提示 **F5**，請在顯示環境恢復後按一下重試。完整畫面提交後即可操作。顯示復原不會重啟 shell 或重連 SSH。遠端檢視端離線時，作業系統必須保留原桌面與程式，才能接回同一工作階段。
 
 ## 測試
 
@@ -97,6 +103,7 @@ cargo test --locked --test tui -- --ignored
 先建置 release 版，再使用專用的 Xvfb 顯示器執行合成測試。需要 Python 3.11 或更新版本、xauth、xvfb、xdotool 和 xclip。測試會送出鍵盤事件並覆寫該顯示器的剪貼簿。
 
 ~~~sh
+xvfb-run -a cargo test --locked --bin aconsole -- --ignored
 xvfb-run -a python3 tools/smoke.py
 xvfb-run -a python3 tools/settings.py
 xvfb-run -a -s "-screen 0 1600x1100x24" python3 tools/bench.py

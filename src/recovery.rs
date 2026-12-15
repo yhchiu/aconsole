@@ -186,7 +186,6 @@ fn one_retry_until_submission() {
 #[test]
 #[ignore = "requires an isolated X11 display with a compatible adapter"]
 fn rebuild_with_live_sessions() {
-    use alacritty_terminal::grid::Dimensions;
     use winit::platform::x11::EventLoopBuilderExtX11;
     let el = EventLoop::builder()
         .with_x11()
@@ -200,7 +199,7 @@ fn rebuild_with_live_sessions() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::fixture(
         dir.path().join("test.toml"),
-        "stty -echo; seq 60; read x; seq 61 120; read x",
+        r"stty -echo; seq 60; printf '\033]2;first\007'; read x; seq 61 120; printf '\033]2;done\007'; read x",
     );
     let first = app.active();
     let second = Tab::spawn(
@@ -221,11 +220,7 @@ fn rebuild_with_live_sessions() {
             .collect::<Vec<_>>()
     };
     let original = ids(&app);
-    app.pump_until(|a| {
-        a.tabs
-            .iter()
-            .all(|t| t.screen.term.grid().history_size() > 30)
-    });
+    app.pump_until(|a| a.tabs.iter().all(|t| t.title == "first"));
     app.scroll(10);
     app.tab().pass = true;
     app.open_settings();
@@ -241,11 +236,7 @@ fn rebuild_with_live_sessions() {
     for t in &app.tabs {
         assert!(t.io.as_ref().unwrap().input.push(b"\r"));
     }
-    app.pump_until(|a| {
-        a.tabs
-            .iter()
-            .all(|t| t.screen.term.grid().history_size() > 90)
-    });
+    app.pump_until(|a| a.tabs.iter().all(|t| t.title == "done"));
     app.redraw();
     let current = app.signal.clone();
     assert!(!Arc::ptr_eq(&current, &old));
@@ -281,6 +272,7 @@ fn rebuild_with_live_sessions() {
             assert_eq!(app.recovery, Recovery::Ready);
             assert!(app.gpu.is_some() && app.signal.pending().is_none());
             assert!(retired.iter().all(|s| s.upgrade().is_none()));
+            retired.clear();
             assert_eq!(ids(&app), original[..1]);
             if app.bench {
                 let count = |path| std::fs::read_dir(path).unwrap().count();
@@ -304,6 +296,20 @@ fn rebuild_with_live_sessions() {
             }
         }
     }
+    // Inject a non-retryable callback and ensure output alone cannot
+    // allocate another device before a fresh manual request.
+    app.signal.notify(true, &app.wake);
+    app.check_device();
+    assert_eq!(app.recovery, Recovery::Manual);
+    for _ in 0..100 {
+        app.dirty = true;
+        app.dispatch(WindowEvent::RedrawRequested);
+        assert!(app.gpu.is_none());
+    }
+    assert!(app.recovery.retry(false));
+    app.dispatch(WindowEvent::RedrawRequested);
+    assert_eq!(app.recovery, Recovery::Ready);
+    assert!(app.gpu.is_some());
     app.close(true);
     app.dialog_key("right", "");
     app.dialog_key("enter", "");

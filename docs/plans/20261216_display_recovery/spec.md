@@ -1,8 +1,8 @@
-# aconsole 階段 8 規格草案 — 顯示環境變更與輸入復原
+# aconsole 階段 8 規格 — 顯示環境變更與輸入復原
 
 2026-12-16 · Windows 與 Linux 桌面 · [實作計畫](plan.md)
 
-本案補充[產品規格](../20261215_aconsole/spec.md)的 RENDER-01、SESSION-01、KEY-01、PASTE-02 與 WINDOW-02。沿用既有的分頁、回捲、剪貼簿權限、資源上限及[驗收方式](../20261215_aconsole/acceptance.md)。以下描述預期行為，實測結果另記。
+本案補充[產品規格](../20261215_aconsole/spec.md)的 RENDER-01、SESSION-01、KEY-01、PASTE-02 與 WINDOW-02。沿用既有的分頁、回捲、剪貼簿權限、資源上限及[驗收方式](../20261215_aconsole/acceptance.md)。以下描述預期行為，實測結果與待驗環境見[驗證紀錄](verification.md)。
 
 ## 1. 使用情境與責任
 
