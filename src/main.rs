@@ -1,3 +1,4 @@
+mod cli;
 mod clipboard;
 mod dialog;
 mod find;
@@ -41,6 +42,7 @@ use winit::{
     window::{Window, WindowId},
 };
 struct Tab {
+    command: portable_pty::CommandBuilder,
     activity: &'static str,
     paste: Option<paste::Paste>,
     pass: bool,
@@ -67,7 +69,16 @@ impl Tab {
         if let Some(path) = directory(c, name, cwd) {
             cmd.cwd(path)
         }
-        let result = Session::start(cmd, size, w);
+        Self::spawn(c, size, w, shell, cmd)
+    }
+    fn spawn(
+        c: &Config,
+        size: Size,
+        w: Wake,
+        shell: String,
+        cmd: portable_pty::CommandBuilder,
+    ) -> Self {
+        let result = Session::start(cmd.clone(), size, w);
         let mut screen = Screen::new(
             size,
             c.scrollback.max_lines_per_tab,
@@ -83,6 +94,7 @@ impl Tab {
         let error = result.as_ref().err().cloned();
         Self {
             id: next_id(),
+            command: cmd,
             activity: "",
             paste: None,
             pass: false,
@@ -458,7 +470,17 @@ impl App {
             self.dirty = true
         }
         if self.active().error.is_some() && k == "enter" {
-            let t = Tab::start(&self.c, self.size, self.wake.clone(), None, self.cwd());
+            let old = self.active();
+            let mut t = Tab::spawn(
+                &self.c,
+                self.size,
+                self.wake.clone(),
+                old.title.clone(),
+                old.command.clone(),
+            );
+            t.name = old.name.clone();
+            t.color = old.color;
+            self.reset_input();
             *self.tab() = t;
             self.dirty = true;
             return;
@@ -926,16 +948,8 @@ impl ApplicationHandler<()> for App {
     }
 }
 fn main() {
-    let el = EventLoop::with_user_event().build().unwrap();
-    let proxy = el.create_proxy();
-    let queued = Arc::new(AtomicBool::new(false));
-    let flag = queued.clone();
-    let wake: Wake = Arc::new(move || {
-        if !flag.swap(true, Ordering::AcqRel) {
-            let _ = proxy.send_event(());
-        }
-    });
-    let path = config::path();
+    let cli = cli::Cli::parse(std::env::args_os().skip(1)).unwrap_or_else(|e| cli::invalid(e));
+    let path = cli.file.clone().unwrap_or_else(config::path);
     let result = Config::load(&path);
     let error = result.as_ref().err().cloned();
     let c = result.unwrap_or_else(|_| Config::safe());
@@ -945,13 +959,19 @@ fn main() {
     );
     let notice = error.map(|e| lang.error(true, &e)).unwrap_or_default();
     let size = Size(c.window.initial_columns, c.window.initial_rows);
-    let tabs = vec![Tab::start(
-        &c,
-        size,
-        wake.clone(),
-        None,
-        std::env::current_dir().ok(),
-    )];
+    let (shell, cmd) = cli.command(&c).unwrap_or_else(|e| cli::invalid(e));
+    let el = EventLoop::with_user_event().build().unwrap();
+    let proxy = el.create_proxy();
+    let queued = Arc::new(AtomicBool::new(false));
+    let flag = queued.clone();
+    let wake: Wake = Arc::new(move || {
+        if !flag.swap(true, Ordering::AcqRel) {
+            let _ = proxy.send_event(());
+        }
+    });
+    let mut first = Tab::spawn(&c, size, wake.clone(), shell, cmd);
+    first.name = cli.title;
+    let tabs = vec![first];
     let mut app = App {
         hover: None,
         bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
