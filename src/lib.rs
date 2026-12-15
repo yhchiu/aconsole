@@ -35,4 +35,5 @@ fn replay() {
 pub mod action;
 pub mod config;
 pub mod lang;
+pub mod pipe;
 pub mod terminal;

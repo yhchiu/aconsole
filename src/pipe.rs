@@ -1,0 +1,109 @@
+use crate::terminal::MIB;
+use std::{
+    collections::VecDeque,
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+pub fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+#[derive(Default)]
+struct State {
+    data: VecDeque<u8>,
+    reserved: usize,
+    high: usize,
+    closed: bool,
+}
+#[derive(Default)]
+pub struct Pipe {
+    state: Mutex<State>,
+    ready: Condvar,
+}
+impl Pipe {
+    pub fn stats(&self) -> (usize, usize) {
+        let s = self.state.lock().unwrap();
+        (s.data.len() + s.reserved, s.high)
+    }
+    pub fn close(&self) {
+        self.state.lock().unwrap().closed = true;
+        self.ready.notify_all()
+    }
+    pub fn push(&self, data: &[u8]) -> bool {
+        let mut s = self.state.lock().unwrap();
+        if s.closed || s.data.len() + s.reserved + data.len() > MIB {
+            return false;
+        }
+        s.data.extend(data);
+        s.high = s.high.max(s.data.len() + s.reserved);
+        self.ready.notify_all();
+        true
+    }
+    pub fn take(&self, max: usize) -> Vec<u8> {
+        let mut s = self.state.lock().unwrap();
+        let n = max.min(s.data.len());
+        let bytes = s.data.drain(..n).collect();
+        self.ready.notify_all();
+        bytes
+    }
+    // One producer and one consumer per direction. Reserve space even while blocked in the OS.
+    pub fn read(&self, r: &mut impl std::io::Read) -> std::io::Result<usize> {
+        let mut s = self.state.lock().unwrap();
+        while !s.closed && s.data.len() == MIB {
+            s = self.ready.wait(s).unwrap()
+        }
+        if s.closed {
+            return Ok(0);
+        }
+        let mut buf = [0; 16384];
+        let cap = buf.len().min(MIB - s.data.len());
+        drop(s);
+        let n = r.read(&mut buf[..cap])?;
+        if self.push(&buf[..n]) { Ok(n) } else { Ok(0) }
+    }
+    pub fn write(&self, w: &mut impl std::io::Write) -> std::io::Result<bool> {
+        let mut s = self.state.lock().unwrap();
+        while !s.closed && s.data.is_empty() {
+            s = self.ready.wait(s).unwrap()
+        }
+        if s.closed {
+            return Ok(false);
+        }
+        let n = 16384.min(s.data.len());
+        s.reserved = n;
+        let bytes: Vec<_> = s.data.drain(..n).collect();
+        drop(s);
+        let result = w.write_all(&bytes);
+        self.state.lock().unwrap().reserved = 0;
+        result.map(|_| true)
+    }
+}
+#[test]
+fn pressure() {
+    let p = Pipe::default();
+    let mut received = Vec::new();
+    struct Partial<'a>(&'a mut Vec<u8>);
+    impl std::io::Write for Partial<'_> {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            let n = b.len().min(31);
+            self.0.extend(&b[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let data: Vec<_> = (0..MIB).map(|i| i as u8).collect();
+    assert!(p.push(&data));
+    assert!(!p.push(b"!"));
+    while p.stats().0 > 0 {
+        p.write(&mut Partial(&mut received)).unwrap();
+    }
+    assert_eq!(received, data);
+    assert_eq!(p.stats(), (0, MIB));
+    p.close();
+    assert!(!p.push(b"1"));
+    assert_ne!(next_id(), next_id());
+}
