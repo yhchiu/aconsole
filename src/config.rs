@@ -6,6 +6,8 @@ use std::{
 };
 use toml::Value;
 pub const DEFAULT: &str = include_str!("../examples/aconsole.toml");
+static DEFAULTS: std::sync::LazyLock<Value> =
+    std::sync::LazyLock::new(|| toml::from_str(DEFAULT).unwrap());
 
 macro_rules! model {
     ($name:ident { $($key:ident: $ty:ty),* $(,)? }) => {
@@ -168,8 +170,12 @@ impl Config {
     pub fn parse(s: &str) -> Result<Self, String> {
         Self::parse_at(s, Path::new("aconsole.toml"))
     }
-    fn parse_at(s: &str, file: &Path) -> Result<Self, String> {
-        let mut v: Value = toml::from_str(DEFAULT).unwrap();
+    pub(crate) fn parse_at(s: &str, file: &Path) -> Result<Self, String> {
+        Self::validate(Self::values(s, Some(file))?)
+    }
+    // The form can still show local fields if a referenced keymap is unavailable.
+    pub(crate) fn values(s: &str, file: Option<&Path>) -> Result<Value, String> {
+        let mut v = DEFAULTS.clone();
         let mut custom: Value = toml::from_str(s).map_err(|e| e.to_string())?;
         if let Some(m) = custom.get_mut("mouse").and_then(Value::as_table_mut)
             && let Some(old) = m.remove("paste_buttons")
@@ -182,11 +188,12 @@ impl Config {
                 _ => return Err("mouse.paste_buttons".into()),
             }
         }
-        let defaults = v["keys"].clone();
-        if let Some(name) = custom
-            .get("general")
-            .and_then(|x| x.get("keymap_file"))
-            .and_then(Value::as_str)
+
+        if let Some(file) = file
+            && let Some(name) = custom
+                .get("general")
+                .and_then(|x| x.get("keymap_file"))
+                .and_then(Value::as_str)
         {
             let file = file.parent().unwrap_or(Path::new(".")).join(name);
             let raw = fs::read_to_string(file).map_err(|e| format!("general.keymap_file {e}"))?;
@@ -201,6 +208,10 @@ impl Config {
             merge(&mut v, map);
         }
         merge(&mut v, custom);
+        Ok(v)
+    }
+    fn validate(v: Value) -> Result<Self, String> {
+        let defaults = &DEFAULTS["keys"];
         let mut c: Self = v.try_into().map_err(|e: toml::de::Error| e.to_string())?;
         macro_rules! require {
             ($cond:expr,$field:expr) => {

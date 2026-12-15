@@ -34,6 +34,7 @@ fn replay() {
 }
 pub mod action;
 pub mod config;
+pub mod draft;
 pub mod history;
 pub mod lang;
 pub mod launch;

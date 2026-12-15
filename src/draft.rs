@@ -1,0 +1,243 @@
+//! Edit the main document without expanding inherited defaults or key bindings.
+use crate::config::Config;
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use toml::Value;
+use toml_edit::{DocumentMut, Item, Table};
+
+#[derive(Debug)]
+pub enum SaveError {
+    Invalid(String),
+    Changed,
+    Io(io::Error),
+}
+impl From<io::Error> for SaveError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+pub struct Draft {
+    file: PathBuf,
+    original: Option<String>,
+    document: DocumentMut,
+    fields: Value,
+}
+
+fn read(file: &Path) -> io::Result<Option<String>> {
+    match fs::read_to_string(file) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+impl Draft {
+    pub fn open(file: &Path) -> Result<Self, String> {
+        let original = read(file).map_err(|e| e.to_string())?;
+        let text = original.as_deref().unwrap_or_default();
+        let document = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| e.to_string())?;
+        let fields = Self::resolve(text, file)?;
+        Ok(Self {
+            file: file.into(),
+            original,
+            document,
+            fields,
+        })
+    }
+    fn resolve(text: &str, file: &Path) -> Result<Value, String> {
+        Config::values(text, Some(file)).or_else(|_| Config::values(text, None))
+    }
+    pub fn get(&self, path: &[&str]) -> Option<&Value> {
+        path.iter().try_fold(&self.fields, |v, k| v.get(*k))
+    }
+    pub fn overridden(&self, path: &[&str]) -> bool {
+        path.iter()
+            .try_fold(self.document.as_item(), |v, k| v.get(*k))
+            .is_some()
+    }
+    pub fn text(&self) -> String {
+        self.document.to_string()
+    }
+    pub fn validate(&self) -> Result<Config, String> {
+        Config::parse_at(&self.text(), &self.file)
+    }
+    pub fn edit(&mut self, path: &[&str], value: Option<Value>) -> Result<(), String> {
+        let (key, parents) = path.split_last().ok_or("field")?;
+        let mut doc = self.document.clone();
+        let mut item = doc.as_item_mut();
+        for &part in parents {
+            let table = item.as_table_like_mut().ok_or_else(|| path.join("."))?;
+            if !table.contains_key(part) {
+                if value.is_none() {
+                    return Ok(());
+                }
+                let mut new = Table::new();
+                new.set_implicit(true);
+                table.insert(part, Item::Table(new));
+            }
+            item = table.get_mut(part).ok_or_else(|| path.join("."))?;
+        }
+        let table = item.as_table_like_mut().ok_or_else(|| path.join("."))?;
+        if let Some(value) = value {
+            let mut new = value
+                .to_string()
+                .parse::<toml_edit::Value>()
+                .map_err(|e| e.to_string())?;
+            if let Some(old) = table.get_mut(key) {
+                if let Some(v) = old.as_value() {
+                    *new.decor_mut() = v.decor().clone();
+                }
+                *old = Item::Value(new);
+            } else {
+                table.insert(key, Item::Value(new));
+            }
+        } else {
+            table.remove(key);
+        }
+        self.fields = Self::resolve(&doc.to_string(), &self.file)?;
+        self.document = doc;
+        Ok(())
+    }
+    pub fn save(&mut self) -> Result<Config, SaveError> {
+        let text = self.text();
+        let config = Config::parse_at(&text, &self.file).map_err(SaveError::Invalid)?;
+        let parent = self
+            .file
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        fs::create_dir_all(parent)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        tmp.write_all(text.as_bytes())?;
+        if self.original.is_some() {
+            let info = fs::symlink_metadata(&self.file)?;
+            if !info.is_file() || info.permissions().readonly() {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
+            }
+            tmp.as_file().set_permissions(info.permissions())?;
+        }
+        tmp.as_file().sync_all()?;
+        // Only replace a revision we actually opened. For a new file, keep
+        // no-clobber semantics even if another writer wins after this read.
+        if read(&self.file)? != self.original {
+            return Err(SaveError::Changed);
+        }
+        if self.original.is_some() {
+            tmp.persist(&self.file).map_err(|e| e.error)?;
+        } else {
+            tmp.persist_noclobber(&self.file).map_err(|e| e.error)?;
+        }
+        self.original = Some(text);
+        Ok(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_comments_inheritance_and_inline_tables() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("custom.toml");
+        let keymap = d.path().join("keys.toml");
+        fs::write(&keymap, "[keys]\ncopy='F6'").unwrap();
+        fs::write(&file, "# note\n[general]\nkeymap_file='keys.toml'\n[tabs]\nnew_button = { visible = true, position = 'end' }\n[font]\nsize = 14.0 # points\n").unwrap();
+        let mut draft = Draft::open(&file).unwrap();
+        assert_eq!(draft.get(&["keys", "copy"]).unwrap().as_str(), Some("F6"));
+        draft.edit(&["keys", "copy"], Some("".into())).unwrap();
+        assert!(!draft.validate().unwrap().bindings.contains_key("f6"));
+        draft.edit(&["keys", "copy"], None).unwrap();
+        draft
+            .edit(&["tabs", "new_button", "visible"], Some(false.into()))
+            .unwrap();
+        draft.edit(&["font", "size"], Some(15.0.into())).unwrap();
+        let c = draft.save().unwrap();
+        assert!(!c.tabs.new_button.visible);
+        assert_eq!(c.bindings["f6"], "copy");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("# note") && text.contains("15.0 # points"));
+        assert!(!text.contains("copy") && !text.contains("scrollback"));
+        fs::write(keymap, "[keys]\ncopy='F7'").unwrap();
+        assert_eq!(Config::load(&file).unwrap().bindings["f7"], "copy");
+    }
+
+    #[test]
+    fn conflict_and_concurrent_changes_do_not_replace_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("custom.toml");
+        fs::write(&file, "# first").unwrap();
+        let mut draft = Draft::open(&file).unwrap();
+        draft
+            .edit(&["keys", "search"], Some("shift+ctrl+c".into()))
+            .unwrap();
+        let error = draft.validate().unwrap_err();
+        assert!(error.contains("search") && error.contains("copy"));
+        assert!(matches!(draft.save(), Err(SaveError::Invalid(_))));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "# first");
+        draft.edit(&["keys", "search"], None).unwrap();
+        fs::write(&file, "# external").unwrap();
+        assert!(matches!(draft.save(), Err(SaveError::Changed)));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "# external");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn missing_file_and_dotted_profile_name() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("new/custom.toml");
+        let mut draft = Draft::open(&file).unwrap();
+        assert_eq!(
+            draft.validate().unwrap().font.size,
+            Config::parse("").unwrap().font.size
+        );
+        draft
+            .edit(&["profiles", "test.dev", "program"], Some("sh".into()))
+            .unwrap();
+        draft
+            .edit(
+                &["profiles", "test.dev", "args"],
+                Some(Value::Array(vec!["one two".into()])),
+            )
+            .unwrap();
+        draft
+            .edit(&["general", "default_profile"], Some("test.dev".into()))
+            .unwrap();
+        assert!(!file.exists());
+        draft.save().unwrap();
+        assert_eq!(
+            Config::load(&file).unwrap().profiles["test.dev"]
+                .args
+                .as_ref()
+                .unwrap(),
+            &["one two"]
+        );
+        draft.edit(&["profiles", "test.dev"], None).unwrap();
+        assert!(draft.validate().is_err());
+    }
+
+    #[test]
+    fn failed_save_and_cancel_preserve_original_bytes() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("custom.toml");
+        fs::write(&file, "[ui]\nlanguage='en'").unwrap();
+        let mut draft = Draft::open(&file).unwrap();
+        draft
+            .edit(&["ui", "language"], Some("zh-TW".into()))
+            .unwrap();
+        let original = fs::metadata(&file).unwrap().permissions();
+        let mut ro = original.clone();
+        ro.set_readonly(true);
+        fs::set_permissions(&file, ro).unwrap();
+        assert!(matches!(draft.save(), Err(SaveError::Io(_))));
+        fs::set_permissions(&file, original).unwrap();
+        drop(draft);
+        assert_eq!(fs::read_to_string(file).unwrap(), "[ui]\nlanguage='en'");
+    }
+}
