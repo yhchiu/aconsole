@@ -4,6 +4,7 @@ mod dialog;
 mod find;
 mod link;
 mod paste;
+mod reload;
 mod selection;
 use std::time::{Duration, Instant};
 mod bar;
@@ -110,6 +111,7 @@ impl Tab {
     }
 }
 struct App {
+    watch: Option<reload::Watch>,
     hover: Option<String>,
     bench: bool,
     timing: Option<(Instant, bool)>,
@@ -924,6 +926,7 @@ impl ApplicationHandler<()> for App {
         let mut next = None;
         self.drag_tick(&mut next);
         self.scroll_tick(&mut next);
+        self.reload(&mut next);
         if let Some(t) = self.until {
             if t <= Instant::now() {
                 self.notice.clear();
@@ -973,6 +976,7 @@ fn main() {
     first.name = cli.title;
     let tabs = vec![first];
     let mut app = App {
+        watch: reload::Watch::new(&path, &c, wake.clone()).ok(),
         hover: None,
         bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
         timing: None,
