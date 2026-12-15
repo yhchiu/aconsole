@@ -117,6 +117,9 @@ impl App {
         self.recovery.fail(fault);
         if !blocked && self.recovery.blocked() {
             self.cancel_input();
+            // Discard egui's queued events and pointer capture with its input
+            // state. The editable Form lives outside the graphics context.
+            self.reset_settings_gpu();
         }
         // pixels already retried acquisition once. Reconfigure at the next
         // valid extent, preserving the device unless it is unusable.

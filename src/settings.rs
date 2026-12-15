@@ -64,8 +64,6 @@ impl Graphics {
         g: &Pixels,
         out: egui::FullOutput,
     ) -> Result<(), pixels::Error> {
-        self.input
-            .handle_platform_output(window, out.platform_output);
         let size = window.inner_size();
         let screen = ScreenDescriptor {
             size_in_pixels: [size.width, size.height],
@@ -102,7 +100,10 @@ impl Graphics {
         for id in out.textures_delta.free {
             renderer.free_texture(&id);
         }
-        result
+        result?;
+        self.input
+            .handle_platform_output(window, out.platform_output);
+        Ok(())
     }
 }
 
@@ -194,6 +195,7 @@ impl App {
     pub fn reset_settings_gpu(&mut self) {
         if let Some(s) = &mut self.settings {
             s.graphics = None;
+            s.repaint = None;
         }
     }
     pub fn paint_settings(&mut self, window: &Window, g: &Pixels) -> Result<(), pixels::Error> {

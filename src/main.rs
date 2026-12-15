@@ -542,6 +542,118 @@ impl App {
             _ => (),
         }
     }
+    fn accept_key(&mut self, key: winit::keyboard::PhysicalKey, down: bool, repeat: bool) -> bool {
+        if self.recovery.blocked() {
+            if down && key == winit::keyboard::KeyCode::F5 && self.recovery.retry(repeat) {
+                self.dirty = true;
+            }
+            return false;
+        }
+        self.held.accept(key, down, repeat)
+    }
+
+    fn dispatch(&mut self, e: WindowEvent) {
+        self.check_device();
+        match &e {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                if *is_synthetic
+                    || !self.accept_key(event.physical_key, event.state.is_pressed(), event.repeat)
+                {
+                    return;
+                }
+            }
+            WindowEvent::Focused(_)
+            | WindowEvent::CloseRequested
+            | WindowEvent::Moved(_)
+            | WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. }
+            | WindowEvent::Occluded(_)
+            | WindowEvent::RedrawRequested
+            | WindowEvent::Destroyed => (),
+            _ if self.recovery.blocked() => return,
+            _ => (),
+        }
+        if let WindowEvent::Ime(ime) = &e
+            && !self.accept_ime(ime)
+        {
+            return;
+        }
+        if self.settings_event(&e) {
+            return;
+        }
+        match e {
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.scale(scale_factor as f32);
+                self.remember();
+            }
+            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            WindowEvent::Ime(Ime::Preedit(s, _)) => {
+                self.preedit = s;
+                self.dirty = true
+            }
+            WindowEvent::Ime(Ime::Commit(s)) => {
+                if self.dialog.is_some() {
+                    self.dialog_key("", &s)
+                } else if self.menu.is_none() {
+                    if self.find.is_some() {
+                        self.find_key("", &s)
+                    } else {
+                        self.send(&s)
+                    }
+                }
+                self.dirty = true
+            }
+            WindowEvent::Ime(Ime::Disabled) => {
+                self.preedit.clear();
+                self.dirty = true
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state.is_pressed() && self.preedit.is_empty() => self.key(
+                &input::name(event.physical_key),
+                event.text.as_deref().unwrap_or(""),
+            ),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = (position.x as u32, position.y as u32);
+                self.motion()
+            }
+            WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
+            WindowEvent::Focused(f) => self.focus_changed(f),
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
+                winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
+            }),
+            WindowEvent::CloseRequested => {
+                if self.dialog.take().is_none() {
+                    self.close(true)
+                }
+                self.dirty = true
+            }
+            WindowEvent::Moved(_) => self.remember(),
+            WindowEvent::Resized(s) => {
+                self.pending = Some(s);
+                if self.drawable() {
+                    self.remember();
+                }
+                self.dirty = true
+            }
+            WindowEvent::Occluded(b) => {
+                self.hidden = b;
+                if !b {
+                    self.remember();
+                    self.dirty = true;
+                }
+            }
+            WindowEvent::RedrawRequested => self.redraw(),
+            _ => (),
+        }
+    }
     fn key(&mut self, k: &str, text: &str) {
         self.dirty |= !self.cursor_on;
         self.cursor_on = true;
@@ -1039,110 +1151,7 @@ impl ApplicationHandler<()> for App {
             el.exit();
             return;
         }
-        self.check_device();
-        if let WindowEvent::KeyboardInput {
-            event,
-            is_synthetic: false,
-            ..
-        } = &e
-            && self.recovery.blocked()
-        {
-            if event.state.is_pressed()
-                && input::name(event.physical_key) == "f5"
-                && self.recovery.retry(event.repeat)
-            {
-                self.dirty = true;
-            }
-            return;
-        }
-        if let WindowEvent::KeyboardInput {
-            event,
-            is_synthetic,
-            ..
-        } = &e
-            && (*is_synthetic
-                || !self
-                    .held
-                    .accept(event.physical_key, event.state.is_pressed(), event.repeat))
-        {
-            return;
-        }
-        if let WindowEvent::Ime(ime) = &e
-            && !self.accept_ime(ime)
-        {
-            return;
-        }
-        if self.settings_event(&e) {
-            return;
-        }
-        match e {
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                self.scale(scale_factor as f32);
-                self.remember();
-            }
-            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
-            WindowEvent::Ime(Ime::Preedit(s, _)) => {
-                self.preedit = s;
-                self.dirty = true
-            }
-            WindowEvent::Ime(Ime::Commit(s)) => {
-                if self.dialog.is_some() {
-                    self.dialog_key("", &s)
-                } else if self.menu.is_none() {
-                    if self.find.is_some() {
-                        self.find_key("", &s)
-                    } else {
-                        self.send(&s)
-                    }
-                }
-                self.dirty = true
-            }
-            WindowEvent::Ime(Ime::Disabled) => {
-                self.preedit.clear();
-                self.dirty = true
-            }
-            WindowEvent::KeyboardInput {
-                event,
-                is_synthetic: false,
-                ..
-            } if event.state.is_pressed() && self.preedit.is_empty() => self.key(
-                &input::name(event.physical_key),
-                event.text.as_deref().unwrap_or(""),
-            ),
-            WindowEvent::CursorMoved { position, .. } => {
-                self.pointer = (position.x as u32, position.y as u32);
-                self.motion()
-            }
-            WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
-            WindowEvent::Focused(f) => self.focus_changed(f),
-            WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
-                winit::event::MouseScrollDelta::LineDelta(_, y) => y,
-                winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
-            }),
-            WindowEvent::CloseRequested => {
-                if self.dialog.take().is_none() {
-                    self.close(true)
-                }
-                self.dirty = true
-            }
-            WindowEvent::Moved(_) => self.remember(),
-            WindowEvent::Resized(s) => {
-                self.pending = Some(s);
-                if self.drawable() {
-                    self.remember();
-                }
-                self.dirty = true
-            }
-            WindowEvent::Occluded(b) => {
-                self.hidden = b;
-                if !b {
-                    self.remember();
-                    self.dirty = true;
-                }
-            }
-            WindowEvent::RedrawRequested => self.redraw(),
-            _ => (),
-        }
+        self.dispatch(e);
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let mut next = None;
@@ -1462,5 +1471,67 @@ mod input_tests {
         assert!(!app.accept_ime(&Ime::Commit("x".into())));
         assert!(app.accept_ime(&Ime::Preedit("y".into(), None)));
         assert!(app.accept_ime(&Ime::Commit("y".into())));
+    }
+
+    #[test]
+    fn faults_block_dispatch_before_dialog_settings_and_terminal() {
+        use winit::{
+            event::{DeviceId, ElementState, MouseScrollDelta, TouchPhase},
+            keyboard::{KeyCode, PhysicalKey},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        let press = |app: &mut App, key, repeat| {
+            let key = PhysicalKey::Code(key);
+            if app.accept_key(key, true, repeat) {
+                app.key(&input::name(key), "x");
+            }
+        };
+        let operations = |app: &mut App| {
+            press(app, KeyCode::KeyX, false);
+            press(app, KeyCode::Enter, false);
+            press(app, KeyCode::F9, false);
+            app.dispatch(WindowEvent::Ime(Ime::Commit("bad".into())));
+            app.dispatch(WindowEvent::MouseInput {
+                device_id: DeviceId::dummy(),
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+            });
+            app.dispatch(WindowEvent::MouseWheel {
+                device_id: DeviceId::dummy(),
+                delta: MouseScrollDelta::LineDelta(0., 1.),
+                phase: TouchPhase::Moved,
+            });
+            assert!(app.menu.is_none() && app.read.is_none());
+        };
+        app.tab().screen.feed(b"\x1b[?1000h");
+        app.display_fault(Fault::Surface);
+        operations(&mut app);
+        app.dispatch(WindowEvent::CloseRequested);
+        app.dialog.as_mut().unwrap().yes = true;
+        app.display_fault(Fault::Surface);
+        operations(&mut app);
+        assert!(app.dialog.is_some() && app.tabs.len() == 1);
+        press(&mut app, KeyCode::F5, true);
+        assert_eq!(app.recovery, Recovery::Manual);
+        press(&mut app, KeyCode::F5, false);
+        assert_eq!(app.recovery, Recovery::Retrying);
+        operations(&mut app);
+        assert!(app.dialog.is_some());
+        app.dialog = None;
+        app.recovery = Recovery::Ready;
+        app.open_settings();
+        app.settings.as_mut().unwrap().form.modify_for_test();
+        app.display_fault(Fault::Memory);
+        operations(&mut app);
+        assert!(!app.path.exists());
+        app.settings.as_ref().unwrap().form.assert_draft();
+        press(&mut app, KeyCode::F5, false);
+        app.recovery = Recovery::Ready;
+        app.settings_event(&WindowEvent::CloseRequested);
+        press(&mut app, KeyCode::F5, true);
+        press(&mut app, KeyCode::F5, false);
+        press(&mut app, KeyCode::KeyX, false);
+        received(&dir, b"\x1b[15~x");
     }
 }
