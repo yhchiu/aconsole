@@ -30,6 +30,7 @@ impl EventListener for Listener {
     }
 }
 pub struct Screen {
+    pub links: Links,
     pub term: Term<Listener>,
     pub events: Listener,
     parser: Processor,
@@ -54,6 +55,7 @@ impl Screen {
         );
         Self {
             term,
+            links: Links::default(),
             events,
             parser: Processor::new(),
             escape: false,
@@ -65,7 +67,17 @@ impl Screen {
     }
     fn osc(&mut self) {
         let data = std::mem::take(&mut self.data);
-        if let Some(dir) = data.strip_prefix(b"7;") {
+        if let Some(payload) = data.strip_prefix(b"8;") {
+            let key = payload
+                .iter()
+                .position(|&b| b == b';')
+                .and_then(|i| std::str::from_utf8(&payload[i + 1..]).ok())
+                .filter(|u| !u.is_empty() && u.len() <= 8192)
+                .map(|u| self.links.insert(u.into()))
+                .unwrap_or_default();
+            self.parser
+                .advance(&mut self.term, format!("\x1b]8;;{key}\x07").as_bytes());
+        } else if let Some(dir) = data.strip_prefix(b"7;") {
             self.events.0.borrow_mut().directory = String::from_utf8(dir.to_vec()).ok();
         } else if let Some(request) = data.strip_prefix(b"52;") {
             self.events.0.borrow_mut().clipboard = Some(request.to_vec());
@@ -153,4 +165,45 @@ fn wraps_and_limits() {
         }
         assert_eq!(s.term.grid()[Line(4)][Column(1)].c, 'z');
     }
+}
+#[derive(Default)]
+pub struct Links {
+    items: std::collections::VecDeque<(u64, String)>,
+    counter: u64,
+    pub bytes: usize,
+    pub high: usize,
+    pub evicted: usize,
+}
+impl Links {
+    fn insert(&mut self, uri: String) -> String {
+        while self.items.len() >= 256 || self.bytes + uri.len() > MIB {
+            if let Some((_, old)) = self.items.pop_front() {
+                self.bytes -= old.len();
+                self.evicted += 1
+            } else {
+                break;
+            }
+        }
+        self.counter += 1;
+        self.bytes += uri.len();
+        self.high = self.high.max(self.bytes);
+        self.items.push_back((self.counter, uri));
+        self.counter.to_string()
+    }
+    pub fn get(&self, key: &str) -> Option<&str> {
+        let n = key.parse::<u64>().ok()?;
+        self.items
+            .iter()
+            .find(|(id, _)| *id == n)
+            .map(|(_, s)| s.as_str())
+    }
+}
+#[test]
+fn link_eviction() {
+    let mut links = Links::default();
+    for _ in 0..257 {
+        links.insert("https://a.example".into());
+    }
+    assert!(links.get("1").is_none());
+    assert_eq!(links.evicted, 1);
 }

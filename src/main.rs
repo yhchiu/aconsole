@@ -1,6 +1,7 @@
 mod clipboard;
 mod dialog;
 mod find;
+mod link;
 mod paste;
 mod selection;
 use std::time::{Duration, Instant};
@@ -97,6 +98,7 @@ impl Tab {
     }
 }
 struct App {
+    hover: Option<String>,
     bench: bool,
     timing: Option<(Instant, bool)>,
     read: Option<paste::Read>,
@@ -163,6 +165,7 @@ impl App {
         self.dirty = true;
     }
     fn reset_input(&mut self) {
+        self.hover = None;
         self.read = None;
         self.menu = None;
         self.report = None;
@@ -268,6 +271,15 @@ impl App {
             return;
         }
         let m = *self.active().screen.term.mode();
+        let hover = if self.mods.control_key() {
+            link::target(&self.active().screen, self.point())
+        } else {
+            None
+        };
+        if self.hover != hover {
+            self.hover = hover;
+            self.dirty = true
+        }
         if let Some((b, sgr)) = self.report {
             if m.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
                 self.mouse(b + 32, false, sgr)
@@ -327,7 +339,15 @@ impl App {
             self.report = Some((code, sgr));
             self.mouse(code, false, sgr);
         } else if b == MouseButton::Left {
-            self.select()
+            if self.mods.control_key()
+                && !self.mods.alt_key()
+                && let Some(url) = link::target(&self.active().screen, self.point())
+            {
+                self.toast(&url);
+                let _ = open::that_detached(url);
+            } else {
+                self.select()
+            }
         } else {
             self.local_button = Some(b);
             match clipboard::local(b, self.mods, &self.c.mouse) {
@@ -747,6 +767,11 @@ impl App {
             canvas.rect(0, top, canvas.width, ch, ACTIVE);
             canvas.text(4, top, &label, FG);
         }
+        if let Some(url) = &self.hover {
+            let y = canvas.height.saturating_sub(ch);
+            canvas.rect(0, y, canvas.width, ch, ACTIVE);
+            canvas.text(0, y, url, FG)
+        }
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
@@ -925,6 +950,7 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        hover: None,
         bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
         timing: None,
         read: None,
