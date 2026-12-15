@@ -95,6 +95,8 @@ impl Tab {
     }
 }
 struct App {
+    bench: bool,
+    timing: Option<(Instant, bool)>,
     read: Option<paste::Read>,
     until: Option<Instant>,
     clipboard: Option<arboard::Clipboard>,
@@ -433,10 +435,16 @@ impl App {
         if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned()
             && (!self.active().pass || a == "toggle_passthrough")
         {
+            if self.bench && a == "show_menu" {
+                self.timing = Some((Instant::now(), true))
+            }
             self.act(&a);
             return;
         }
         let data = input::encode(k, text, self.mods, *self.active().screen.term.mode());
+        if self.bench && k == "x" {
+            self.timing = Some((Instant::now(), false))
+        }
         self.send(&data);
     }
 
@@ -466,6 +474,11 @@ impl App {
             let bytes = io.output.take(if i == self.index { 32768 } else { 8192 });
             if !bytes.is_empty() {
                 t.screen.feed(&bytes);
+                if i == self.index
+                    && let Some((_, ready)) = &mut self.timing
+                {
+                    *ready = true
+                }
                 if self.c.scrolling.scroll_to_bottom_on_output {
                     t.screen
                         .term
@@ -601,6 +614,10 @@ impl App {
         let mut g = self.gpu.take().unwrap();
         self.paint(g.frame_mut());
         if g.render().is_ok() {
+            if let Some((start, true)) = self.timing {
+                println!("submit_us {}", start.elapsed().as_micros());
+                self.timing = None;
+            }
             self.gpu = Some(g)
         } else {
             self.fonts.clear();
@@ -871,6 +888,8 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
+        timing: None,
         read: None,
         until: None,
         clipboard: None,
