@@ -15,6 +15,17 @@ Linux 執行 target/release/aconsole，Windows 執行 target/release/aconsole.ex
 
 按 Ctrl+Shift+M 開啟主選單，方向鍵導覽。Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。右鍵和中鍵預設直接貼上，Ctrl+Shift+右鍵顯示操作選單。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
 
+## 圖形設定
+
+按 **Ctrl+Shift+M**，選「設定 → 偏好設定」。也可連按兩次左方向鍵再按 Enter。偏好設定預設沒有專用快捷鍵，可在「快捷鍵」頁修改，或在 TOML 的 `[keys]` 加入 `settings = "F9"`。
+
+九個分類涵蓋一般、啟動設定、快捷鍵、分頁、字型與游標、色彩、滑鼠與捲動、剪貼簿和資源。欄位標題可用滑鼠查看 TOML 名稱。設定頁開啟時，原本的工作階段會繼續執行。
+
+- **Ctrl+S** 儲存並套用。快捷鍵重複、Profile 無效或數值超出範圍時，先修正頁面下方列出的問題。變更啟動程式、參數與環境只影響新分頁。
+- **Esc** 取消整份草稿並回到終端。「重設」移除單一欄位的主檔覆寫。快捷鍵留空會解除綁定，重設則恢復從鍵位檔或內建值繼承。
+- **重新載入** 捨棄草稿並讀取最新檔案。若外部編輯器改過主檔，請先記下要保留的變更，再重新載入。讀取或驗證失敗時會保留尚未儲存的草稿。
+- 頁面上方顯示目前的主檔路徑，包含 `--config` 指定的檔案。首次儲存可建立主檔。獨立鍵位檔維持原樣。唯讀檔案或符號連結無法直接覆寫。TOML 語法損壞時，先以文字編輯器修正再重新載入。
+
 ## 啟動與日常操作
 
 ~~~sh
@@ -49,10 +60,11 @@ cargo run --locked --release --example lifecycle
 cargo test --locked --test tui -- --ignored
 ~~~
 
-先建置 release 版，再使用專用的 Xvfb 顯示器執行合成測試。需要 python3、xauth、xvfb、xdotool 和 xclip。測試會送出鍵盤事件並覆寫該顯示器的剪貼簿。
+先建置 release 版，再使用專用的 Xvfb 顯示器執行合成測試。需要 Python 3.11 或更新版本、xauth、xvfb、xdotool 和 xclip。測試會送出鍵盤事件並覆寫該顯示器的剪貼簿。
 
 ~~~sh
 xvfb-run -a python3 tools/smoke.py
+xvfb-run -a python3 tools/settings.py
 xvfb-run -a -s "-screen 0 1600x1100x24" python3 tools/bench.py
 ~~~
 
