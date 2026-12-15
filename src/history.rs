@@ -5,9 +5,16 @@ use alacritty_terminal::{
     term::{TermMode, cell::Cell},
 };
 use std::collections::VecDeque;
+struct Entry {
+    tick: u64,
+    bytes: usize,
+    allocation: usize,
+}
 #[derive(Default)]
 pub struct Budget {
-    rows: VecDeque<(u64, usize)>,
+    rows: VecDeque<Entry>,
+    columns: usize,
+    cap: usize,
     pub used: usize,
     pub high: usize,
     pub evicted: usize,
@@ -23,11 +30,20 @@ impl Budget {
         let grid = s.term.grid_mut();
         let base = grid.columns() * size_of::<Cell>() + 64;
         let cap = lines.min(limit / base);
+        self.cap = cap;
         grid.update_history(cap);
         let n = grid.history_size();
-        if self.rows.len() > n || self.rows.back().is_some_and(|(_, cost)| *cost < base) {
+        // The grid rotates row allocations in place. Compare the oldest allocation
+        // to detect replacement even when the number of rows stays constant.
+        if self.columns != grid.columns() || n == 0 || n < self.rows.len() {
+            self.columns = grid.columns();
             self.rows.clear();
-            self.used = 0
+            self.used = 0;
+        } else {
+            let oldest = grid[grid.topmost_line()][..].as_ptr() as usize;
+            while self.rows.front().is_some_and(|r| r.allocation != oldest) {
+                self.pop();
+            }
         }
         for i in self.rows.len()..n {
             let row = &grid[Line(i as i32 - n as i32)];
@@ -40,41 +56,63 @@ impl Budget {
                             + c.hyperlink().map_or(0, |l| l.uri().len() + l.id().len())
                     })
                     .sum::<usize>();
-            self.rows.push_back((tick, cost));
+            self.rows.push_back(Entry {
+                tick,
+                bytes: cost,
+                allocation: row[..].as_ptr() as usize,
+            });
             self.used += cost;
         }
-        self.trim(s, limit);
+        while self.used > limit {
+            self.pop();
+        }
+        self.apply(s);
         self.high = self.high.max(self.used);
     }
-    fn trim(&mut self, s: &mut Screen, limit: usize) {
-        let grid = s.term.grid_mut();
-        while self.used > limit {
-            let Some((_, cost)) = self.rows.pop_front() else {
-                break;
-            };
-            self.used -= cost;
-            self.evicted += 1;
+    fn pop(&mut self) {
+        if let Some(row) = self.rows.pop_front() {
+            self.used -= row.bytes;
+            self.evicted += 1
         }
-        if grid.history_size() > self.rows.len() {
+    }
+    fn apply(&self, s: &mut Screen) {
+        if s.term.grid().history_size() > self.rows.len() {
+            let grid = s.term.grid_mut();
             grid.update_history(self.rows.len());
             grid.truncate();
+            grid.update_history(self.cap);
             s.term.selection = None;
         }
+    }
+    pub fn clear(&mut self, s: &mut Screen) {
+        self.rows.clear();
+        self.used = 0;
+        s.with_primary(|s| self.apply(s));
     }
 }
 pub fn shared(mut tabs: Vec<(&mut Budget, &mut Screen)>, limit: usize) {
     let mut total: usize = tabs.iter().map(|(b, _)| b.used).sum();
+    if total <= limit {
+        return;
+    }
+    let mut changed = vec![false; tabs.len()];
     while total > limit {
-        let Some((b, s)) = tabs
+        let Some((i, (budget, _))) = tabs
             .iter_mut()
-            .filter(|(b, s)| !b.rows.is_empty() && !s.term.mode().contains(TermMode::ALT_SCREEN))
-            .min_by_key(|(b, _)| b.rows[0].0)
+            .enumerate()
+            .filter(|(_, (b, _))| !b.rows.is_empty())
+            .min_by_key(|(_, (b, _))| b.rows[0].tick)
         else {
             break;
         };
-        let old = b.used;
-        b.trim(s, old.saturating_sub((total - limit).min(b.rows[0].1)));
-        total -= old - b.used;
+        total -= budget.rows[0].bytes;
+        budget.pop();
+        changed[i] = true;
+    }
+    for ((budget, s), changed) in tabs.into_iter().zip(changed) {
+        if changed {
+            s.with_primary(|s| budget.apply(s))
+        }
     }
 }
 #[test]
@@ -93,4 +131,21 @@ fn eviction() {
     assert_eq!(y.high, limit);
     assert_eq!(a.term.grid().history_size(), 0);
     assert_eq!(title(&"字".repeat(500)).len(), 1023);
+}
+#[test]
+fn rotated_rows() {
+    let mut s = Screen::new(crate::Size(6, 2), 2, String::new());
+    let mut b = Budget::default();
+    s.feed(b"a\r\nb\r\nc\r\nd");
+    b.sync(&mut s, 1, 4096, 2);
+    let before = b.used;
+    s.feed("\r\n字\u{301}\r\ne\r\nf".as_bytes());
+    b.sync(&mut s, 2, 4096, 2);
+    assert!(b.used > before);
+    assert_eq!(b.evicted, 2);
+    s.feed(b"\x1b[?1049h");
+    shared(vec![(&mut b, &mut s)], 0);
+    assert_eq!(b.used, 0);
+    s.feed(b"\x1b[?1049l");
+    assert_eq!(s.term.history_size(), 0);
 }

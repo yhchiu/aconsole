@@ -41,6 +41,27 @@ pub struct Screen {
     pub discarded: usize,
 }
 impl Screen {
+    // alacritty exposes only the active grid. Move the alternate viewport aside
+    // so swap_alt cannot clear it when returning from a primary-history read.
+    pub fn with_primary<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        use alacritty_terminal::{
+            grid::{Dimensions, Grid},
+            term::TermMode,
+        };
+        if !self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return f(self);
+        }
+        let selection = self.term.selection.take();
+        let empty = Grid::new(self.term.screen_lines(), self.term.columns(), 0);
+        let active = std::mem::replace(self.term.grid_mut(), empty);
+        self.term.swap_alt();
+        let result = f(self);
+        self.term.swap_alt();
+        *self.term.grid_mut() = active;
+        self.term.selection = selection;
+        result
+    }
+
     pub fn new(size: Size, lines: usize, words: String) -> Self {
         let events = Listener::default();
         let term = Term::new(

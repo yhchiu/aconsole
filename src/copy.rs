@@ -176,40 +176,33 @@ fn formats() {
         assert_eq!(enc.add(&s, r, false), Err(Failure::Limit));
     }
 }
-use alacritty_terminal::{grid::Grid, index::Point};
+use alacritty_terminal::index::Point;
 pub fn tab(s: &mut Screen, fmt: &str, colors: config::Colors) -> Result<Output, Failure> {
     let mut e = Encoder::new(fmt, colors);
     let alt = s.term.mode().contains(TermMode::ALT_SCREEN);
     if alt {
-        // Access retained history without including the hidden primary viewport.
-        let selection = s.term.selection.take();
-        let empty = Grid::new(s.term.screen_lines(), s.term.columns(), 0);
-        let active = std::mem::replace(s.term.grid_mut(), empty);
-        s.term.swap_alt();
-        let result = if s.term.history_size() > 0 {
-            let last = s.term.last_column();
-            let r = SelectionRange::new(
-                Point::new(s.term.topmost_line(), Column(0)),
-                Point::new(Line(-1), last),
-                false,
-            );
-            e.add(s, r, false).and_then(|_| {
-                if !s.term.grid()[Line(-1)][last]
-                    .flags
-                    .contains(Flags::WRAPLINE)
-                {
-                    e.push('\n')
-                } else {
-                    Ok(())
-                }
-            })
-        } else {
-            Ok(())
-        };
-        s.term.swap_alt();
-        *s.term.grid_mut() = active;
-        s.term.selection = selection;
-        result?;
+        s.with_primary(|s| {
+            if s.term.history_size() > 0 {
+                let last = s.term.last_column();
+                let r = SelectionRange::new(
+                    Point::new(s.term.topmost_line(), Column(0)),
+                    Point::new(Line(-1), last),
+                    false,
+                );
+                e.add(s, r, false).and_then(|_| {
+                    if !s.term.grid()[Line(-1)][last]
+                        .flags
+                        .contains(Flags::WRAPLINE)
+                    {
+                        e.push('\n')
+                    } else {
+                        Ok(())
+                    }
+                })
+            } else {
+                Ok(())
+            }
+        })?;
     }
     let r = SelectionRange::new(
         Point::new(s.term.topmost_line(), Column(0)),

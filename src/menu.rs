@@ -65,12 +65,12 @@ impl App {
             return false;
         }
         let t = self.active();
-        let term = &t.screen.term;
+
         aconsole::action::Action::new(self.menu.as_ref().map_or(t.id, |m| m.id), k).enabled(
             t.id,
             self.tabs.len(),
             selection::range(&t.screen).is_some(),
-            alacritty_terminal::grid::Dimensions::history_size(term.grid()) > 0,
+            t.budget.used > 0,
         )
     }
     pub fn popup(&mut self, n: usize, x: u32, y: u32) {

@@ -428,11 +428,10 @@ impl App {
             }
             "search" => self.find = Some(find::Find::default()),
             "clear_scrollback" => {
-                let s = &mut self.tab().screen.term;
-                s.selection = None;
-                s.scroll_display(alacritty_terminal::grid::Scroll::Bottom);
-                s.grid_mut().clear_history();
-                s.grid_mut().truncate();
+                let tab = self.tab();
+                tab.screen.term.selection = None;
+                tab.budget.clear(&mut tab.screen);
+                self.find = None;
             }
             "toggle_passthrough" => self.tab().pass = !self.active().pass,
             "close_other_tabs" => self.others(),
@@ -646,14 +645,31 @@ impl App {
             (ext.height.saturating_sub(h) / self.cell.1).max(1) as usize,
         );
         if size != self.size {
+            self.find = None;
             self.size = size;
             for t in &mut self.tabs {
                 t.screen.term.resize(size);
+                let h = &self.c.scrollback;
+                t.screen.with_primary(|s| {
+                    t.budget.sync(
+                        s,
+                        self.tick,
+                        h.max_mib_per_tab.saturating_mul(MIB),
+                        h.max_lines_per_tab,
+                    )
+                });
                 if let Some(io) = &t.io {
                     io.resize(size)
                 }
             }
         }
+        history::shared(
+            self.tabs
+                .iter_mut()
+                .map(|t| (&mut t.budget, &mut t.screen))
+                .collect(),
+            self.c.scrollback.max_mib_total.saturating_mul(MIB),
+        );
         if let Some(g) = &mut self.gpu
             && (g.resize_surface(ext.width, ext.height).is_err()
                 || g.resize_buffer(ext.width, ext.height).is_err())
