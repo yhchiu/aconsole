@@ -6,6 +6,7 @@ pub struct Dialog {
     pub job: Job,
 }
 pub enum Job {
+    Paste(String, String),
     Rename(String),
     Color(usize),
     Close(Vec<u64>),
@@ -92,6 +93,7 @@ impl App {
                         match d.job {
                             Job::Rename(name) => self.tab().name = name,
                             Job::Color(i) => self.tab().color = i,
+                            Job::Paste(text, _) => self.deliver(text),
                             Job::Close(ids) => self.remove(&ids),
                         }
                     }
@@ -133,6 +135,7 @@ impl App {
             c.rect(x, y, w, 2, FG);
             c.text(x + c.cw, y, &d.question, FG);
             match &d.job {
+                Job::Paste(_, preview) => c.text(x + c.cw, y + h, preview, FG),
                 Job::Rename(s) => c.text(x + c.cw, y + h, &format!("{s}_"), FG),
                 Job::Color(i) => {
                     for (j, &color) in COLORS.iter().enumerate() {

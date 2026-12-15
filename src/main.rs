@@ -1,6 +1,7 @@
 mod clipboard;
 mod dialog;
 mod find;
+mod paste;
 mod selection;
 use std::time::{Duration, Instant};
 mod bar;
@@ -39,6 +40,7 @@ use winit::{
     window::{Window, WindowId},
 };
 struct Tab {
+    paste: Option<paste::Paste>,
     pass: bool,
     name: String,
     color: usize,
@@ -79,6 +81,7 @@ impl Tab {
         let error = result.as_ref().err().cloned();
         Self {
             id: next_id(),
+            paste: None,
             pass: false,
             name: String::new(),
             color: 0,
@@ -92,6 +95,7 @@ impl Tab {
     }
 }
 struct App {
+    read: Option<paste::Read>,
     until: Option<Instant>,
     clipboard: Option<arboard::Clipboard>,
     local_button: Option<MouseButton>,
@@ -154,6 +158,7 @@ impl App {
         self.dirty = true;
     }
     fn reset_input(&mut self) {
+        self.read = None;
         self.menu = None;
         self.report = None;
         self.selecting = false;
@@ -329,6 +334,9 @@ impl App {
     }
 
     fn send(&mut self, data: &str) {
+        if self.active().paste.is_some() {
+            return self.toast(self.lang.tr("Paste in progress", "正在貼上"));
+        }
         if self.c.scrolling.scroll_to_bottom_on_input && !data.is_empty() {
             self.tab()
                 .screen
@@ -346,6 +354,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "paste" => self.paste(),
             "select_all" => selection::all(&mut self.tab().screen),
             "copy_tab" | "copy" | "copy_plain" | "copy_html" | "copy_ansi" | "copy_screen" => {
                 self.copy_action(key)
@@ -450,6 +459,9 @@ impl App {
         let mut ended = Vec::new();
         for (i, t) in self.tabs.iter_mut().enumerate() {
             let Some(io) = &t.io else { continue };
+            if t.paste.as_mut().is_some_and(|p| p.pump(&io.input)) {
+                t.paste = None
+            }
             let bytes = io.output.take(if i == self.index { 32768 } else { 8192 });
             if !bytes.is_empty() {
                 t.screen.feed(&bytes);
@@ -708,6 +720,7 @@ impl ApplicationHandler<()> for App {
         }
         if !self.tabs.is_empty() {
             self.pump();
+            self.receive();
             if self.find.as_ref().is_some_and(|f| f.hit().is_none()) {
                 self.find_more()
             }
@@ -758,6 +771,15 @@ impl ApplicationHandler<()> for App {
             WindowEvent::Focused(f) => {
                 self.drag = None;
                 self.focused = f;
+                if !f {
+                    self.read = None;
+                    if matches!(
+                        self.dialog.as_ref().map(|d| &d.job),
+                        Some(dialog::Job::Paste(..))
+                    ) {
+                        self.dialog = None
+                    }
+                }
                 self.focus(f);
                 self.menu = None;
                 self.dirty = true;
@@ -839,6 +861,7 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        read: None,
         until: None,
         clipboard: None,
         local_button: None,
