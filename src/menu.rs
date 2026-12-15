@@ -20,7 +20,7 @@ pub struct Menu {
 fn entries(n: usize, c: &Config) -> Vec<String> {
     match n {
         0 => "new_tab profiles close_tab",
-        3 => "previous_tab next_tab numbers",
+        3 => "previous_tab next_tab numbers rename_tab set_tab_color",
         6 => {
             return c
                 .profiles
@@ -233,4 +233,10 @@ fn clamp() {
         m.layout(PhysicalSize::new(600, 200), 10, 20),
         (140, 140, 460, 0, 3)
     );
+}
+#[test]
+fn edits() {
+    let e = entries(3, &Config::safe());
+    assert!(e.iter().any(|s| s == "rename_tab"));
+    assert!(e.iter().any(|s| s == "set_tab_color"));
 }

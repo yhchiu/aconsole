@@ -153,6 +153,9 @@ impl App {
                             c.rect(x, y, 3, h, FG)
                         }
                     }
+                    if self.tabs[i].color != 0 {
+                        c.rect(x, y, 4, h, dialog::COLORS[self.tabs[i].color])
+                    }
                     let prefix = if self.c.tabs.show_numbers {
                         self.c
                             .tabs
@@ -162,7 +165,7 @@ impl App {
                     } else {
                         String::new()
                     };
-                    format!(" {prefix}{}", self.tabs[i].title)
+                    format!(" {prefix}{}", self.tabs[i].label())
                 }
             };
             let mut n = 0;

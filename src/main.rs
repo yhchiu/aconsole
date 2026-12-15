@@ -36,6 +36,8 @@ use winit::{
     window::{Window, WindowId},
 };
 struct Tab {
+    name: String,
+    color: usize,
     dir: Option<String>,
     id: u64,
     screen: Screen,
@@ -45,6 +47,13 @@ struct Tab {
     error: Option<String>,
 }
 impl Tab {
+    fn label(&self) -> &str {
+        if self.name.is_empty() {
+            &self.title
+        } else {
+            &self.name
+        }
+    }
     fn start(c: &Config, size: Size, w: Wake, name: Option<&str>, cwd: Option<PathBuf>) -> Self {
         let (shell, mut cmd) = c.command(name);
         if let Some(path) = directory(c, name, cwd) {
@@ -66,6 +75,8 @@ impl Tab {
         let error = result.as_ref().err().cloned();
         Self {
             id: next_id(),
+            name: String::new(),
+            color: 0,
             dir: None,
             screen,
             budget,
@@ -283,6 +294,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "rename_tab" | "set_tab_color" => self.edit_tab(key),
             "close_tab" => self.close(false),
             "next_tab" => self.activate((self.index + 1) % self.tabs.len()),
             "previous_tab" => self.activate((self.index + self.tabs.len() - 1) % self.tabs.len()),
@@ -454,7 +466,7 @@ impl App {
         } else if !self.notice.is_empty() {
             self.notice.clone()
         } else {
-            self.active().title.clone()
+            self.active().label().into()
         };
         win.set_title(&format!("aconsole — {label}"));
         if self.gpu.is_none() {
