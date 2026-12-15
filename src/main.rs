@@ -345,10 +345,17 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
-            "copy" => {
-                if let Some(r) = selection::range(&self.active().screen) {
-                    let mut e = copy::Encoder::new("plain");
-                    if e.add(&self.active().screen, r, false).is_ok()
+            "select_all" => selection::all(&mut self.tab().screen),
+            "copy" | "copy_screen" => {
+                let screen = &self.active().screen;
+                let range = if key == "copy_screen" {
+                    Some(selection::screen_range(screen))
+                } else {
+                    selection::range(screen)
+                };
+                if let Some(r) = range {
+                    let mut e = copy::Encoder::new(&self.c.clipboard.default_copy_format);
+                    if e.add(screen, r, true).is_ok()
                         && let Ok(out) = e.finish()
                         && self.write(out).is_err()
                     {

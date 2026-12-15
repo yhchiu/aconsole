@@ -130,3 +130,36 @@ fn history() {
     s.term.grid_mut().clear_history();
     assert_eq!(s.term.grid().history_size(), 0);
 }
+pub fn screen_range(s: &Screen) -> SelectionRange {
+    let g = s.term.grid();
+    let start = Line(-(g.display_offset() as i32));
+    SelectionRange::new(
+        Point::new(start, Column(0)),
+        Point::new(start + g.screen_lines() - 1usize, g.last_column()),
+        false,
+    )
+}
+pub fn all(s: &mut Screen) {
+    let g = s.term.grid();
+    let mut sel = Selection::new(
+        SelectionType::Simple,
+        Point::new(g.topmost_line(), Column(0)),
+        Side::Left,
+    );
+    sel.update(
+        Point::new(g.bottommost_line(), g.last_column()),
+        Side::Right,
+    );
+    s.term.selection = Some(sel)
+}
+#[test]
+fn visible() {
+    let mut s = Screen::new(Size(20, 2), 20, String::new());
+    s.feed(b"a\r\nb\r\nc\r\nd");
+    s.term.scroll_display(Scroll::Delta(1));
+    all(&mut s);
+    assert_eq!(range(&s).unwrap().start.line, Line(-2));
+    let mut e = copy::Encoder::new("plain");
+    e.add(&s, screen_range(&s), true).unwrap();
+    assert_eq!(e.finish().unwrap().text, "b\nc");
+}
