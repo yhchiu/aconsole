@@ -25,4 +25,5 @@ jobs:
       - run: cargo build --locked --release
       - run: cargo test --locked --test tui -- --ignored
       - run: xvfb-run -a python3 tools/smoke.py
+      - run: timeout 150 xvfb-run -a python3 tools/settings.py
       - run: timeout 45 sh tools/wayland.sh
