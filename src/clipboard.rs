@@ -41,3 +41,55 @@ fn policy() {
         Some("paste")
     );
 }
+impl App {
+    pub fn toast(&mut self, s: &str) {
+        self.notice = s.into();
+        self.until = Some(Instant::now() + Duration::from_secs(2));
+        self.dirty = true
+    }
+    pub fn copy_action(&mut self, key: &str) {
+        let fmt = match key {
+            "copy_plain" => "plain",
+            "copy_html" => "html",
+            "copy_ansi" => "ansi",
+            _ => &self.c.clipboard.default_copy_format,
+        }
+        .to_owned();
+        let s = &self.active().screen;
+        let r = if key == "copy_screen" {
+            Some(selection::screen_range(s))
+        } else {
+            selection::range(s)
+        };
+        let mut e = copy::Encoder::new(&fmt);
+        let out = r
+            .ok_or(copy::Failure::Empty)
+            .and_then(|r| e.add(s, r, true))
+            .and_then(|_| e.finish());
+        let l = self.lang;
+        let msg = match out {
+            Err(copy::Failure::Empty) => l.tr("Nothing to copy", "沒有可複製文字"),
+            Err(copy::Failure::Limit) => l.tr("Copy exceeds 8 MiB", "複製內容超過 8 MiB"),
+            Ok(data) => {
+                if self.write(data).is_err() {
+                    l.tr("Clipboard write failed", "剪貼簿寫入失敗")
+                } else {
+                    success(l, &fmt)
+                }
+            }
+        };
+        self.toast(msg)
+    }
+}
+fn success(l: Lang, fmt: &str) -> &'static str {
+    match fmt {
+        "html" => l.tr("Copied HTML", "已複製為 HTML"),
+        "ansi" => l.tr("Copied ANSI text", "已複製為 ANSI 文字"),
+        _ => l.tr("Copied plain text", "已複製為純文字"),
+    }
+}
+#[test]
+fn messages() {
+    assert!(success(Lang(true), "html").contains("HTML"));
+    assert!(success(Lang(false), "ansi").contains("ANSI"));
+}

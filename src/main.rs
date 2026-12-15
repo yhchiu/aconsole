@@ -92,6 +92,7 @@ impl Tab {
     }
 }
 struct App {
+    until: Option<Instant>,
     clipboard: Option<arboard::Clipboard>,
     local_button: Option<MouseButton>,
     find: Option<find::Find>,
@@ -346,25 +347,8 @@ impl App {
         self.dirty = true;
         match key {
             "select_all" => selection::all(&mut self.tab().screen),
-            "copy" | "copy_screen" => {
-                let screen = &self.active().screen;
-                let range = if key == "copy_screen" {
-                    Some(selection::screen_range(screen))
-                } else {
-                    selection::range(screen)
-                };
-                if let Some(r) = range {
-                    let mut e = copy::Encoder::new(&self.c.clipboard.default_copy_format);
-                    if e.add(screen, r, true).is_ok()
-                        && let Ok(out) = e.finish()
-                        && self.write(out).is_err()
-                    {
-                        self.notice = self
-                            .lang
-                            .tr("Clipboard unavailable", "剪貼簿無法使用")
-                            .into()
-                    }
-                }
+            "copy" | "copy_plain" | "copy_html" | "copy_ansi" | "copy_screen" => {
+                self.copy_action(key)
             }
             "search" => self.find = Some(find::Find::default()),
             "clear_scrollback" => {
@@ -428,7 +412,9 @@ impl App {
             self.dirty = true;
             return;
         }
-        self.notice.clear();
+        if self.until.is_none() {
+            self.notice.clear();
+        }
         self.dirty = true;
         if self.active().error.is_some() && k == "enter" {
             let t = Tab::start(&self.c, self.size, self.wake.clone(), None, self.cwd());
@@ -681,8 +667,9 @@ impl App {
                 .as_ref()
                 .map(|e| self.lang.error(false, e))
                 .unwrap_or_else(|| self.notice.clone());
-            canvas.rect(0, 0, canvas.width, ch, ACTIVE);
-            canvas.text(4, 0, &label, FG);
+            let top = canvas.height.saturating_sub(ch);
+            canvas.rect(0, top, canvas.width, ch, ACTIVE);
+            canvas.text(4, top, &label, FG);
         }
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
@@ -801,6 +788,15 @@ impl ApplicationHandler<()> for App {
         let mut next = None;
         self.drag_tick(&mut next);
         self.scroll_tick(&mut next);
+        if let Some(t) = self.until {
+            if t <= Instant::now() {
+                self.notice.clear();
+                self.until = None;
+                self.dirty = true
+            } else {
+                next = Some(next.map_or(t, |n| n.min(t)))
+            }
+        }
         el.set_control_flow(
             next.map(winit::event_loop::ControlFlow::WaitUntil)
                 .unwrap_or(winit::event_loop::ControlFlow::Wait),
@@ -843,6 +839,7 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        until: None,
         clipboard: None,
         local_button: None,
         find: None,
