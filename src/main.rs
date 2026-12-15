@@ -67,6 +67,8 @@ impl Tab {
     }
 }
 struct App {
+    focused: bool,
+    report: Option<(u8, bool)>,
     menu: Option<Menu>,
     pointer: (u32, u32),
     mods: Mods,
@@ -93,6 +95,73 @@ struct App {
     hidden: bool,
 }
 impl App {
+    fn focus(&mut self, f: bool) {
+        if self
+            .active()
+            .screen
+            .term
+            .mode()
+            .contains(TermMode::FOCUS_IN_OUT)
+        {
+            self.send(if f { "\x1b[I" } else { "\x1b[O" })
+        }
+    }
+    fn coords(&self) -> (u32, u32) {
+        (
+            (self.pointer.0 / self.cell.0 + 1).min(self.size.0 as u32),
+            ((self.pointer.1 / self.cell.1).saturating_sub(self.c.ui.show_menu_bar as u32) + 1)
+                .min(self.size.1 as u32),
+        )
+    }
+    fn mouse(&self, b: u8, release: bool, sgr: bool) {
+        let (x, y) = self.coords();
+        if let Some(io) = &self.active().io {
+            io.input.push(&input::mouse(b, x, y, release, sgr));
+        }
+    }
+    fn motion(&mut self) {
+        if self.menu.is_some() {
+            return;
+        }
+        let m = *self.active().screen.term.mode();
+        if let Some((b, sgr)) = self.report {
+            if m.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
+                self.mouse(b + 32, false, sgr)
+            }
+        } else if m.contains(TermMode::MOUSE_MOTION) && !self.mods.shift_key() {
+            self.mouse(35, false, m.contains(TermMode::SGR_MOUSE))
+        }
+    }
+    fn wheel(&mut self, y: f32) {
+        if self.menu.is_some() {
+            self.navigate(if y > 0. { "up" } else { "down" });
+            return;
+        }
+        let mode = *self.active().screen.term.mode();
+        if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
+            self.mouse(
+                if y > 0. { 64 } else { 65 },
+                false,
+                mode.contains(TermMode::SGR_MOUSE),
+            )
+        }
+    }
+    fn press(&mut self, b: MouseButton) {
+        let mode = *self.active().screen.term.mode();
+        if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
+            let code = match b {
+                MouseButton::Left => 0,
+                MouseButton::Middle => 1,
+                MouseButton::Right => 2,
+                _ => return,
+            } + if self.mods.control_key() { 16 } else { 0 }
+                + if self.mods.alt_key() { 8 } else { 0 };
+            let sgr = mode.contains(TermMode::SGR_MOUSE);
+            self.report = Some((code, sgr));
+            self.mouse(code, false, sgr);
+        }
+    }
+
     fn send(&mut self, data: &str) {
         if !data.is_empty()
             && let Some(io) = &self.active().io
@@ -401,13 +470,20 @@ impl ApplicationHandler<()> for App {
                 event.text.as_deref().unwrap_or(""),
             ),
             WindowEvent::CursorMoved { position, .. } => {
-                self.pointer = (position.x as u32, position.y as u32)
+                self.pointer = (position.x as u32, position.y as u32);
+                self.motion()
             }
             WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
-            WindowEvent::Focused(false) => {
+            WindowEvent::Focused(f) => {
+                self.focused = f;
+                self.focus(f);
                 self.menu = None;
                 self.dirty = true;
             }
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
+                winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
+            }),
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => {
                 self.pending = Some(s);
@@ -454,6 +530,8 @@ fn main() {
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let tabs = vec![Tab::start(&c, size, wake.clone())];
     let mut app = App {
+        focused: true,
+        report: None,
         menu: None,
         pointer: (0, 0),
         mods: Mods::empty(),

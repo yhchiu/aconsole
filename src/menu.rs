@@ -115,6 +115,9 @@ impl App {
     }
     pub fn click(&mut self, button: MouseButton, down: bool) {
         if !down {
+            if let Some((code, sgr)) = self.report.take() {
+                self.mouse(code, true, sgr)
+            }
             return;
         }
         let (x, y) = self.pointer;
@@ -143,6 +146,8 @@ impl App {
                 self.menu = None;
                 self.dirty = true
             }
+        } else {
+            self.press(button)
         }
     }
     pub fn draw_menu(&self, c: &mut Canvas) {

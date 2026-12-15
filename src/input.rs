@@ -101,3 +101,23 @@ fn modes() {
     );
     assert_eq!(encode("c", "c", Mods::CONTROL, TermMode::empty()), "\x03");
 }
+pub fn mouse(code: u8, x: u32, y: u32, released: bool, sgr: bool) -> Vec<u8> {
+    if sgr {
+        format!("\x1b[<{code};{x};{y}{}", if released { 'm' } else { 'M' }).into_bytes()
+    } else if x < 224 && y < 224 {
+        vec![
+            27,
+            91,
+            77,
+            32 + if released { 3 } else { code },
+            32 + x as u8,
+            32 + y as u8,
+        ]
+    } else {
+        vec![]
+    }
+}
+#[test]
+fn release() {
+    assert_eq!(mouse(2, 1, 7, true, true), b"\x1b[<2;1;7m");
+}
