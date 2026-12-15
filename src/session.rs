@@ -30,7 +30,32 @@ struct State {
     drained: bool,
     failure: Option<String>,
 }
+#[cfg(target_os = "linux")]
+mod process {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    pub fn handle(pid: u32) -> Option<OwnedFd> {
+        // SAFETY: pidfd_open takes a numeric PID and zero flags. On success it
+        // returns a fresh descriptor for this child, which is still unreaped.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as i32) })
+    }
+    pub fn signal(fd: &OwnedFd, sig: i32) -> bool {
+        // SAFETY: the descriptor remains owned for the call. Null siginfo and
+        // zero flags request an ordinary signal to the exact referenced process.
+        unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                fd.as_raw_fd(),
+                sig,
+                std::ptr::null::<libc::siginfo_t>(),
+                0,
+            ) == 0
+        }
+    }
+}
 pub struct Session {
+    #[cfg(target_os = "linux")]
+    handle: Option<std::os::fd::OwnedFd>,
     pub input: Arc<Pipe>,
     pub output: Arc<Pipe>,
     pub pid: Option<u32>,
@@ -58,6 +83,8 @@ impl Session {
         drop(pair.slave);
         let session = Self {
             pid: child.process_id(),
+            #[cfg(target_os = "linux")]
+            handle: child.process_id().and_then(process::handle),
             input: Arc::default(),
             output: Arc::default(),
             state: Arc::default(),
@@ -155,6 +182,19 @@ impl Drop for Session {
         self.input.close();
         self.output.close();
         if self.state.lock().unwrap().status.is_none() {
+            #[cfg(target_os = "linux")]
+            if let Some(handle) = self.handle.take() {
+                if process::signal(&handle, libc::SIGHUP) {
+                    let state = self.state.clone();
+                    thread::spawn(move || {
+                        thread::sleep(std::time::Duration::from_millis(500));
+                        if state.lock().unwrap().status.is_none() {
+                            process::signal(&handle, libc::SIGKILL);
+                        }
+                    });
+                }
+                return;
+            }
             let _ = self.killer.kill();
         }
     }
@@ -199,4 +239,28 @@ fn conpty_output_before_exit() {
     }
     assert_eq!(s.status(), Some(Ok(9)));
     assert!(String::from_utf8_lossy(&data).contains("two words"));
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn resistant_child() {
+    use std::time::Duration;
+    let mut c = CommandBuilder::new("/bin/sh");
+    c.args(["-c", "trap '' HUP; printf ready; exec /bin/sleep 10"]);
+    let s = Session::start(c, Size(80, 24), Arc::new(|| {})).unwrap();
+    let state = s.state.clone();
+    for _ in 0..200 {
+        if s.output.stats().0 != 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5))
+    }
+    assert_eq!(s.output.take(5), b"ready");
+    drop(s);
+    for _ in 0..300 {
+        if state.lock().unwrap().status.is_some() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10))
+    }
+    panic!("child was not reaped");
 }
