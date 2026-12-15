@@ -8,6 +8,9 @@ use alacritty_terminal::{
 #[derive(Default)]
 pub struct Find {
     pub query: String,
+    regex: bool,
+    pattern: Option<regex::Regex>,
+    resume: usize,
     scan: Option<i32>,
     matches: Vec<SelectionRange>,
     at: usize,
@@ -16,7 +19,19 @@ impl Find {
     fn restart(&mut self, s: &Screen) {
         self.matches.clear();
         self.at = 0;
-        self.scan = (!self.query.is_empty()).then_some(s.term.topmost_line().0);
+        self.resume = 0;
+        let source = if self.regex {
+            self.query.clone()
+        } else {
+            regex::escape(&self.query)
+        };
+        self.pattern = regex::RegexBuilder::new(&source)
+            .size_limit(MIB)
+            .dfa_size_limit(MIB)
+            .build()
+            .ok();
+        self.scan =
+            (!self.query.is_empty() && self.pattern.is_some()).then_some(s.term.topmost_line().0);
     }
     fn batch(&mut self, s: &Screen) {
         let Some(mut y) = self.scan else { return };
@@ -25,6 +40,7 @@ impl Find {
         let end = g.bottommost_line().0;
         let until = (y + 64).min(end + 1);
         while y < until {
+            let start = y;
             let mut text = String::new();
             let mut map = Vec::new();
             loop {
@@ -50,13 +66,19 @@ impl Find {
                     break;
                 }
             }
-            for (i, m) in text.match_indices(&self.query) {
-                self.matches
-                    .push(SelectionRange::new(map[i], map[i + m.len() - 1], false));
-                if self.matches.len() == 4096 {
-                    self.scan = Some(y);
+            let resume = std::mem::take(&mut self.resume);
+            let Some(pattern) = &self.pattern else { return };
+            for m in pattern
+                .find_iter(&text)
+                .filter(|m| !m.is_empty() && m.start() >= resume)
+            {
+                if self.matches.len() >= 4096 {
+                    self.resume = m.start();
+                    self.scan = Some(start);
                     return;
                 }
+                self.matches
+                    .push(SelectionRange::new(map[m.start()], map[m.end() - 1], false));
             }
         }
         self.scan = (y <= end).then_some(y)
@@ -73,6 +95,10 @@ impl App {
         };
         match k {
             "escape" => return,
+            "r" if self.mods.control_key() => {
+                f.regex = !f.regex;
+                f.restart(&self.active().screen)
+            }
             "enter" if !f.matches.is_empty() => {
                 if !self.mods.shift_key() && f.at + 1 == f.matches.len() && f.scan.is_some() {
                     f.matches.clear();
@@ -126,7 +152,9 @@ impl App {
         if let Some(f) = &self.find {
             let y = self.margins().1;
             c.rect(0, y, c.width, c.ch, menu::PANEL);
-            let msg = if f.query.is_empty() || f.scan.is_some() {
+            let msg = if f.regex && f.pattern.is_none() {
+                self.lang.tr("Invalid regex", "正規表示式無效")
+            } else if f.query.is_empty() || f.scan.is_some() {
                 ""
             } else if f.matches.is_empty() {
                 self.lang.tr("No matches", "找不到符合項目")
@@ -136,7 +164,15 @@ impl App {
             c.text(
                 c.cw,
                 y,
-                &format!("{}  {}  {msg}", self.lang.tr("Find", "搜尋"), f.query),
+                &format!(
+                    "{}  {}  {msg}",
+                    if f.regex {
+                        self.lang.tr("Regex", "正規表示式")
+                    } else {
+                        self.lang.tr("Find", "搜尋")
+                    },
+                    f.query
+                ),
                 FG,
             )
         }
@@ -154,4 +190,27 @@ fn across() {
     f.batch(&s);
     assert_eq!(f.matches.len(), 1);
     assert_eq!(f.hit().unwrap().end.line, Line(1));
+}
+#[test]
+fn patterns() {
+    let mut s = Screen::new(Size(100, 100), 1, String::new());
+    s.feed(&[b'x'; 9000]);
+    let mut f = Find {
+        query: "(".into(),
+        regex: true,
+        ..Default::default()
+    };
+    f.restart(&s);
+    assert!(f.pattern.is_none());
+    f.query = "x+".into();
+    f.restart(&s);
+    f.batch(&s);
+    assert_eq!(f.matches.len(), 1);
+    f.query = ".".into();
+    f.restart(&s);
+    f.batch(&s);
+    assert_eq!(f.matches.len(), 4096);
+    f.matches.clear();
+    f.batch(&s);
+    assert_eq!(f.matches[0].start.line, Line(40));
 }
