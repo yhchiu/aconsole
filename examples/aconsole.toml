@@ -23,7 +23,7 @@ confirm_close = true
 new_tab_directory = "inherit"
 
 [mouse]
-right_click = "paste"
+right_click = "menu"
 middle_click = "paste"
 word_delimiters = " \t,;()[]{}"
 

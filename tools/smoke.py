@@ -38,17 +38,24 @@ initial_rows = 24
                 key("ctrl+shift+m", "Right", "Escape")
                 key("ctrl+shift+d")
                 assert clipboard() == b"abc<123>"
+                # The context menu consumes navigation without pasting or typing.
+                run("xdotool", "mousemove", "--window", window, "200", "150", "click", "3")
+                key("Down", "Escape", "ctrl+shift+d")
+                assert clipboard() == b"abc<123>"
                 key("ctrl+shift+a", "ctrl+shift+3")
                 assert b"abc&lt;123&gt;" in clipboard("text/html")
                 assert clipboard() == b"abc<123>"
                 key("Escape", "ctrl+shift+v")
                 key("ctrl+shift+d")
                 assert clipboard() == b"abc<123>abc<123>"
+                run("xdotool", "keydown", "ctrl+shift", "click", "3", "keyup", "ctrl+shift")
+                key("ctrl+shift+d")
+                assert clipboard() == b"abc<123>" * 4
                 key("ctrl+shift+t")
                 key("ctrl+shift+w", "Return")
                 key("ctrl+shift+w", "Right", "Return")
                 key("ctrl+shift+d")
-                assert clipboard() == b"abc<123>abc<123>"
+                assert clipboard() == b"abc<123>" * 4
                 key("ctrl+shift+w", "Right", "Return")
                 assert p.wait(timeout=5) == 0
                 print(lang, "ok")

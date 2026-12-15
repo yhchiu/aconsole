@@ -31,7 +31,11 @@ impl App {
 }
 #[test]
 fn policy() {
-    let c = Config::parse("[mouse]\npaste_buttons=['middle']").unwrap();
+    let c = Config::parse("").unwrap();
+    assert_eq!(
+        local(MouseButton::Middle, Mods::empty(), &c.mouse),
+        Some("paste")
+    );
     assert_eq!(
         local(MouseButton::Right, Mods::empty(), &c.mouse),
         Some("menu")
@@ -39,6 +43,15 @@ fn policy() {
     assert_eq!(
         local(MouseButton::Right, Mods::SHIFT | Mods::CONTROL, &c.mouse),
         Some("paste")
+    );
+    let c = Config::parse("[mouse]\nright_click='paste'").unwrap();
+    assert_eq!(
+        local(MouseButton::Right, Mods::empty(), &c.mouse),
+        Some("paste")
+    );
+    assert_eq!(
+        local(MouseButton::Right, Mods::SHIFT | Mods::CONTROL, &c.mouse),
+        Some("menu")
     );
 }
 impl App {

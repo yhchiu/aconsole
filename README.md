@@ -45,7 +45,9 @@ cargo run --locked --release
 
 Linux 本機建置的 `target/release/aconsole` 會使用建置機的 glibc，跨版本部署請使用 `target/dist/aconsole`。Windows 執行 `target/release/aconsole.exe`。預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
 
-點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單，方向鍵導覽。垂直分頁列的 ☰ 固定在最下方。Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。右鍵和中鍵預設直接貼上，Ctrl+Shift+右鍵顯示操作選單。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
+點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單，方向鍵導覽。垂直分頁列的 ☰ 固定在最下方。Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。
+
+終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若已設定 `mouse.right_click = "paste"`，右鍵仍會貼上，Ctrl+Shift+右鍵則開啟選單。前景程式啟用滑鼠回報時，按住 Shift 再點右鍵可使用本機設定。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
 
 ## 圖形設定
 

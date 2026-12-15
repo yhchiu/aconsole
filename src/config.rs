@@ -201,12 +201,14 @@ impl Config {
             && let Some(old) = m.remove("paste_buttons")
         {
             let list: Vec<String> = old.try_into().map_err(|_| "mouse.paste_buttons")?;
-            match list.join(",").as_str() {
-                "middle" => v["mouse"]["right_click"] = Value::from("menu"),
-                "right" => v["mouse"]["middle_click"] = Value::from("none"),
-                "middle,right" | "right,middle" if list.len() == 2 => (),
+            let (right, middle) = match list.join(",").as_str() {
+                "middle" => ("menu", "paste"),
+                "right" => ("paste", "none"),
+                "middle,right" | "right,middle" if list.len() == 2 => ("paste", "paste"),
                 _ => return Err("mouse.paste_buttons".into()),
-            }
+            };
+            v["mouse"]["right_click"] = Value::from(right);
+            v["mouse"]["middle_click"] = Value::from(middle);
         }
 
         if let Some(file) = file
@@ -356,6 +358,34 @@ impl Config {
     }
 }
 
+#[test]
+fn legacy_paste_buttons_and_explicit_overrides() {
+    for (settings, right, middle) in [
+        ("paste_buttons=['middle']", "menu", "paste"),
+        ("paste_buttons=['right']", "paste", "none"),
+        ("paste_buttons=['right','middle']", "paste", "paste"),
+        ("paste_buttons=['middle','right']", "paste", "paste"),
+        (
+            "paste_buttons=['right']\nright_click='menu'",
+            "menu",
+            "none",
+        ),
+        (
+            "paste_buttons=['right']\nmiddle_click='paste'",
+            "paste",
+            "paste",
+        ),
+    ] {
+        let mouse = Config::parse(&format!("[mouse]\n{settings}"))
+            .unwrap()
+            .mouse;
+        assert_eq!(
+            (mouse.right_click.as_str(), mouse.middle_click.as_str()),
+            (right, middle),
+            "{settings}"
+        );
+    }
+}
 #[test]
 fn validate() {
     let c = Config::parse("[tabs.new_button]\nvisible=false\n[keys.select_tab]\n19='F2'").unwrap();

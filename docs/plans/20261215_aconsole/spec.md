@@ -262,7 +262,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 ### PASTE-01　滑鼠貼上、選單與 tmux 優先順序
 
-Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 可設 `paste`（預設）或 `menu`，`mouse.middle_click` 可設 `paste`（預設）或 `none`。鍵盤、選單和滑鼠貼上均讀取系統剪貼簿，Linux 使用 **CLIPBOARD**，不讀 PRIMARY。
+Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 可設 `menu`（預設）或 `paste`，`mouse.middle_click` 可設 `paste`（預設）或 `none`。鍵盤、選單和滑鼠貼上均讀取系統剪貼簿，Linux 使用 **CLIPBOARD**，不讀 PRIMARY。
 
 先判斷操作區域。已開啟的確認框或選單優先處理，主選單列、分頁列、搜尋列等介面不走終端滑鼠規則。只有在終端區按下時才查下表。依目前工作階段的滑鼠回報模式判斷，不猜測程式名稱。
 
@@ -296,9 +296,9 @@ Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 可設 `paste
 
 | 直接貼上 | `right_click` | `middle_click` | 舊 `paste_buttons` |
 |---|---|---|---|
-| 兩鍵（預設） | `paste` | `paste` | `["right", "middle"]` |
+| 兩鍵 | `paste` | `paste` | `["right", "middle"]` |
 | 僅右鍵 | `paste` | `none` | `["right"]` |
-| 僅中鍵 | `menu` | `paste` | `["middle"]` |
+| 僅中鍵（預設） | `menu` | `paste` | `["middle"]` |
 | 均不直接貼上 | `menu` | `none` | 無對應值 |
 
 下列範例為跨平台的預設值。
@@ -328,7 +328,7 @@ confirm_close = true
 new_tab_directory = "inherit"
 
 [mouse]
-right_click = "paste"
+right_click = "menu"
 middle_click = "paste"
 word_delimiters = " \t,;()[]{}"
 
