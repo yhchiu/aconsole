@@ -1,4 +1,5 @@
 mod dialog;
+mod selection;
 use std::time::{Duration, Instant};
 mod bar;
 use aconsole::launch::{directory, local};
@@ -89,6 +90,8 @@ impl Tab {
     }
 }
 struct App {
+    selecting: bool,
+    clicks: Option<(alacritty_terminal::index::Point, Instant, u8)>,
     dialog: Option<dialog::Dialog>,
     drag: Option<bar::Drag>,
     offset: usize,
@@ -145,6 +148,8 @@ impl App {
     fn reset_input(&mut self) {
         self.menu = None;
         self.report = None;
+        self.selecting = false;
+        self.clicks = None;
         self.preedit.clear();
         if let Some(w) = &self.window {
             w.set_ime_allowed(false);
@@ -222,6 +227,9 @@ impl App {
         if self.dialog.is_some() {
             return;
         }
+        if self.selecting {
+            return self.extend();
+        }
         if let Some(d) = &mut self.drag {
             d.moved |=
                 d.origin.0.abs_diff(self.pointer.0) + d.origin.1.abs_diff(self.pointer.1) > 5;
@@ -281,6 +289,8 @@ impl App {
             let sgr = mode.contains(TermMode::SGR_MOUSE);
             self.report = Some((code, sgr));
             self.mouse(code, false, sgr);
+        } else if b == MouseButton::Left {
+            self.select()
         }
     }
 
@@ -341,6 +351,10 @@ impl App {
         }
         if self.menu.is_some() {
             self.navigate(k);
+            return;
+        }
+        if k == "escape" && self.tab().screen.term.selection.take().is_some() {
+            self.dirty = true;
             return;
         }
         self.notice.clear();
@@ -526,6 +540,7 @@ impl App {
         let t = &self.tabs[self.index];
         let term = &t.screen.term;
         let grid = term.grid();
+        let selected = selection::range(&t.screen);
         let mut skip = 0;
         for item in grid.display_iter() {
             let cell = item.cell;
@@ -536,6 +551,9 @@ impl App {
             let (mut fg, mut bg) = (rgb(cell.fg), rgb(cell.bg));
             if cell.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg)
+            }
+            if selected.is_some_and(|r| r.contains(item.point)) {
+                bg = ACTIVE
             }
             if bg != BG {
                 canvas.rect(x, y, cw, ch, bg)
@@ -735,6 +753,8 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        selecting: false,
+        clicks: None,
         dialog: None,
         drag: None,
         offset: 0,

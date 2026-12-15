@@ -67,7 +67,7 @@ impl App {
         aconsole::action::Action::new(self.menu.as_ref().map_or(t.id, |m| m.id), k).enabled(
             t.id,
             self.tabs.len(),
-            term.selection.is_some(),
+            selection::range(&t.screen).is_some(),
             alacritty_terminal::grid::Dimensions::history_size(term.grid()) > 0,
         )
     }
@@ -147,6 +147,9 @@ impl App {
             return;
         }
         if !down {
+            if button == MouseButton::Left {
+                self.selecting = false;
+            }
             if self.drag.is_some() {
                 self.drop_tab();
                 return;
