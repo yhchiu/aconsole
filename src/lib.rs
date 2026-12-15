@@ -36,6 +36,7 @@ pub mod action;
 pub mod config;
 pub mod history;
 pub mod lang;
+pub mod launch;
 pub mod pipe;
 pub mod session;
 pub mod terminal;

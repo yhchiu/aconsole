@@ -16,7 +16,7 @@ use aconsole::{
 use alacritty_terminal::term::{TermMode, cell::Flags};
 use draw::*;
 use pixels::{Pixels, SurfaceTexture};
-use portable_pty::CommandBuilder;
+
 use std::{
     path::PathBuf,
     sync::{
@@ -40,9 +40,9 @@ struct Tab {
     error: Option<String>,
 }
 impl Tab {
-    fn start(c: &Config, size: Size, w: Wake) -> Self {
-        let shell = aconsole::session::shell();
-        let result = Session::start(CommandBuilder::new(&shell), size, w);
+    fn start(c: &Config, size: Size, w: Wake, name: Option<&str>) -> Self {
+        let (shell, cmd) = c.command(name);
+        let result = Session::start(cmd, size, w);
         let mut screen = Screen::new(
             size,
             c.scrollback.max_lines_per_tab,
@@ -97,6 +97,11 @@ struct App {
     hidden: bool,
 }
 impl App {
+    fn new_tab(&mut self, name: Option<&str>) {
+        self.tabs
+            .push(Tab::start(&self.c, self.size, self.wake.clone(), name));
+        self.index = self.tabs.len() - 1;
+    }
     fn focus(&mut self, f: bool) {
         if self
             .active()
@@ -176,6 +181,10 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "new_tab" => self.new_tab(None),
+            k if k.starts_with("new_tab_profile.") => {
+                self.new_tab(k.strip_prefix("new_tab_profile."))
+            }
             "show_menu" => self.heading(0),
             "show_config_path" => self.notice = self.path.display().to_string(),
             "about" => self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION")),
@@ -203,7 +212,7 @@ impl App {
         self.notice.clear();
         self.dirty = true;
         if self.active().error.is_some() && k == "enter" {
-            let t = Tab::start(&self.c, self.size, self.wake.clone());
+            let t = Tab::start(&self.c, self.size, self.wake.clone(), None);
             *self.tab() = t;
             return;
         }
@@ -277,7 +286,13 @@ impl App {
                 .collect(),
             h.max_mib_total.saturating_mul(MIB),
         );
+        let id = self.active().id;
         self.tabs.retain(|t| !ended.contains(&t.id));
+        self.index = self
+            .tabs
+            .iter()
+            .position(|t| t.id == id)
+            .unwrap_or(self.index.min(self.tabs.len().saturating_sub(1)));
     }
     fn resize(&mut self) {
         let Some(ext) = self.pending.take() else {
@@ -560,7 +575,7 @@ fn main() {
     );
     let notice = error.map(|e| lang.error(true, &e)).unwrap_or_default();
     let size = Size(c.window.initial_columns, c.window.initial_rows);
-    let tabs = vec![Tab::start(&c, size, wake.clone())];
+    let tabs = vec![Tab::start(&c, size, wake.clone(), None)];
     let mut app = App {
         lost: Arc::default(),
         failed: false,
