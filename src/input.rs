@@ -1,0 +1,103 @@
+use alacritty_terminal::term::TermMode;
+use winit::keyboard::{ModifiersState as Mods, PhysicalKey};
+pub fn name(key: PhysicalKey) -> String {
+    let PhysicalKey::Code(code) = key else {
+        return String::new();
+    };
+    let code = format!("{code:?}").to_lowercase();
+    for p in ["key", "digit", "arrow"] {
+        if let Some(k) = code.strip_prefix(p) {
+            return k.into();
+        }
+    }
+    code
+}
+pub fn chord(k: &str, m: Mods) -> String {
+    format!(
+        "{}{}{}{k}",
+        if m.alt_key() { "alt+" } else { "" },
+        if m.control_key() { "ctrl+" } else { "" },
+        if m.shift_key() { "shift+" } else { "" }
+    )
+}
+pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
+    let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
+    if mode.contains(TermMode::APP_KEYPAD)
+        && let Some(n) = k.strip_prefix("numpad")
+    {
+        let ch = match n {
+            "enter" => 'M',
+            "add" => 'k',
+            "subtract" => 'm',
+            "divide" => 'o',
+            "multiply" => 'j',
+            "decimal" => 'n',
+            n if n.len() == 1 && n.as_bytes()[0].is_ascii_digit() => {
+                (b'p' + n.as_bytes()[0] - b'0') as char
+            }
+            _ => return text.into(),
+        };
+        return format!("\x1bO{ch}");
+    }
+    if let Some(i) = [
+        "up", "down", "right", "left", "home", "end", "f1", "f2", "f3", "f4",
+    ]
+    .iter()
+    .position(|&s| s == k)
+    {
+        let c = b"ABCDHFPQRS"[i] as char;
+        return if modifier > 1 {
+            format!("\x1b[1;{modifier}{c}")
+        } else if i >= 6 || mode.contains(TermMode::APP_CURSOR) {
+            format!("\x1bO{c}")
+        } else {
+            format!("\x1b[{c}")
+        };
+    }
+    if let Some(i) = [
+        "insert", "delete", "pageup", "pagedown", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    ]
+    .iter()
+    .position(|&s| s == k)
+    {
+        let n = [2, 3, 5, 6, 15, 17, 18, 19, 20, 21, 23, 24][i];
+        return if modifier == 1 {
+            format!("\x1b[{n}~")
+        } else {
+            format!("\x1b[{n};{modifier}~")
+        };
+    }
+    let mut out = match k {
+        "escape" => "\x1b",
+        "tab" if m.shift_key() => "\x1b[Z",
+        "tab" => "\t",
+        "enter" | "numpadenter" => "\r",
+        "backspace" => "\x7f",
+        "space" if m.control_key() => "\0",
+        _ => text,
+    }
+    .to_owned();
+    if m.control_key() && k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic() {
+        out = ((k.as_bytes()[0] & 31) as char).into()
+    }
+    if m.alt_key() && !out.is_empty() {
+        out.insert(0, '\x1b')
+    }
+    out
+}
+#[test]
+fn modes() {
+    assert_eq!(
+        name(PhysicalKey::Code(winit::keyboard::KeyCode::Digit1)),
+        "1"
+    );
+    assert_eq!(
+        encode("left", "", Mods::SHIFT, TermMode::empty()),
+        "\x1b[1;2D"
+    );
+    assert_eq!(
+        encode("up", "", Mods::empty(), TermMode::APP_CURSOR),
+        "\x1bOA"
+    );
+    assert_eq!(encode("c", "c", Mods::CONTROL, TermMode::empty()), "\x03");
+}

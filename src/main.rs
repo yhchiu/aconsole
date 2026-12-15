@@ -1,3 +1,5 @@
+mod input;
+use winit::{dpi::PhysicalPosition, event::Ime, keyboard::ModifiersState as Mods};
 mod draw;
 use aconsole::{
     Size,
@@ -62,6 +64,9 @@ impl Tab {
     }
 }
 struct App {
+    mods: Mods,
+    preedit: String,
+    base: f32,
     fonts: Fonts,
     dpi: f32,
     c: Config,
@@ -83,6 +88,45 @@ struct App {
     hidden: bool,
 }
 impl App {
+    fn send(&mut self, data: &str) {
+        if !data.is_empty()
+            && let Some(io) = &self.active().io
+            && !io.input.push(data.as_bytes())
+        {
+            self.notice = self.lang.tr("Input queue full", "輸入佇列已滿").into();
+            self.dirty = true;
+        }
+    }
+    fn act(&mut self, key: &str) {
+        self.dirty = true;
+        match key {
+            "zoom_in" | "zoom_out" | "zoom_reset" => {
+                self.c.font.size = match key {
+                    "zoom_in" => (self.c.font.size + 1.).min(96.),
+                    "zoom_out" => (self.c.font.size - 1.).max(4.),
+                    _ => self.base,
+                };
+                self.scale(self.dpi)
+            }
+            _ => (),
+        }
+    }
+    fn key(&mut self, k: &str, text: &str) {
+        self.notice.clear();
+        self.dirty = true;
+        if self.active().error.is_some() && k == "enter" {
+            let t = Tab::start(&self.c, self.size, self.wake.clone());
+            *self.tab() = t;
+            return;
+        }
+        if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned() {
+            self.act(&a);
+            return;
+        }
+        let data = input::encode(k, text, self.mods, *self.active().screen.term.mode());
+        self.send(&data);
+    }
+
     fn scale(&mut self, dpi: f32) {
         self.dpi = dpi;
         self.fonts.clear();
@@ -264,6 +308,16 @@ impl App {
                 canvas.rect(x, y + ch - 2, cw, 1, fg)
             }
         }
+        let cursor = grid.cursor.point;
+        let x = cursor.column.0 as u32 * cw;
+        let y = (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
+        if let Some(w) = &self.window {
+            w.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(cw, ch))
+        }
+        if !self.preedit.is_empty() {
+            canvas.rect(x, y, canvas.width, ch, ACTIVE);
+            canvas.text(x, y, &self.preedit, FG)
+        }
         if !self.notice.is_empty() || t.error.is_some() {
             let label = t
                 .error
@@ -288,6 +342,7 @@ impl ApplicationHandler<()> for App {
             el.create_window(Window::default_attributes().with_inner_size(ext))
                 .expect("window"),
         );
+        w.set_ime_allowed(true);
         self.scale(w.scale_factor() as f32);
         self.pending = Some(w.inner_size());
         self.window = Some(w);
@@ -304,6 +359,28 @@ impl ApplicationHandler<()> for App {
         }
         match e {
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.scale(scale_factor as f32),
+            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            WindowEvent::Ime(Ime::Preedit(s, _)) => {
+                self.preedit = s;
+                self.dirty = true
+            }
+            WindowEvent::Ime(Ime::Commit(s)) => {
+                self.preedit.clear();
+                self.send(&s);
+                self.dirty = true
+            }
+            WindowEvent::Ime(Ime::Disabled) => {
+                self.preedit.clear();
+                self.dirty = true
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state.is_pressed() && self.preedit.is_empty() => self.key(
+                &input::name(event.physical_key),
+                event.text.as_deref().unwrap_or(""),
+            ),
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => {
                 self.pending = Some(s);
@@ -350,6 +427,9 @@ fn main() {
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let tabs = vec![Tab::start(&c, size, wake.clone())];
     let mut app = App {
+        mods: Mods::empty(),
+        preedit: String::new(),
+        base: c.font.size,
         fonts: Fonts::default(),
         dpi: 1.,
         cell: metrics(&c.font, 1.),
@@ -374,7 +454,7 @@ fn main() {
     if !app.notice.is_empty() {
         eprintln!("{} {}", app.path.display(), app.notice)
     }
-    assert_ne!(app.tab().id, 0);
+
     el.run_app(&mut app).unwrap();
 }
 #[test]
