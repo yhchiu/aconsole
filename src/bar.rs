@@ -113,6 +113,10 @@ impl App {
     }
     pub fn bar_click(&mut self, b: MouseButton) {
         match (self.hit(), b) {
+            (Some(Hit::Tab(i)), MouseButton::Right) => {
+                self.activate(i);
+                self.popup(8, self.pointer.0, self.pointer.1)
+            }
             (Some(Hit::New), MouseButton::Right) => self.popup(6, self.pointer.0, self.pointer.1),
             (Some(Hit::New), MouseButton::Left) => self.act("new_tab"),
             (Some(Hit::Close), MouseButton::Left) => self.act("close_tab"),

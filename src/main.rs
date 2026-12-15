@@ -294,6 +294,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "close_other_tabs" => self.others(),
             "rename_tab" | "set_tab_color" => self.edit_tab(key),
             "close_tab" => self.close(false),
             "next_tab" => self.activate((self.index + 1) % self.tabs.len()),

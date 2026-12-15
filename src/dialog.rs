@@ -174,3 +174,39 @@ fn default_cancel() {
     };
     assert!(!d.yes)
 }
+fn except(ids: impl Iterator<Item = u64>, keep: u64) -> Vec<u64> {
+    ids.filter(|&id| id != keep).collect()
+}
+impl App {
+    pub fn others(&mut self) {
+        let t = self.active();
+        let ids = except(self.tabs.iter().map(|t| t.id), t.id);
+        if ids.is_empty() {
+            return;
+        }
+        if !self.c.tabs.confirm_close {
+            return self.remove(&ids);
+        }
+        let question = format!(
+            "{} [{}] {} · {} {}",
+            self.lang.tr("Keep", "保留"),
+            self.index + 1,
+            t.label(),
+            self.lang.tr("Close", "關閉"),
+            ids.len()
+        );
+        self.dialog = Some(Dialog {
+            target: t.id,
+            question,
+            yes: false,
+            job: Job::Close(ids),
+        })
+    }
+}
+#[test]
+fn snapshot() {
+    let ids = except([4, 5, 6].into_iter(), 5);
+    let mut now = vec![5, 7, 4];
+    now.retain(|i| !ids.contains(i));
+    assert_eq!(now, [5, 7]);
+}
