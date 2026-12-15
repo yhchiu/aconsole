@@ -1,3 +1,4 @@
+mod dialog;
 use std::time::{Duration, Instant};
 mod bar;
 use aconsole::launch::{directory, local};
@@ -75,6 +76,7 @@ impl Tab {
     }
 }
 struct App {
+    dialog: Option<dialog::Dialog>,
     drag: Option<bar::Drag>,
     offset: usize,
     lost: Arc<AtomicBool>,
@@ -148,6 +150,13 @@ impl App {
             .iter()
             .position(|t| t.id == id)
             .unwrap_or(self.index.min(self.tabs.len().saturating_sub(1)));
+        if self
+            .dialog
+            .as_ref()
+            .is_some_and(|d| ended.contains(&d.target))
+        {
+            self.dialog = None
+        }
         if ended.contains(&id) {
             self.reset_input();
             if !self.tabs.is_empty() {
@@ -197,6 +206,9 @@ impl App {
         }
     }
     fn motion(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
         if let Some(d) = &mut self.drag {
             d.moved |=
                 d.origin.0.abs_diff(self.pointer.0) + d.origin.1.abs_diff(self.pointer.1) > 5;
@@ -219,6 +231,9 @@ impl App {
         }
     }
     fn wheel(&mut self, y: f32) {
+        if self.dialog.is_some() {
+            return;
+        }
         if self.menu.is_none() && self.bar().area.contains(self.pointer) {
             self.offset = self
                 .offset
@@ -268,7 +283,7 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
-            "close_tab" => self.remove(&[self.active().id]),
+            "close_tab" => self.close(false),
             "next_tab" => self.activate((self.index + 1) % self.tabs.len()),
             "previous_tab" => self.activate((self.index + self.tabs.len() - 1) % self.tabs.len()),
             k if k.starts_with("select_tab.") => {
@@ -296,6 +311,9 @@ impl App {
         }
     }
     fn key(&mut self, k: &str, text: &str) {
+        if self.dialog.is_some() {
+            return self.dialog_key(k, text);
+        }
         if k == "escape" && self.drag.take().is_some() {
             self.dirty = true;
             return;
@@ -552,6 +570,7 @@ impl App {
         }
         self.draw_tabs(&mut canvas);
         self.draw_menu(&mut canvas);
+        self.draw_dialog(&mut canvas);
         self.fonts = fonts;
     }
 }
@@ -600,7 +619,11 @@ impl ApplicationHandler<()> for App {
             }
             WindowEvent::Ime(Ime::Commit(s)) => {
                 self.preedit.clear();
-                self.send(&s);
+                if self.dialog.is_some() {
+                    self.dialog_key("", &s)
+                } else if self.menu.is_none() {
+                    self.send(&s)
+                }
                 self.dirty = true
             }
             WindowEvent::Ime(Ime::Disabled) => {
@@ -631,7 +654,12 @@ impl ApplicationHandler<()> for App {
                 winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                 winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
             }),
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => {
+                if self.dialog.take().is_none() {
+                    self.close(true)
+                }
+                self.dirty = true
+            }
             WindowEvent::Resized(s) => {
                 self.pending = Some(s);
                 self.dirty = true
@@ -689,6 +717,7 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        dialog: None,
         drag: None,
         offset: 0,
         lost: Arc::default(),

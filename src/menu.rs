@@ -19,7 +19,7 @@ pub struct Menu {
 }
 fn entries(n: usize, c: &Config) -> Vec<String> {
     match n {
-        0 => "new_tab profiles",
+        0 => "new_tab profiles close_tab",
         3 => "previous_tab next_tab numbers",
         6 => {
             return c
@@ -139,6 +139,12 @@ impl App {
         self.menu = Some(m)
     }
     pub fn click(&mut self, button: MouseButton, down: bool) {
+        if self.dialog.is_some() {
+            if down && button == MouseButton::Left {
+                self.dialog_click()
+            }
+            return;
+        }
         if !down {
             if self.drag.is_some() {
                 self.drop_tab();
