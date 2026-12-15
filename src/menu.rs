@@ -140,6 +140,10 @@ impl App {
         self.menu = Some(m)
     }
     pub fn click(&mut self, button: MouseButton, down: bool) {
+        if !down && self.local_button == Some(button) {
+            self.local_button = None;
+            return;
+        }
         if self.dialog.is_some() {
             if down && button == MouseButton::Left {
                 self.dialog_click()

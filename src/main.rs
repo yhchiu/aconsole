@@ -1,3 +1,4 @@
+mod clipboard;
 mod dialog;
 mod find;
 mod selection;
@@ -91,6 +92,8 @@ impl Tab {
     }
 }
 struct App {
+    clipboard: Option<arboard::Clipboard>,
+    local_button: Option<MouseButton>,
     find: Option<find::Find>,
     scrubbing: bool,
     scroll_time: Instant,
@@ -232,6 +235,9 @@ impl App {
         if self.dialog.is_some() {
             return;
         }
+        if self.local_button.is_some() {
+            return;
+        }
         if self.scrubbing {
             return self.scrub();
         }
@@ -311,6 +317,13 @@ impl App {
             self.mouse(code, false, sgr);
         } else if b == MouseButton::Left {
             self.select()
+        } else {
+            self.local_button = Some(b);
+            match clipboard::local(b, self.mods, &self.c.mouse) {
+                Some("paste") => self.act("paste"),
+                Some("menu") => self.popup(1, self.pointer.0, self.pointer.1),
+                _ => (),
+            }
         }
     }
 
@@ -332,6 +345,20 @@ impl App {
     fn act(&mut self, key: &str) {
         self.dirty = true;
         match key {
+            "copy" => {
+                if let Some(r) = selection::range(&self.active().screen) {
+                    let mut e = copy::Encoder::new("plain");
+                    if e.add(&self.active().screen, r, false).is_ok()
+                        && let Ok(out) = e.finish()
+                        && self.write(out).is_err()
+                    {
+                        self.notice = self
+                            .lang
+                            .tr("Clipboard unavailable", "剪貼簿無法使用")
+                            .into()
+                    }
+                }
+            }
             "search" => self.find = Some(find::Find::default()),
             "clear_scrollback" => {
                 let s = &mut self.tab().screen.term;
@@ -809,6 +836,8 @@ fn main() {
         std::env::current_dir().ok(),
     )];
     let mut app = App {
+        clipboard: None,
+        local_button: None,
         find: None,
         scrubbing: false,
         scroll_time: Instant::now(),
