@@ -34,6 +34,7 @@ show_scrollbar = "auto"
 
 [clipboard]
 default_copy_format = "plain"
+copy_on_select = false
 osc52_write = true
 osc52_background = false
 confirm_multiline_paste = true

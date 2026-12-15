@@ -384,7 +384,10 @@ impl App {
         self.dirty = true;
         match key {
             "paste" => self.paste(),
-            "select_all" => selection::all(&mut self.tab().screen),
+            "select_all" => {
+                selection::all(&mut self.tab().screen);
+                self.auto_copy()
+            }
             "copy_tab" | "copy" | "copy_plain" | "copy_html" | "copy_ansi" | "copy_screen" => {
                 self.copy_action(key)
             }

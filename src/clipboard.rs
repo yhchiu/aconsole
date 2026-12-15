@@ -125,3 +125,22 @@ fn policy52() {
         assert_eq!(remote(s.as_bytes(), &c, true).is_some(), n == MIB)
     }
 }
+impl App {
+    pub fn auto_copy(&mut self) {
+        if self.c.clipboard.copy_on_select && selection::range(&self.active().screen).is_some() {
+            self.copy_action("copy")
+        }
+    }
+}
+#[test]
+fn opt_in() {
+    assert!(!Config::safe().clipboard.copy_on_select);
+    for fmt in ["plain", "html", "ansi"] {
+        let c = Config::parse(&format!(
+            "[clipboard]\ncopy_on_select=true\ndefault_copy_format='{fmt}'"
+        ))
+        .unwrap();
+        assert!(c.clipboard.copy_on_select);
+        assert_eq!(c.clipboard.default_copy_format, fmt)
+    }
+}

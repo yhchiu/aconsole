@@ -49,6 +49,7 @@ model!(Scroll {
 });
 model!(Clipboard {
     default_copy_format: String,
+    copy_on_select: bool,
     osc52_write: bool,
     osc52_background: bool,
     confirm_multiline_paste: bool,

@@ -163,7 +163,9 @@ impl App {
         if !down {
             if button == MouseButton::Left {
                 self.scrubbing = false;
-                self.selecting = false;
+                if std::mem::take(&mut self.selecting) {
+                    self.auto_copy()
+                }
             }
             if self.drag.is_some() {
                 self.drop_tab();
