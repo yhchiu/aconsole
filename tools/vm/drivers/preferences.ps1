@@ -1,0 +1,111 @@
+. D:\input.ps1
+$reason = 'failed'
+$file = "$pwd\custom.toml"
+foreach ($language in 'en','zh-TW') {
+    $source = @"
+# hand edited
+[ui]
+language="$language"
+[shell]
+program="powershell.exe"
+args=["-NoProfile","-Command","[Console]::Write('READY'); [Console]::ReadLine()"]
+[window]
+initial_columns=80
+initial_rows=24
+[keys]
+settings="F9"
+copy_tab="Ctrl+Shift+D"
+"@
+    [IO.File]::WriteAllText($file,$source)
+    $app = Start-Terminal custom.toml
+    try {
+        Wait-Page '^READY$'
+        Send-Key 17,16,77
+        Send-Key 39
+        Send-Key 27
+        Send-Key 17,16,70
+        Send-Key 88
+        Send-Key 27
+        Send-Key 65
+        Wait-Page '^READYa$'
+        Send-Key 17,16,87
+        Send-Key 13
+        Wait-Page '^READYa$'
+        Send-Key 17,16,77
+        Send-Key 37
+        Send-Key 37
+        Send-Key 13
+        Wait-Settings $true
+        $size = [LabInput]::Size((Window))
+        Click-Point 185 187
+        Send-Key 27
+        Wait-Settings $false
+        Check-File $source
+
+        Send-Key 120
+        Wait-Settings $true
+        Click-Point 60 123
+        Click-Point 235 280
+        Set-Clipboard -Value 'Ctrl+Shift+C'
+        Send-Key 17,86
+        Send-Key 17,83
+        Wait-Settings $true
+        Check-File $source
+        Send-Key 17,65
+        Set-Clipboard -Value 'F8'
+        Send-Key 17,86
+        (Get-Item $file).IsReadOnly = $true
+        Send-Key 17,83
+        Wait-Settings $true
+        Check-File $source
+        (Get-Item $file).IsReadOnly = $false
+        Send-Key 17,83
+        Wait-Settings $false
+        $edited = [IO.File]::ReadAllText($file)
+        if ($edited -notmatch 'about\s*=\s*"F8"') { throw }
+        Send-Key 119
+        Wait-Condition { $app.Refresh(); $app.MainWindowTitle -like 'aconsole — aconsole *' }
+
+        Send-Key 120
+        Wait-Settings $true
+        Click-Point 185 187
+        $external = $edited + "`n[font]`nsize = 15.0 # external`n"
+        [IO.File]::WriteAllText($file,$external)
+        Start-Sleep -Milliseconds 800
+        Send-Key 17,83
+        Wait-Settings $true
+        Check-File $external
+        Click-Point 245 ($size[3]-20)
+        Click-Point 185 187
+        Send-Key 17,83
+        Wait-Settings $false
+        $saved = [IO.File]::ReadAllText($file)
+        if ($saved -notmatch 'show_menu_bar\s*=\s*true' -or !$saved.Contains('15.0 # external') -or !$saved.StartsWith('# hand edited')) { throw }
+        # Switch from US English to Microsoft Bopomofo and select candidate one.
+        $reason = 'environment'
+        Send-Key 91,32
+        Start-Sleep -Seconds 1
+        Send-Key 83
+        Send-Key 85
+        Send-Key 51
+        Send-Key 40
+        Start-Sleep -Milliseconds 800
+        Send-Key 49
+        Send-Key 13
+        Wait-Page '^READYa你$'
+        Send-Key 91,32
+        Start-Sleep -Seconds 1
+        $reason = 'failed'
+        Send-Key 90
+        Wait-Page '^READYa你z$'
+        Send-Key 17,16,87
+        Send-Key 39
+        Send-Key 13
+        if (!$app.WaitForExit(15000) -or $app.ExitCode) { throw }
+    } catch {
+        if ($_.Exception.Message -like '*focus*') { $reason='focus' }
+        $port.WriteLine('trace '+(($_.ScriptStackTrace -split '\r?\n' | ForEach-Object { ($_ -replace '\D','') }) -join '-'))
+        throw
+    } finally { Stop-Terminal }
+}
+$port.WriteLine('settings2')

@@ -1,5 +1,4 @@
 . D:\smoke.ps1
-$reason = 'environment'
 $reason = 'artifact'
 try {
     & .\windows-copy.ps1 -App "$pwd\aconsole.exe" -Pwsh "$pwd\missing.exe"
@@ -20,3 +19,4 @@ try {
     throw
 }
 $port.WriteLine('copy9')
+. D:\preferences.ps1
