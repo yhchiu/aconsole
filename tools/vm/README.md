@@ -58,3 +58,13 @@ python3 tools/vm/lab.py --config "$LAB" test ssh
 ~~~
 
 Linux 映像須具備 cloud-init、OpenSSH、tmux、Vim、less、htop 和 Git。Windows 須有選用功能 OpenSSH Client。測試以 cloud-localds 產生一次性設定，兩組 Ed25519 金鑰分別用於伺服器和用戶端。Linux 端連接埠只在專屬網路命名空間的本機介面存在，兩台 QEMU 共享此命名空間。Windows 以隨光碟傳入的 known_hosts 強制驗證主機。測試要求本地選取、遠端緩衝區、OSC 52、第二頁貼入與取消逐段符合。Git 只使用臨時本機倉庫。最後透過 QMP 中斷本輪 Windows 網卡，要求 OpenSSH 偵測斷線且另一頁仍能操作。
+
+## 跨用戶端桌面
+
+~~~sh
+python3 tools/vm/lab.py --config "$LAB" test rdp
+~~~
+
+受測 Windows 須預先啟用具有 NLA 的遠端桌面，測試帳號可遠端登入。Linux 檢視端以 Debian 13 為目標。prepare 透過主機已驗證的 APT 索引取得缺少套件的確切版本及 SHA-256，在專用快取下載，不安裝至主機。索引更新後若快取不符須重新 prepare。Xvfb 和 FreeRDP 在獨立服務的私有暫存區與相同測試網路內執行。只允許文字剪貼簿，不共用主機目錄。
+
+另一台 Windows 僅掛載 MSTSC 驅動程式和本輪登入資料，使用受測客體透過序列埠提供的憑證指紋。兩台 Windows 都不沿用先前工作階段的磁碟變更。檢視端依序要求 1440×900、1024×688、1280×800，保留同一受測客體，逐次檢查實際像素與兩個 tmux 窗格。

@@ -136,6 +136,8 @@ class Run:
                 "guest",
             )
             props = [f"NetworkNamespacePath=/proc/{pid}/ns/net"]
+        if role == "viewer":
+            props.append(f"BindReadOnlyPaths={path}/deps/usr/bin:/usr/bin")
         info["service"] = unit
         self.save("boot")
         props += [

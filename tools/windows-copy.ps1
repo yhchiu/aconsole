@@ -7,15 +7,6 @@ param(
     [switch]$DefinitionsOnly
 )
 $ErrorActionPreference = 'Stop'
-$App = (Resolve-Path -LiteralPath $App).Path
-if (!$Pwsh) { $Pwsh = (Get-Command pwsh.exe).Source }
-if (!$GitBash) { $GitBash = "$env:ProgramFiles\Git\bin\bash.exe" }
-$shells = [ordered]@{
-    windows = (Get-Command powershell.exe).Source
-    pwsh = (Resolve-Path -LiteralPath $Pwsh).Path
-    bash = (Resolve-Path -LiteralPath $GitBash).Path
-}
-
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -113,6 +104,15 @@ public static class CopyDesktop {
 '@
 
 if ($DefinitionsOnly) { return }
+
+$App = (Resolve-Path -LiteralPath $App).Path
+if (!$Pwsh) { $Pwsh = (Get-Command pwsh.exe).Source }
+if (!$GitBash) { $GitBash = "$env:ProgramFiles\Git\bin\bash.exe" }
+$shells = [ordered]@{
+    windows = (Get-Command powershell.exe).Source
+    pwsh = (Resolve-Path -LiteralPath $Pwsh).Path
+    bash = (Resolve-Path -LiteralPath $GitBash).Path
+}
 
 function Assert-Focus([int]$expected = $appProcess.Id) {
     if ($appProcess.HasExited -or ![CopyDesktop]::Active($expected)) {

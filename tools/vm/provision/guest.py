@@ -67,7 +67,7 @@ def overlay(run, role, base):
     return slot
 
 
-def boot(run, w, iso, role="windows", network=None):
+def boot(run, w, iso, role="windows", network=None, rdp=False):
     base = Path(w["base"])
     slot = overlay(run, role, base / FILES[0])
     (slot / "tpm").mkdir()
@@ -83,12 +83,13 @@ def boot(run, w, iso, role="windows", network=None):
         w["swtpm"],
         *f"socket --tpm2 --tpmstate dir={slot}/tpm --ctrl type=unixio,path=tpm.sock --terminate --daemon".split(),
     ]
+    forward = ",hostfwd=tcp:127.0.0.1:3389-:3389" if rdp else ""
     qemu = f"""qemu-system-x86_64 -machine q35,accel=kvm,smm=on -cpu host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time -smp 4,sockets=1,cores=4,threads=1 -m {RAM[role]}
     -rtc base=localtime -vga std -display none -device qemu-xhci -device usb-tablet
     -drive if=pflash,unit=0,format=raw,readonly=on,file={w["firmware"]}
     -drive if=pflash,unit=1,format=raw,file=vars.fd -global driver=cfi.pflash01,property=secure,value=on
     -chardev socket,id=tpmchr,path=tpm.sock -tpmdev emulator,id=tpmlab,chardev=tpmchr -device tpm-crb,tpmdev=tpmlab
-    -netdev user,id=lab,net=192.0.2.0/24{"" if network else ",restrict=on"} -device e1000e,netdev=lab
+    -netdev user,id=lab,net=192.0.2.0/24{forward if network else ",restrict=on"} -device e1000e,netdev=lab
     -qmp unix:qmp,server=on,wait=off -serial file:status
     -drive file=disk,format=qcow2,if=none,id=system,discard=unmap -device ide-hd,drive=system,bus=ide.0,bootindex=1
     -drive if=none,id=data,media=cdrom,format=raw,readonly=on,file={iso} -device ide-cd,drive=data,bus=ide.1""".split()
@@ -237,7 +238,8 @@ def make_iso(run, case, account, meta, c):
 
         start(run, c, folder)
     cache = tools(run.root)
-    install_tools(cache, folder)
+    if case != "rdp":
+        install_tools(cache, folder)
     if case == "desktop":
         from provision.tui import stage
 
@@ -285,13 +287,24 @@ def execute(req, run):
     if case == "prepare":
         tools(run.root, True)
         media(c["windows"], run.root)
+        from provision.viewer import prepare
+
+        prepare(run.root / "cache")
     iso = make_iso(run, case, c["windows"]["account"], req["metadata"], c)
     slot = boot(
-        run, c["windows"], iso, network="linux" if case in ("ssh", "rdp") else None
+        run,
+        c["windows"],
+        iso,
+        network="linux" if case in ("ssh", "rdp") else None,
+        rdp=case == "rdp",
     )
     try:
         require(run.active(slot.name) > 0, "guest")
     except OSError:
         raise LabError("guest")
     login(slot, c["windows"], min(deadline, time.monotonic() + 150))
+    if case == "rdp":
+        from provision.rdp import test
+
+        return test(run, c["windows"], slot, deadline)
     return wait_guest(run, slot, deadline)

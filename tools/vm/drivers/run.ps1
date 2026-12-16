@@ -19,17 +19,19 @@ try {
     $root = New-Item -ItemType Directory "$env:TEMP\aconsole lab"
     Set-Location $root.FullName
     $reason = 'artifact'
-    foreach ($name in 'PS Tools','Git Tools') {
-        robocopy "D:\$name" "$pwd\$name" /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-        if ($LASTEXITCODE -gt 7) { throw }
+    if ($case -ne 'rdp') {
+        foreach ($name in 'PS Tools','Git Tools') {
+            robocopy "D:\$name" "$pwd\$name" /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -gt 7) { throw }
+        }
+        $env:ACONSOLE_PWSH = "$pwd\PS Tools\pwsh.exe"
+        $env:ACONSOLE_GIT_BASH = "$pwd\Git Tools\bin\bash.exe"
+        if ($PSVersionTable.PSVersion.ToString() -notlike '5.1.*') { throw }
+        & $env:ACONSOLE_PWSH -NoProfile -Command 'exit [int]($PSVersionTable.PSVersion.Major -ne 7)'
+        if ($LASTEXITCODE) { throw }
+        & $env:ACONSOLE_GIT_BASH --noprofile --norc -c 'exit 0'
+        if ($LASTEXITCODE) { throw }
     }
-    $env:ACONSOLE_PWSH = "$pwd\PS Tools\pwsh.exe"
-    $env:ACONSOLE_GIT_BASH = "$pwd\Git Tools\bin\bash.exe"
-    if ($PSVersionTable.PSVersion.ToString() -notlike '5.1.*') { throw }
-    & $env:ACONSOLE_PWSH -NoProfile -Command 'exit [int]($PSVersionTable.PSVersion.Major -ne 7)'
-    if ($LASTEXITCODE) { throw }
-    & $env:ACONSOLE_GIT_BASH --noprofile --norc -c 'exit 0'
-    if ($LASTEXITCODE) { throw }
     if ($case -ne 'prepare') { . "D:\$case.ps1" }
     $reason = 'ok'
 } catch {
