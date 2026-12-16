@@ -88,7 +88,7 @@ def boot(run, w, iso, role="windows", network=None):
     -drive if=pflash,unit=0,format=raw,readonly=on,file={w["firmware"]}
     -drive if=pflash,unit=1,format=raw,file=vars.fd -global driver=cfi.pflash01,property=secure,value=on
     -chardev socket,id=tpmchr,path=tpm.sock -tpmdev emulator,id=tpmlab,chardev=tpmchr -device tpm-crb,tpmdev=tpmlab
-    -netdev user,id=lab{"" if network else ",restrict=on"} -device e1000e,netdev=lab
+    -netdev user,id=lab,net=192.0.2.0/24{"" if network else ",restrict=on"} -device e1000e,netdev=lab
     -qmp unix:qmp,server=on,wait=off -serial file:status
     -drive file=disk,format=qcow2,if=none,id=system,discard=unmap -device ide-hd,drive=system,bus=ide.0,bootindex=1
     -drive if=none,id=data,media=cdrom,format=raw,readonly=on,file={iso} -device ide-cd,drive=data,bus=ide.1""".split()
@@ -222,7 +222,7 @@ def install_tools(cache, folder):
     )
 
 
-def make_iso(run, case, account, meta):
+def make_iso(run, case, account, meta, c):
     folder = run.path / "data"
     folder.mkdir()
     if case != "prepare":
@@ -232,6 +232,10 @@ def make_iso(run, case, account, meta):
         validate(files, meta)
         for name, path in files.items():
             shutil.copyfile(path, folder / name)
+    if case in ("ssh", "rdp"):
+        from provision.linux import start
+
+        start(run, c, folder)
     cache = tools(run.root)
     install_tools(cache, folder)
     if case == "desktop":
@@ -254,6 +258,7 @@ def make_iso(run, case, account, meta):
 
 
 def wait_guest(run, slot, deadline):
+    disconnected = False
     while time.monotonic() < deadline:
         if (slot / "status").exists():
             with os.fdopen(
@@ -261,6 +266,9 @@ def wait_guest(run, slot, deadline):
             ) as f:
                 lines = f.read(65537)
             require(len(lines) <= 65536, "guest")
+            if not disconnected and b"\ndisconnect\n" in lines:
+                qmp(slot, "set_link", name="lab", up=False)
+                disconnected = True
             for line in lines.split(b"\n")[:-1]:
                 if line.startswith(run.run.encode() + b" "):
                     require(b"ready\n" in lines, "incomplete")
@@ -273,12 +281,14 @@ def wait_guest(run, slot, deadline):
 def execute(req, run):
     c, case = req["config"], req["case"]
     deadline = time.monotonic() + c["timeout"]
-    check_base(c, case == "prepare")
+    check_base(c, case in ("prepare", "ssh", "rdp"))
     if case == "prepare":
         tools(run.root, True)
         media(c["windows"], run.root)
-    iso = make_iso(run, case, c["windows"]["account"], req["metadata"])
-    slot = boot(run, c["windows"], iso)
+    iso = make_iso(run, case, c["windows"]["account"], req["metadata"], c)
+    slot = boot(
+        run, c["windows"], iso, network="linux" if case in ("ssh", "rdp") else None
+    )
     try:
         require(run.active(slot.name) > 0, "guest")
     except OSError:

@@ -30,6 +30,7 @@ public static class LabInput {
             }
         } finally { while(n>0) Key(keys[--n],true); }
     }
+    public static void Shift(bool up) { Key(16,up); }
     public static void Click(IntPtr h,int x,int y,int button) {
         long point=0;
         if (!ClientToScreen(h,ref point) || !SetCursorPos((int)point+x,(int)(point>>32)+y)) throw new Exception("cursor");

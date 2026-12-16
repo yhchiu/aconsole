@@ -50,3 +50,11 @@ python3 tools/vm/lab.py --config "$LAB" test desktop
 桌面測試的鍵盤配置依序為美式英文、微軟注音，從英文開始。每次送鍵或點擊前核對視窗控制代碼。英文、繁中各自使用乾淨的設定檔，依據標題、檔案內容和前景頁面的新剪貼簿輸出判讀。注音測試會開啟候選窗、選字並切回英文，確認追加的第一鍵只出現一次。候選窗位置和字形仍需目視核對。
 
 接續以 20 個獨立標記檢查分頁、熱載入改綁及分頁選單。三個 shell 各保留首頁，暖機一輪再各開關十次，以子程序實際結束及首頁標記復原為準。Neovim 及離線 Codex 使用自動核對摘要的工具與獨立暫存目錄。測試涵蓋翻頁、直通時新增分頁鍵、退出及回到 shell，無須登入。更新工具清單後要重新執行 prepare。
+
+## SSH 與 tmux
+
+~~~sh
+python3 tools/vm/lab.py --config "$LAB" test ssh
+~~~
+
+Linux 映像須具備 cloud-init、OpenSSH、tmux、Vim、less、htop 和 Git。Windows 須有選用功能 OpenSSH Client。測試以 cloud-localds 產生一次性設定，兩組 Ed25519 金鑰分別用於伺服器和用戶端。Linux 端連接埠只在專屬網路命名空間的本機介面存在，兩台 QEMU 共享此命名空間。Windows 以隨光碟傳入的 known_hosts 強制驗證主機。測試要求本地選取、遠端緩衝區、OSC 52、第二頁貼入與取消逐段符合。Git 只使用臨時本機倉庫。最後透過 QMP 中斷本輪 Windows 網卡，要求 OpenSSH 偵測斷線且另一頁仍能操作。

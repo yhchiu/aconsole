@@ -3,7 +3,8 @@ param(
     [string]$App = "$PSScriptRoot\..\target\release\aconsole.exe",
     [string]$Pwsh = $env:ACONSOLE_PWSH,
     [string]$GitBash = $env:ACONSOLE_GIT_BASH,
-    [switch]$CheckGuards
+    [switch]$CheckGuards,
+    [switch]$DefinitionsOnly
 )
 $ErrorActionPreference = 'Stop'
 $App = (Resolve-Path -LiteralPath $App).Path
@@ -110,6 +111,8 @@ public static class CopyDesktop {
     }
 }
 '@
+
+if ($DefinitionsOnly) { return }
 
 function Assert-Focus([int]$expected = $appProcess.Id) {
     if ($appProcess.HasExited -or ![CopyDesktop]::Active($expected)) {

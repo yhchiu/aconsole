@@ -48,13 +48,13 @@ def lock(path):
         yield
 
 
-def qmp(path, name, **args):
+def qmp(path, command, **args):
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(5)
         s.connect(str(path / "qmp"))
         with s.makefile("rb") as f:
             require("QMP" in json.loads(f.readline(65536)), "guest")
-            for op, values in [("qmp_capabilities", {}), (name, args)]:
+            for op, values in [("qmp_capabilities", {}), (command, args)]:
                 s.sendall(
                     json.dumps(dict(execute=op, arguments=values)).encode() + b"\n"
                 )

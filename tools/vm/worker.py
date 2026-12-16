@@ -38,7 +38,7 @@ def capacity(needed, memory, disk):
 
 
 def workload(req, run):
-    if req["case"] in ("prepare", "smoke", "desktop"):
+    if req["case"] in ("prepare", "smoke", "desktop", "ssh"):
         from provision.guest import execute
 
         return result(req["case"], execute(req, run))

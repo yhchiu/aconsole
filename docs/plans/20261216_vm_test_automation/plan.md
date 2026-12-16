@@ -23,7 +23,7 @@
 
 ## 10C　P0　SSH、tmux 與跨用戶端 RDP
 
-- [ ] **C1　Windows 至 Linux。** 建立隔離 Linux 測試端、每輪 SSH 金鑰和主機金鑰核對。以 Windows OpenSSH 執行 tmux、Vim、less、htop 和拋棄式 Git rebase。分別測本機拖選與 OSC 52，核對 tmux 緩衝區、Windows 剪貼簿和貼入目標。切斷 SSH 後驗證另一分頁仍能操作。
+- [x] **C1　Windows 至 Linux。** 建立隔離 Linux 測試端、每輪 SSH 金鑰和主機金鑰核對。以 Windows OpenSSH 執行 tmux、Vim、less、htop 和拋棄式 Git rebase。分別測本機拖選與 OSC 52，核對 tmux 緩衝區、Windows 剪貼簿和貼入目標。切斷 SSH 後驗證另一分頁仍能操作。
 - [ ] **C2　同桌面重連。** 由 Linux FreeRDP 切換至另一個 Windows 客體的 MSTSC，再由 Linux 接回。依[規格](spec.md)核對三次桌面、程序、未儲存內容、輸入及雙向剪貼簿。另測接到不同工作階段、原程序被重啟及重新導向停用，驗證三者能分開判讀。
 - [ ] **C3　失敗收尾。** 在用戶端斷線、等待重連及收集結果時注入逾時，驗證關閉順序、測試網路及金鑰回收。連跑兩輪，確認不存在上一輪剪貼簿或工作階段資料。
 
