@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 from common import LabError, require, resources, result
+from lifecycle import Run, lock
 
 HERE = Path(__file__).resolve().parent
 
@@ -36,10 +37,37 @@ def capacity(needed, memory, disk):
     require(memory >= needed["memory_mib"] and disk >= needed["disk_mib"], "resources")
 
 
+def workload(req, run):
+    raise LabError("unavailable")
+
+
 def dispatch(request):
     case = request["case"]
-    check(request["config"], case)
-    return result(case, "unavailable")
+    c = request["config"]
+    with lock("/run/lock/aconsole-kvm.lock"):
+        run = Run(c["root"], request["run"])
+        if case == "cleanup":
+            try:
+                run.cleanup()
+            except Exception:
+                return result(case, "cleanup", "failed")
+            return result(case, "ok", "done")
+        check(c, case)
+        if case == "prepare":
+            return result(case, "unavailable")
+        run.begin()
+        try:
+            row = workload(request, run)
+        except LabError as e:
+            row = result(case, e.reason)
+        except Exception:
+            row = result(case, "internal")
+        try:
+            run.cleanup()
+            row["cleanup"] = "done"
+        except Exception:
+            row["cleanup"] = "failed"
+        return row
 
 
 if __name__ == "__main__":

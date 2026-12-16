@@ -9,3 +9,9 @@ python3 -B tools/vm/lab.py --config "$LAB" prepare
 ~~~
 
 結束碼 0 表示要求的案例通過，1 表示測試失敗，2 表示參數或環境不完整，3 表示清理失敗或未確認。結果位於 target/vm/results，包含 JSON 與 Markdown。標準錯誤列出的輪次代碼僅供本機復原。
+
+主機端以具有 systemd 管理權的專用 SSH 登入。預先建立 root 擁有、libvirt-qemu 可穿越但不可寫入的專用目錄（0710）。所有輪次共用主機鎖，未清理的執行清單會阻擋下一輪。若控制端斷線，先等原工作釋放鎖，再以原設定及印出的輪次代碼執行清理，可重複執行。若清單與目錄或 systemd 服務不符，工具保留該輪供管理者核對。
+
+~~~sh
+python3 -B tools/vm/lab.py --config "$LAB" cleanup --run "$RUN"
+~~~
