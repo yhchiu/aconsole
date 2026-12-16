@@ -2,7 +2,8 @@
 param(
     [string]$App = "$PSScriptRoot\..\target\release\aconsole.exe",
     [string]$Pwsh = $env:ACONSOLE_PWSH,
-    [string]$GitBash = $env:ACONSOLE_GIT_BASH
+    [string]$GitBash = $env:ACONSOLE_GIT_BASH,
+    [switch]$CheckGuards
 )
 $ErrorActionPreference = 'Stop'
 $App = (Resolve-Path -LiteralPath $App).Path
@@ -23,6 +24,7 @@ public static class CopyDesktop {
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32")] static extern bool GetClientRect(IntPtr h, int[] rect);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, int[] rect);
     [DllImport("user32")] static extern bool ClientToScreen(IntPtr h, ref long xy);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr z, int x, int y, int w, int b, int flags);
     [DllImport("user32")] static extern bool SetCursorPos(int x, int y);
@@ -46,7 +48,13 @@ public static class CopyDesktop {
     public static void Place(int columns) {
         var h = GetForegroundWindow();
         var size = new int[4];
-        if (!SetWindowPos(h, IntPtr.Zero, 12, 12, 0, 0, 5) || !GetClientRect(h, size) ||
+        var outer = new int[4];
+        if (!GetWindowRect(h, outer) || !GetClientRect(h, size))
+            throw new Exception("Cannot read window bounds");
+        // Only the first 82 columns receive pointer input. Windows can clamp
+        // the initial width when the last columns extend beyond the monitor.
+        int w = outer[2] - outer[0] - size[2] + columns * 12 + 20;
+        if (!SetWindowPos(h, IntPtr.Zero, 12, 12, w, outer[3] - outer[1], 4) || !GetClientRect(h, size) ||
             size[2] != columns * 12 + 20 || size[3] != 18 * 24 + 34 + 12)
             throw new Exception("Expected a 100% scale desktop with 12 x 24 cells");
     }
@@ -103,18 +111,19 @@ public static class CopyDesktop {
 }
 '@
 
-function Assert-Focus {
-    if ($appProcess.HasExited -or ![CopyDesktop]::Active($appProcess.Id)) {
+function Assert-Focus([int]$expected = $appProcess.Id) {
+    if ($appProcess.HasExited -or ![CopyDesktop]::Active($expected)) {
         throw 'Test window lost focus'
     }
 }
 
-function Read-Copy([char]$key) {
+function Read-Copy([char]$key, [switch]$SkipInput) {
     Assert-Focus
     $before = [CopyDesktop]::GetClipboardSequenceNumber()
-    [CopyDesktop]::Copy($key)
+    if (!$SkipInput) { [CopyDesktop]::Copy($key) }
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 50
+        Assert-Focus
         if ($before -ne [CopyDesktop]::GetClipboardSequenceNumber()) {
             return [CopyDesktop]::Read($false)
         }
@@ -141,6 +150,15 @@ function Test-Selection($width) {
     Start-Sleep -Milliseconds 600
     Assert-Focus
     [CopyDesktop]::Place($width)
+    if ($CheckGuards -and $width -eq 80 -and $shell -eq 'windows') {
+        try {
+            Assert-Focus -expected -1
+            throw 'Unexpected focus accepted'
+        } catch {
+            if ($_.Exception.Message -ne 'Test window lost focus') { throw }
+        }
+        if ($null -ne (Read-Copy D -SkipInput)) { throw 'Stale clipboard accepted' }
+    }
     do {
         $value = Read-Copy D
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for output' }
@@ -195,7 +213,7 @@ read -r answer
             $arguments = if ($shell -eq 'bash') {
                 '--noprofile', '--norc', "$root\rows.sh"
             } else {
-                '-NoProfile', '-File', "$root\rows.ps1"
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$root\rows.ps1"
             }
             $config = @"
 [window]

@@ -38,3 +38,11 @@ prepare 驗證兩個獨立 qcow2、韌體變數與 TPM，並從固定發行來�
 python3 tools/vm/lab.py --config "$LAB" test smoke
 python3 tools/vm/lab.py --config "$LAB" test smoke
 ~~~
+
+## Windows 桌面
+
+~~~sh
+python3 tools/vm/lab.py --config "$LAB" test desktop
+~~~
+
+先跑 smoke。1280×800 桌面上 120 欄視窗右側超出螢幕，測試只在前 82 欄定位，另核對完整文字。桌面測試只會覆寫隔離客體的剪貼簿。windows-copy.ps1 核對 100% 縮放、12×24 格子與視窗尺寸，使用指定的三種 shell 和 40、80、120 欄。以原始格式核對軟換行、硬換行、正反拖曳、三擊、ANSI 及 HTML 與純文字。CheckGuards 會故意給錯前景程序、略過送鍵，確認兩者不能產生有效結果。
