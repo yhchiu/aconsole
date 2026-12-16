@@ -1,6 +1,6 @@
 # aconsole 階段 10 規格 — 遠端 KVM 測試自動化
 
-2026-12-16 · 待實作 · [實作計畫](plan.md) · [驗證紀錄](verification.md)
+2026-12-17 · 實作中 · [實作計畫](plan.md) · [驗證紀錄](verification.md)
 
 讓開發者從 Linux 經 SSH 控制已授權的 KVM 主機，使用同一組發行產物，在可還原的 Windows 及 Linux 桌面重做[首版驗收](../20261215_aconsole/acceptance.md)與[階段 8 顯示復原](../20261216_display_recovery/plan.md)。工具只在測試環境執行，產品無須提供遠端控制服務。
 

@@ -1,0 +1,16 @@
+# Copy outside the repository. Use an SSH alias with a verified host key.
+host = "kvm.example"
+root = "/srv/aconsole-lab"
+timeout = 1200
+minimum_qemu = 8
+[windows]
+base = "/srv/images/windows"
+account = "Tester"
+secret_file = "/srv/private/test-password"
+firmware = "/usr/share/OVMF/OVMF_CODE_4M.ms.fd"
+swtpm = "/usr/bin/swtpm"
+# SHA-256 of system.qcow2, vars.fd, tpm/tpm2-00.permall, in order
+digests = []
+[linux]
+disk = "/srv/images/linux.qcow2"
+sha256 = ""

@@ -1,0 +1,216 @@
+"""Linux controller. Send the runner and its request over a verified SSH channel."""
+
+import argparse
+import io
+import json
+import re
+import secrets
+import shlex
+import subprocess
+import sys
+import tomllib
+import zipfile
+from pathlib import Path
+
+from common import (
+    CASES,
+    RUN,
+    LabError,
+    exit_code,
+    require,
+    resources,
+    result,
+    valid_path,
+)
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+BOOT = """import os,sys,tempfile,zipfile,io,runpy
+os.umask(0o077)
+with tempfile.TemporaryDirectory() as d:
+    with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as package:
+        package.extractall(d)
+    sys.path.insert(0,d)
+    runpy.run_path(d+'/worker.py',run_name='__main__')
+"""
+
+
+def arguments(argv):
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", type=Path)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--output", type=Path, default=REPO / "target/vm/results")
+    p.add_argument("--run")
+    p.add_argument("--duration", choices=["30m", "72h"])
+    p.add_argument("action", choices=["prepare", "test", "cleanup"])
+    p.add_argument(
+        "suite",
+        nargs="?",
+        choices=["smoke", "desktop", "ssh", "rdp", "benchmark", "soak", "all"],
+    )
+    a = p.parse_args(argv)
+    if (a.action == "test") != bool(a.suite) or (a.suite == "soak") != bool(a.duration):
+        p.error("test requires a suite. Only soak requires --duration")
+    if (
+        (a.action == "cleanup") != (a.run is not None)
+        or a.run
+        and not RUN.fullmatch(a.run)
+    ):
+        p.error("cleanup requires --run followed by 32 lowercase hexadecimal digits")
+    if not a.dry_run and not a.config:
+        p.error("--config is required")
+    return a
+
+
+def load(path, dry):
+    path = (path or HERE / "config.example.toml").resolve()
+    require(dry or not path.is_relative_to(REPO), "config")
+    c = tomllib.loads(path.read_text())
+    require(
+        re.fullmatch(r"(?:[a-zA-Z_][\w.-]*@)?[a-zA-Z0-9][\w.-]*", c["host"])
+        and valid_path(c["root"]),
+        "config",
+    )
+    require(
+        type(c["timeout"]) is int
+        and 60 <= c["timeout"] <= 360000
+        and type(c["minimum_qemu"]) is int,
+        "config",
+    )
+    return c
+
+
+def cases(a):
+    if a.suite == "all":
+        return CASES[:-1]
+    if a.suite == "soak":
+        return ("rotate" if a.duration == "72h" else "steady",)
+    return (a.suite or a.action,)
+
+
+def package(request, extra):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(
+        buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1
+    ) as z:
+        for path in HERE.rglob("*"):
+            if (
+                path.suffix in (".py", ".ps1", ".cmd", ".xml", ".sh")
+                and path.is_file()
+                and not path.is_symlink()
+                and "tests" not in path.relative_to(HERE).parts
+            ):
+                z.write(path, path.relative_to(HERE))
+        for name, path in extra.items():
+            z.write(path, "payload/" + name)
+        z.writestr("request.json", json.dumps(request))
+    return buf.getvalue()
+
+
+def remote(c, case, run, extra=None, metadata=None):
+    cmd = [
+        "ssh",
+        "-T",
+        "-oBatchMode=yes",
+        "-oStrictHostKeyChecking=yes",
+        "-oConnectTimeout=12",
+        "-oServerAliveInterval=15",
+        "-oServerAliveCountMax=3",
+        c["host"],
+        "python3 -I -c " + shlex.quote(BOOT),
+    ]
+    req = dict(config=c, case=case, run=run, metadata=metadata or {})
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=package(req, extra or {}),
+            capture_output=True,
+            timeout=c["timeout"] + 150,
+        )
+        require(proc.returncode == 0, "ssh")
+        data = json.loads(proc.stdout)
+        require(isinstance(data, dict) and data.get("case") == case, "incomplete")
+        return result(
+            case,
+            LabError(data["reason"]).reason,
+            data["cleanup"]
+            if data["cleanup"] in ("none", "done", "failed")
+            else "unknown",
+        )
+    except subprocess.TimeoutExpired:
+        raise LabError("timeout") from None
+    except (ValueError, KeyError, TypeError, OSError):
+        raise LabError("ssh") from None
+
+
+def save(directory, rows):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "result.json").write_text(
+        json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
+    )
+    md = ["|案例|規格|基準比較|原因|清理|", "|---|---|---|---|---|"]
+    md += [
+        "|"
+        + "|".join(r[k] for k in ("case", "spec", "comparison", "reason", "cleanup"))
+        + "|"
+        for r in rows
+    ]
+    (directory / "result.md").write_text("\n".join(md) + "\n")
+
+
+def execute(a, c, case, run):
+    return remote(c, case, run)
+
+
+def main(argv=None):
+    a = arguments(argv)
+    rows = []
+    group = a.run or secrets.token_hex(16)
+    directory = a.output / group
+    try:
+        c = load(a.config, a.dry_run)
+        for case in cases(a):
+            run = a.run or secrets.token_hex(16)
+            if a.dry_run:
+                print(
+                    json.dumps(
+                        {
+                            "case": case,
+                            **resources(case),
+                            "cleanup": "run only" if case != "prepare" else "none",
+                        }
+                    )
+                )
+                continue
+            print(f"{case} --run {run}", file=sys.stderr, flush=True)
+            try:
+                row = execute(a, c, case, run)
+            except (LabError, KeyboardInterrupt) as e:
+                row = result(
+                    case,
+                    getattr(e, "reason", "interrupted"),
+                    "unknown" if case in CASES else "none",
+                )
+            rows.append(row)
+            save(directory, rows)
+            if (
+                row["cleanup"] in ("failed", "unknown")
+                or row["reason"] == "interrupted"
+            ):
+                break
+    except (OSError, KeyError, ValueError, TypeError, LabError) as e:
+        rows.append(result("controller", getattr(e, "reason", "config")))
+        if not a.dry_run:
+            try:
+                save(directory, rows)
+            except OSError:
+                pass
+        return 2
+    if a.dry_run:
+        return 0
+    print("report", group, file=sys.stderr)
+    return exit_code(rows)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
