@@ -234,6 +234,10 @@ def make_iso(run, case, account, meta):
             shutil.copyfile(path, folder / name)
     cache = tools(run.root)
     install_tools(cache, folder)
+    if case == "desktop":
+        from provision.tui import stage
+
+        stage(cache, folder)
     for src in HERE.glob("drivers/*.ps1"):
         (folder / src.name).write_text(src.read_text(), encoding="utf-8-sig")
     (folder / "start.cmd").write_bytes(

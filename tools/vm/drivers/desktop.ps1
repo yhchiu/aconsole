@@ -20,3 +20,6 @@ try {
 }
 $port.WriteLine('copy9')
 . D:\preferences.ps1
+. D:\tabs.ps1
+. D:\cycles.ps1
+. D:\tui.ps1

@@ -18,6 +18,21 @@ MS = {
 GH = {"github.com", "release-assets.githubusercontent.com"}
 LTSC_TW = "f4769b71e7caa991d21baf841277b065b310c8c5e9374f650c446400492abca4"
 TOOLS = {
+    "nvim.zip": (
+        "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-win64.zip",
+        "9d740f043722c2c400d36d8ca3fd2e56b8b4438c2dc52e4070111a91194537b8",
+        GH,
+    ),
+    "codex.tar.gz": (
+        "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-x86_64-pc-windows-msvc.exe.tar.gz",
+        "52cc3086f23ad3e4fa07caf1cd7a2611f1909989c98aa2a98196e8d7c88d7b66",
+        GH,
+    ),
+    "vc.exe": (
+        "https://aka.ms/vs/17/release/vc_redist.x64.exe",
+        "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+        {"aka.ms", "download.visualstudio.microsoft.com"},
+    ),
     "pwsh.zip": (
         "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip",
         "8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48",

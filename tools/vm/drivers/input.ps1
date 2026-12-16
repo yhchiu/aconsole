@@ -1,3 +1,4 @@
+if (!("LabInput" -as [type])) {
 # All input targets the window belonging to the exact process started by this run.
 Add-Type @'
 using System;
@@ -40,6 +41,7 @@ public static class LabInput {
     }
 }
 '@
+}
 function Wait-Condition([scriptblock]$Check, [int]$Seconds=10) {
     $until = [DateTime]::UtcNow.AddSeconds($Seconds)
     while (!(& $Check)) {
