@@ -116,6 +116,9 @@ impl App {
         }
     }
     pub fn display_fault(&mut self, fault: Fault) {
+        if let Some(seq) = &mut self.sequence {
+            seq.cancel();
+        }
         let blocked = self.recovery.blocked();
         self.recovery.fail(fault);
         if !blocked && self.recovery.blocked() {

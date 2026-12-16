@@ -1,3 +1,4 @@
+mod benchmark;
 mod cli;
 mod clipboard;
 mod copy;
@@ -139,6 +140,7 @@ struct App {
     hover: Option<String>,
     hover_hit: Option<bar::Hit>,
     bench: bool,
+    sequence: Option<benchmark::Sequence>,
     timing: Option<(Instant, bool)>,
     read: Option<paste::Read>,
     until: Option<Instant>,
@@ -206,6 +208,9 @@ impl App {
         self.dirty = true;
     }
     fn reset_input(&mut self) {
+        if let Some(seq) = &mut self.sequence {
+            seq.cancel();
+        }
         self.cancel_input();
         self.find = None;
         if let Some(w) = &self.window {
@@ -709,6 +714,13 @@ impl App {
             _ => (),
         }
     }
+    fn start_timing(&mut self, menu: bool) {
+        if let Some(seq) = &mut self.sequence {
+            seq.begin(self.tabs[self.index].id, menu);
+        } else {
+            self.timing = Some((Instant::now(), menu));
+        }
+    }
     fn key(&mut self, k: &str, text: &str) {
         self.dirty |= !self.cursor_on;
         self.cursor_on = true;
@@ -765,7 +777,7 @@ impl App {
             && !(a.starts_with("scroll_") && mode.contains(TermMode::ALT_SCREEN))
         {
             if self.bench && a == "show_menu" {
-                self.timing = Some((Instant::now(), true))
+                self.start_timing(true)
             }
             self.act(&a);
             return;
@@ -787,7 +799,7 @@ impl App {
         }
         let data = input::encode(k, text, self.mods, mode);
         if self.bench && k == "x" {
-            self.timing = Some((Instant::now(), false))
+            self.start_timing(false)
         }
         self.send(&data);
     }
@@ -1039,6 +1051,14 @@ impl App {
             self.display_fault(fault);
         } else {
             self.recovery = Recovery::Ready;
+            if let Some(seq) = &mut self.sequence {
+                let tab = &self.tabs[self.index];
+                if self.settings.is_none()
+                    && let Some(elapsed) = seq.submitted(tab.id, &tab.screen, self.menu.is_some())
+                {
+                    println!("verified_us {}", elapsed.as_micros());
+                }
+            }
             if let Some((start, true)) = self.timing {
                 println!("submit_us {}", start.elapsed().as_micros());
                 self.timing = None;
@@ -1453,6 +1473,9 @@ impl App {
             hover: None,
             hover_hit: None,
             bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
+            sequence: (std::env::var_os("ACONSOLE_BENCH").as_deref()
+                == Some(std::ffi::OsStr::new("verified")))
+            .then(benchmark::Sequence::default),
             timing: None,
             read: None,
             until: None,
