@@ -25,6 +25,7 @@ class Rdp(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(LabError, reason) as failure:
                     test(run, {}, Path(d), float("inf"))
+                (Path(d) / "go0").unlink()
                 self.assertEqual(result("rdp", failure.exception.reason)["spec"], spec)
 
     def test_bounded_serial(self):
@@ -56,3 +57,57 @@ class Rdp(unittest.TestCase):
         for bad in [events[:-1], events[::-1], events[:4] + [events[1]] + events[5:]]:
             with self.assertRaisesRegex(LabError, "incomplete"):
                 confirm(bad)
+
+    def test_interruptions_release_in_order(self):
+        from unittest.mock import patch
+
+        import worker
+        from lifecycle import Run, identity, lock
+        from provision.rdp import test as exercise
+
+        for fault in ("disconnect", "reconnect", "collect"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                outside = root / "base"
+                outside.touch()
+                stopped = []
+
+                def workload(req, run):
+                    for role in ("linux", "viewer", "windows", "client"):
+                        path = run.path / role
+                        path.mkdir()
+                        run.state["slots"][role] = dict(identity=identity(path))
+                    (run.path / "key").touch()
+                    viewer = run.path / "viewer"
+                    if fault != "disconnect":
+                        (viewer / "left0").touch()
+                    server = run.path / "windows"
+                    client = run.path / "client"
+                    (client / "status").write_text("left1\n")
+                    (server / "status").write_text(
+                        "cert " + "F" * 64 + "\nphase0\nphase1\nphase2\n"
+                    )
+
+                    def now():
+                        return 1000 if run.state["phase"] == fault else 1
+
+                    with (
+                        patch("provision.rdp.launch", return_value=viewer),
+                        patch("provision.rdp.client", return_value=client),
+                        patch("provision.rdp.time.monotonic", side_effect=now),
+                    ):
+                        exercise(run, {}, server, 200)
+                    self.fail("timeout missing")
+
+                req = dict(case="rdp", config=dict(root=d), run="e" * 32)
+                with (
+                    patch("worker.lock", return_value=lock(root / "guard")),
+                    patch("worker.check"),
+                    patch("worker.workload", side_effect=workload),
+                    patch.object(Run, "stop", side_effect=stopped.append),
+                ):
+                    row = worker.dispatch(req)
+                self.assertEqual((row["reason"], row["cleanup"]), ("timeout", "done"))
+                self.assertEqual(stopped, ["viewer", "client", "windows", "linux"])
+                self.assertEqual(set(root.iterdir()), {outside, root / "guard"})
+                Run(d, req["run"]).cleanup()

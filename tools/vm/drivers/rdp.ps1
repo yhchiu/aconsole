@@ -12,6 +12,10 @@ foreach ($name in 'aconsole.exe','windows-copy.ps1','clientkey','known_hosts') {
 & .\windows-copy.ps1 -App "$pwd\aconsole.exe" -DefinitionsOnly
 icacls.exe clientkey /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null
 if ($LASTEXITCODE) { throw }
+$reason='session'
+if ((Get-Clipboard -Raw) -match '^(server|client|leave)[0-9a-f]{32}') { throw }
+if (Test-Path "$env:TEMP\rdp-session") { throw }
+[IO.File]::WriteAllText("$env:TEMP\rdp-session",$nonce)
 $reason='environment'
 $cert=Get-ChildItem 'Cert:\LocalMachine\Remote Desktop' | Sort-Object NotBefore -Descending | Select-Object -First 1
 if (!$cert) { throw }
