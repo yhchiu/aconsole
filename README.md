@@ -98,7 +98,7 @@ aconsole --profile dev -e git status --short
 | 全螢幕與診斷 | F11 切換全螢幕。Ctrl+Shift+I 顯示或隱藏用量與峰值 |
 | 復原 | 工作階段異常退出後按 Enter 重啟，視窗標題提示顯示失敗時按 F5 重試 |
 
-[設定範例](examples/aconsole.toml)含完整預設值。colors 和 ui.colors 使用 RGB 三個整數，每項介於 0 到 255。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
+[設定範例](examples/aconsole.toml)含完整預設值。ui.theme 選擇內建配色方案：深色有 aconsole-dark（預設）、graphite、high-contrast-dark，淺色有 aconsole-light、paper、high-contrast-light，設定頁的色彩分類可直接切換，選項會標示深色或淺色。這些方案是 aconsole 自己定義的配色。`[colors]` 只需寫要改的項目，其餘沿用所選方案。colors 和 ui.colors 使用 RGB 三個整數，每項介於 0 到 255。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
 
 ## 顯示復原
 

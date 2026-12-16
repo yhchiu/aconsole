@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap as Map,
     fs,
@@ -18,7 +18,7 @@ macro_rules! model {
         }
     }
 }
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Colors {
     pub foreground: [u8; 3],
@@ -34,6 +34,7 @@ model!(Cursor {
 #[serde(deny_unknown_fields)]
 pub struct Ui {
     pub language: String,
+    pub theme: String,
     pub show_menu_bar: bool,
     #[serde(default)]
     pub colors: UiColors,
@@ -132,6 +133,7 @@ pub fn defaults() -> &'static Value {
 pub fn choices(name: &str) -> &'static [&'static str] {
     match name {
         "ui.language" => &["auto", "en", "zh-TW"],
+        "ui.theme" => crate::scheme::IDS,
         "cursor.shape" => &["block", "bar", "underline"],
         "tabs.position" => &["top", "bottom", "left", "right"],
         "tabs.new_button.position" | "tabs.close_button.position" => {
@@ -232,6 +234,19 @@ impl Config {
             v["mouse"]["middle_click"] = Value::from(middle);
         }
 
+        // Terminal colors start from the chosen scheme; [colors] entries override it.
+        let theme = custom
+            .get("ui")
+            .and_then(|u| u.get("theme"))
+            .and_then(Value::as_str)
+            .and_then(crate::scheme::get)
+            .or_else(|| crate::scheme::get(crate::scheme::DEFAULT))
+            .ok_or("ui.theme")?;
+        let colors = Value::try_from(theme.colors).map_err(|e| e.to_string())?;
+        v.as_table_mut()
+            .ok_or("defaults")?
+            .insert("colors".into(), colors);
+
         if let Some(file) = file
             && let Some(name) = custom
                 .get("general")
@@ -265,6 +280,7 @@ impl Config {
         }
         let t = &c.tabs;
         for (key, value) in [
+            ("ui.theme", &c.ui.theme),
             ("cursor.shape", &c.cursor.shape),
             ("tabs.position", &t.position),
             ("tabs.new_button.position", &t.new_button.position),
@@ -436,6 +452,24 @@ fn validate() {
         (Some([1, 2, 3]), Some([4, 5, 6]))
     );
     assert_eq!(ui.ui.colors.accent, None);
+    // A scheme supplies [colors]; entries in [colors] still win.
+    assert_eq!(safe.ui.theme, crate::scheme::DEFAULT);
+    assert_eq!(
+        safe.colors,
+        crate::scheme::get(crate::scheme::DEFAULT).unwrap().colors
+    );
+    let paper = crate::scheme::get("paper").unwrap().colors;
+    let c = Config::parse("[ui]\ntheme='paper'\n[colors]\nbackground=[1,2,3]").unwrap();
+    assert_eq!(c.colors.background, [1, 2, 3]);
+    assert_eq!(
+        (c.colors.foreground, c.colors.ansi),
+        (paper.foreground, paper.ansi)
+    );
+    assert!(
+        Config::parse("[ui]\ntheme='nope'")
+            .unwrap_err()
+            .contains("ui.theme")
+    );
 }
 #[test]
 fn keymap() {

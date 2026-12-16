@@ -90,6 +90,7 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         "Colors",
         "色彩",
         &[
+            ("ui.theme", "Color scheme", "配色方案"),
             ("colors.foreground", "Text", "文字"),
             ("colors.background", "Background", "背景"),
             ("colors.selection", "Selection", "選取範圍"),
@@ -384,6 +385,9 @@ impl Form {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 7.;
+                    if en == "Colors" {
+                        self.custom_terminal_note(ui, l);
+                    }
                     for (key, en, zh) in fields {
                         let path = key.split('.').collect::<Vec<_>>();
                         self.row(ui, &path, l.tr(en, zh), l);
@@ -396,6 +400,30 @@ impl Form {
                 });
         });
         action
+    }
+    /// A warning when [colors] replaces part of the chosen scheme, with a way back.
+    fn custom_terminal_note(&mut self, ui: &mut Ui, l: Lang) {
+        let custom = ["foreground", "background", "selection", "ansi"]
+            .iter()
+            .any(|k| self.draft().overridden(&["colors", k]));
+        if !custom {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(l.tr(
+                    "Custom terminal colors replace part of this scheme.",
+                    "終端機有自訂色彩，會取代這個方案的部分顏色。",
+                ))
+                .color(ui.visuals().warn_fg_color),
+            );
+            if ui
+                .small_button(l.tr("Use scheme colors", "改用方案色彩"))
+                .clicked()
+            {
+                self.edit(&["colors"], None);
+            }
+        });
     }
     fn row(&mut self, ui: &mut Ui, path: &[&str], title: &str, l: Lang) {
         ui.push_id(path, |ui| {
@@ -622,7 +650,15 @@ impl Form {
     }
 }
 
-fn option_label(v: &str, l: Lang) -> &str {
+fn option_label(v: &str, l: Lang) -> String {
+    if let Some(s) = aconsole::scheme::get(v) {
+        let tone = if s.dark() {
+            l.tr("Dark", "深色")
+        } else {
+            l.tr("Light", "淺色")
+        };
+        return format!("{} · {tone}", l.tr(s.en, s.zh));
+    }
     match v {
         "zh-TW" => "繁體中文",
         "en" => "English",
@@ -650,6 +686,7 @@ fn option_label(v: &str, l: Lang) -> &str {
         "html" => "HTML",
         _ => v,
     }
+    .into()
 }
 fn color_array(ui: &mut Ui, v: &mut Value) -> bool {
     let Ok(mut rgb) = v.clone().try_into::<[u8; 3]>() else {
