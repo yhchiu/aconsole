@@ -161,6 +161,18 @@ def save(directory, rows):
 
 
 def execute(a, c, case, run):
+    if case in CASES:
+        from artifacts import build
+
+        if not hasattr(a, "bundle"):
+            try:
+                a.bundle = build(REPO)
+            except LabError as e:
+                return result(case, e.reason)
+        files, meta = a.bundle
+        row = remote(c, case, run, files, meta)
+        row["build"] = meta
+        return row
     return remote(c, case, run)
 
 

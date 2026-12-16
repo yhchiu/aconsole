@@ -222,9 +222,16 @@ def install_tools(cache, folder):
     )
 
 
-def make_iso(run, case, account):
+def make_iso(run, case, account, meta):
     folder = run.path / "data"
     folder.mkdir()
+    if case != "prepare":
+        from artifacts import NAMES, validate
+
+        files = {name: HERE / "payload" / name for name in NAMES}
+        validate(files, meta)
+        for name, path in files.items():
+            shutil.copyfile(path, folder / name)
     cache = tools(run.root)
     install_tools(cache, folder)
     for src in HERE.glob("drivers/*.ps1"):
@@ -252,6 +259,7 @@ def wait_guest(run, slot, deadline):
             require(len(lines) <= 65536, "guest")
             for line in lines.split(b"\n")[:-1]:
                 if line.startswith(run.run.encode() + b" "):
+                    require(b"ready\n" in lines, "incomplete")
                     return LabError(line[33:].strip().decode("ascii")).reason
         require(run.active(slot.name) > 0, "incomplete")
         time.sleep(2)
@@ -265,7 +273,7 @@ def execute(req, run):
     if case == "prepare":
         tools(run.root, True)
         media(c["windows"], run.root)
-    iso = make_iso(run, case, c["windows"]["account"])
+    iso = make_iso(run, case, c["windows"]["account"], req["metadata"])
     slot = boot(run, c["windows"], iso)
     try:
         require(run.active(slot.name) > 0, "guest")

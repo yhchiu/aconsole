@@ -29,3 +29,12 @@ prepare 驗證兩個獨立 qcow2、韌體變數與 TPM，並從固定發行來�
 ~~~sh
 (cd tools/vm && python3 -B -m provision.install --accept-eula "$STAGING/Autounattend.xml")
 ~~~
+
+## 快速回歸
+
+使用與 tools/build.sh windows 相同的 Rust 和 MinGW-w64 環境。每次呼叫建置一次 GNU release 和 ConPTY 測試，從 Cargo 的 JSON 取得執行檔，控制端及遠端各核對 PE 架構、提交格式、完整檔案清單與摘要。每輪開機前重讀三份基底 SHA-256。客體在自己的暫存區檢查並寫入相同檔名的標記，要求三個測試全數執行，確認視窗可回應且正常退出。限時包含主機檢查與啟動時間。
+
+~~~sh
+python3 tools/vm/lab.py --config "$LAB" test smoke
+python3 tools/vm/lab.py --config "$LAB" test smoke
+~~~
