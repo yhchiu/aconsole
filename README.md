@@ -113,6 +113,13 @@ aconsole --profile dev -e git status --short
 
 ## 測試
 
+從 Linux 驅動可還原的 Windows 和 Linux 客體，請參閱[遠端 KVM 測試](tools/vm/README.md)。可先在本機執行以下指令，檢查工具及列出完整測程，不會連線至遠端。
+
+~~~sh
+sh tools/vm/test.sh
+python3 -B tools/vm/lab.py test all --dry-run
+~~~
+
 ~~~sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
