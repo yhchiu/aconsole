@@ -74,15 +74,21 @@ impl App {
         match Config::load(&self.path) {
             Ok(c) => {
                 self.apply_config(c);
-                self.toast(self.lang.tr("Settings reloaded", "設定已重新載入"))
-            }
-            Err(e) => self.toast(&format!(
-                "{} — {e}",
-                self.lang.tr(
-                    "Invalid settings, keeping previous values",
-                    "設定無效，保留原設定"
+                self.toast_as(
+                    self.lang.tr("Settings reloaded", "設定已重新載入"),
+                    Tone::Done,
                 )
-            )),
+            }
+            Err(e) => self.toast_as(
+                &format!(
+                    "{} — {e}",
+                    self.lang.tr(
+                        "Invalid settings, keeping previous values",
+                        "設定無效，保留原設定"
+                    )
+                ),
+                Tone::Error,
+            ),
         }
         self.watch_config();
     }

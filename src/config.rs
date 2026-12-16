@@ -30,10 +30,31 @@ model!(Cursor {
     shape: String,
     blink: bool
 });
-model!(Ui {
-    language: String,
-    show_menu_bar: bool
-});
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ui {
+    pub language: String,
+    pub show_menu_bar: bool,
+    #[serde(default)]
+    pub colors: UiColors,
+}
+/// Optional interface colors from `[ui.colors]`; anything left out follows `[colors]`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UiColors {
+    pub bar: Option<[u8; 3]>,
+    pub raised: Option<[u8; 3]>,
+    pub border: Option<[u8; 3]>,
+    pub hover: Option<[u8; 3]>,
+    pub muted: Option<[u8; 3]>,
+    pub faint: Option<[u8; 3]>,
+    pub accent: Option<[u8; 3]>,
+    pub selection: Option<[u8; 3]>,
+    pub mark: Option<[u8; 3]>,
+    pub ok: Option<[u8; 3]>,
+    pub warn: Option<[u8; 3]>,
+    pub danger: Option<[u8; 3]>,
+}
 model!(Window {
     initial_columns: usize,
     remember: bool,
@@ -399,11 +420,22 @@ fn validate() {
         "[font]\nsize=false",
         "[keys]\nsearch='shift+CTRL+c'",
         "[scrollback]\nmax_mib_total=0",
+        "[ui.colors]\nbackground=[0,0,0]",
+        "[ui.colors]\naccent=[256,0,0]",
+        "[ui.colors]\naccent='blue'",
     ] {
         assert!(Config::parse(bad).is_err(), "{bad}");
     }
     let safe = Config::safe();
     assert!(safe.tabs.confirm_close && !safe.clipboard.osc52_write);
+    assert_eq!(safe.ui.colors, UiColors::default());
+    let ui = Config::parse("[ui]\nlanguage='en'\n[ui.colors]\nbar=[1,2,3]\nmark=[4,5,6]").unwrap();
+    assert_eq!(ui.ui.language, "en");
+    assert_eq!(
+        (ui.ui.colors.bar, ui.ui.colors.mark),
+        (Some([1, 2, 3]), Some([4, 5, 6]))
+    );
+    assert_eq!(ui.ui.colors.accent, None);
 }
 #[test]
 fn keymap() {

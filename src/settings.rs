@@ -301,7 +301,7 @@ impl App {
                     self.dismiss_settings();
                     self.apply_config(c);
                     self.watch_config();
-                    self.toast(self.lang.tr("Settings saved", "設定已儲存"));
+                    self.toast_as(self.lang.tr("Settings saved", "設定已儲存"), Tone::Done);
                 }
             }
         }
@@ -316,7 +316,7 @@ impl App {
                 s.form.error = Some(e.into());
                 self.dirty = true;
             } else {
-                self.toast(e);
+                self.toast_as(e, Tone::Error);
             }
         }
         Ok(())

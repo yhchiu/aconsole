@@ -92,10 +92,13 @@ impl App {
             return;
         }
         let Some(text) = text else {
-            return self.toast(self.lang.tr("Cannot read clipboard", "無法讀取剪貼簿"));
+            return self.toast_as(
+                self.lang.tr("Cannot read clipboard", "無法讀取剪貼簿"),
+                Tone::Error,
+            );
         };
         match validate(&text, &self.c.clipboard, self.lang) {
-            Err(msg) => self.toast(msg),
+            Err(msg) => self.toast_as(msg, Tone::Error),
             Ok(false) => self.deliver(id, text),
             Ok(true) => {
                 let count = text.matches(['\n', '\r']).count() + 1 - text.matches("\r\n").count();

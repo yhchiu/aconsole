@@ -2,6 +2,21 @@
 language = "auto"
 show_menu_bar = false
 
+# Interface colors follow [colors] unless set here. Each entry is optional, [r, g, b].
+# [ui.colors]
+# bar = [14, 17, 23]        # tab bar and menu bar
+# raised = [37, 43, 51]     # menus, dialogs, find box, statistics panel
+# border = [60, 65, 73]     # outlines and dividers
+# hover = [43, 49, 57]      # item under the pointer
+# muted = [145, 152, 160]   # secondary text such as shortcuts
+# faint = [96, 102, 111]    # disabled items and scrollbar
+# accent = [92, 159, 226]   # active tab edge, find box, default button
+# selection = [47, 91, 133] # highlighted menu item and pressed buttons
+# mark = [103, 88, 55]      # search matches
+# ok = [99, 198, 143]       # copy notice
+# warn = [228, 184, 90]     # activity marks and warnings
+# danger = [231, 93, 103]   # errors and close confirmations
+
 [window]
 initial_columns = 120
 initial_rows = 40

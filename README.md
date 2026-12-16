@@ -61,7 +61,7 @@ Linux 本機建置的 `target/release/aconsole` 會使用建置機的 glibc，�
 
 點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單面板。面板依分頁、編輯、檢視、設定、說明分組，右側顯示快捷鍵，已開啟的狀態會打勾；上下鍵移動，左右鍵跳到上一組或下一組，帶 › 的項目按右鍵或 Enter 展開子選單，Esc 或左鍵返回。「縮放」列可直接點 − 與 +，點百分比還原。開啟「常駐選單列」時，Ctrl+Shift+M 改為開啟選單列的「檔案」。垂直分頁列的 ☰ 固定在最下方。
 
-Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。滑鼠移到分頁上會出現 ×，點它或用中鍵點分頁即可關閉該分頁。分頁寬度會隨數量縮放，放不下時分頁列右側顯示 ‹ N ›，點左半或右半捲動。介面配色取自終端機配色，淺色主題也適用。
+Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。滑鼠移到分頁上會出現 ×，點它或用中鍵點分頁即可關閉該分頁。分頁寬度會隨數量縮放，放不下時分頁列右側顯示 ‹ N ›，點左半或右半捲動。介面配色取自終端機配色，淺色主題也適用；想個別指定時可在 `[ui.colors]` 設定 bar、raised、border、hover、muted、faint、accent、selection、mark、ok、warn、danger，沒設定的照 `[colors]` 推算，存檔後即時生效。
 
 終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若已設定 `mouse.right_click = "paste"`，右鍵仍會貼上，Ctrl+Shift+右鍵則開啟選單。前景程式啟用滑鼠回報時，按住 Shift 再點右鍵可使用本機設定。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
 
@@ -98,7 +98,7 @@ aconsole --profile dev -e git status --short
 | 全螢幕與診斷 | F11 切換全螢幕。Ctrl+Shift+I 顯示或隱藏用量與峰值 |
 | 復原 | 工作階段異常退出後按 Enter 重啟，視窗標題提示顯示失敗時按 F5 重試 |
 
-[設定範例](examples/aconsole.toml)含完整預設值。colors 使用 RGB 三個整數，每項介於 0 到 255。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
+[設定範例](examples/aconsole.toml)含完整預設值。colors 和 ui.colors 使用 RGB 三個整數，每項介於 0 到 255。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
 
 ## 顯示復原
 

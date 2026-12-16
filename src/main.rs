@@ -118,6 +118,13 @@ impl Tab {
         }
     }
 }
+/// How a notice reads: a finished action, plain information or a failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tone {
+    Info,
+    Done,
+    Error,
+}
 struct App {
     settings: Option<Box<settings::Settings>>,
     composition: Option<u64>,
@@ -159,6 +166,7 @@ struct App {
     lang: Lang,
     path: PathBuf,
     notice: String,
+    tone: Tone,
     tabs: Vec<Tab>,
     index: usize,
     size: Size,
@@ -498,6 +506,7 @@ impl App {
             && !io.input.push(data.as_bytes())
         {
             self.notice = self.lang.tr("Input queue full", "輸入佇列已滿").into();
+            self.tone = Tone::Error;
             self.dirty = true;
         }
     }
@@ -545,8 +554,14 @@ impl App {
             }
             "settings" => self.open_settings(),
             "show_menu" => self.show_menu(),
-            "show_config_path" => self.notice = self.path.display().to_string(),
-            "about" => self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION")),
+            "show_config_path" => {
+                self.notice = self.path.display().to_string();
+                self.tone = Tone::Info
+            }
+            "about" => {
+                self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION"));
+                self.tone = Tone::Info
+            }
             "zoom_in" | "zoom_out" | "zoom_reset" => {
                 self.c.font.size = match key {
                     "zoom_in" => (self.c.font.size + 1.).min(96.),
@@ -1168,8 +1183,17 @@ impl App {
         let x = (ox + room).saturating_sub(w + gap);
         let y = (oy + self.size.1 as u32 * c.ch).saturating_sub(h + gap);
         c.shadow(x, y, w, h, th.dark);
-        c.boxed([x, y, w, h], h / 2, th.raised, th.border);
-        c.check(x + c.cw, y + h / 2 - c.cw / 2, c.cw, th.ok);
+        let edge = match self.tone {
+            Tone::Done => th.ok,
+            Tone::Error => th.danger,
+            Tone::Info => th.border,
+        };
+        c.boxed([x, y, w, h], h / 2, th.raised, edge);
+        match self.tone {
+            Tone::Done => c.check(x + c.cw, y + h / 2 - c.cw / 2, c.cw, th.ok),
+            Tone::Error => c.label(x + c.cw, y, h, "!", th.danger),
+            Tone::Info => c.dot(x + c.cw + c.cw / 2, y + h / 2, self.px(3.), th.accent),
+        }
         c.label(x + 2 * c.cw + self.px(4.), y, h, &text, th.fg)
     }
     /// The link under the pointer, in a tooltip near it.
@@ -1367,6 +1391,7 @@ fn main() {
     let mut app = App::new(c, path, lang, first, wake, queued);
     app.watch_config();
     app.notice = notice;
+    app.tone = Tone::Error;
     if !app.notice.is_empty() {
         eprintln!("{} {}", app.path.display(), app.notice)
     }
@@ -1426,6 +1451,7 @@ impl App {
             lang,
             path,
             notice: String::new(),
+            tone: Tone::Info,
             tabs,
             index: 0,
             size,
@@ -1663,6 +1689,7 @@ mod input_tests {
             app.receive();
             assert!(app.read.is_none());
             assert_eq!(app.notice, "Cannot read clipboard");
+            assert_eq!(app.tone, Tone::Error);
         }
         drop(request(&mut app));
         app.receive();

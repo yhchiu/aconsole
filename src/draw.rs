@@ -30,11 +30,11 @@ pub fn luma(c: Rgb) -> f32 {
     (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.
 }
 impl Theme {
-    pub fn new(c: &config::Colors) -> Self {
+    pub fn new(c: &config::Colors, o: &config::UiColors) -> Self {
         let (bg, fg) = (c.background, c.foreground);
         let dark = luma(bg) < 0.5;
         let warn = c.ansi[3];
-        Self {
+        let t = Self {
             bg,
             fg,
             bar: if dark {
@@ -58,6 +58,21 @@ impl Theme {
             warn,
             danger: c.ansi[1],
             dark,
+        };
+        Self {
+            bar: o.bar.unwrap_or(t.bar),
+            raised: o.raised.unwrap_or(t.raised),
+            border: o.border.unwrap_or(t.border),
+            hover: o.hover.unwrap_or(t.hover),
+            muted: o.muted.unwrap_or(t.muted),
+            faint: o.faint.unwrap_or(t.faint),
+            accent: o.accent.unwrap_or(t.accent),
+            selection: o.selection.unwrap_or(t.selection),
+            mark: o.mark.unwrap_or(t.mark),
+            ok: o.ok.unwrap_or(t.ok),
+            warn: o.warn.unwrap_or(t.warn),
+            danger: o.danger.unwrap_or(t.danger),
+            ..t
         }
     }
 }
@@ -339,12 +354,22 @@ impl Canvas<'_> {
 #[test]
 fn theme_follows_palette() {
     let mut c = aconsole::config::Config::safe().colors;
-    let dark = Theme::new(&c);
+    let none = aconsole::config::UiColors::default();
+    let dark = Theme::new(&c, &none);
     assert!(dark.dark && luma(dark.raised) > luma(dark.bg));
     c.background = [250, 250, 250];
     c.foreground = [30, 30, 30];
-    let light = Theme::new(&c);
+    let light = Theme::new(&c, &none);
     assert!(!light.dark && luma(light.muted) < luma(light.bg));
+    let o = aconsole::config::UiColors {
+        bar: Some([1, 2, 3]),
+        accent: Some([200, 100, 0]),
+        ..none
+    };
+    let custom = Theme::new(&c, &o);
+    assert_eq!((custom.bar, custom.accent), ([1, 2, 3], [200, 100, 0]));
+    assert_eq!(custom.raised, light.raised);
+    assert_eq!(custom.danger, light.danger);
     assert_eq!(ellipsize("abcdef", 4), "abc…");
     assert_eq!(ellipsize("繁體中文", 5), "繁體…");
     assert_eq!(ellipsize("ab", 4), "ab");

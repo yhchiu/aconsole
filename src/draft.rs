@@ -169,6 +169,30 @@ mod tests {
     }
 
     #[test]
+    fn keeps_interface_color_overrides() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("custom.toml");
+        fs::write(
+            &file,
+            "[ui]\nlanguage = 'en'\n[ui.colors]\naccent = [1, 2, 3]\n",
+        )
+        .unwrap();
+        let mut draft = Draft::open(&file).unwrap();
+        draft
+            .edit(&["ui", "language"], Some("zh-TW".into()))
+            .unwrap();
+        let c = draft.save().unwrap();
+        assert_eq!(
+            (c.ui.language.as_str(), c.ui.colors.accent),
+            ("zh-TW", Some([1, 2, 3]))
+        );
+        assert!(
+            fs::read_to_string(&file)
+                .unwrap()
+                .contains("accent = [1, 2, 3]")
+        );
+    }
+    #[test]
     fn conflict_and_concurrent_changes_do_not_replace_the_file() {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("custom.toml");

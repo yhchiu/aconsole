@@ -56,7 +56,11 @@ fn policy() {
 }
 impl App {
     pub fn toast(&mut self, s: &str) {
+        self.toast_as(s, Tone::Info)
+    }
+    pub fn toast_as(&mut self, s: &str, tone: Tone) {
         self.notice = s.into();
+        self.tone = tone;
         self.until = Some(Instant::now() + Duration::from_secs(2));
         self.dirty = true
     }
@@ -71,18 +75,24 @@ impl App {
         let colors = self.c.colors;
         let out = copy::capture(&mut self.tab().screen, key, &fmt, colors);
         let l = self.lang;
-        let msg = match out {
-            Err(copy::Failure::Empty) => l.tr("Nothing to copy", "沒有可複製文字"),
-            Err(copy::Failure::Limit) => l.tr("Copy exceeds 8 MiB", "複製內容超過 8 MiB"),
+        let (msg, tone) = match out {
+            Err(copy::Failure::Empty) => (l.tr("Nothing to copy", "沒有可複製文字"), Tone::Error),
+            Err(copy::Failure::Limit) => (
+                l.tr("Copy exceeds 8 MiB", "複製內容超過 8 MiB"),
+                Tone::Error,
+            ),
             Ok(data) => {
                 if self.write(data).is_err() {
-                    l.tr("Clipboard write failed", "剪貼簿寫入失敗")
+                    (
+                        l.tr("Clipboard write failed", "剪貼簿寫入失敗"),
+                        Tone::Error,
+                    )
                 } else {
-                    success(l, &fmt)
+                    (success(l, &fmt), Tone::Done)
                 }
             }
         };
-        self.toast(msg)
+        self.toast_as(msg, tone)
     }
 }
 fn success(l: Lang, fmt: &str) -> &'static str {

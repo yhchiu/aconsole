@@ -130,7 +130,7 @@ impl App {
         (v * self.dpi).round() as u32
     }
     pub fn theme(&self) -> Theme {
-        Theme::new(&self.c.colors)
+        Theme::new(&self.c.colors, &self.c.ui.colors)
     }
     fn sizes(&self) -> Sizes {
         let (cw, ch) = self.cell;
