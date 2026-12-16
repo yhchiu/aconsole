@@ -1,7 +1,8 @@
 # Copy outside the repository. Use an SSH alias with a verified host key.
 host = "kvm.example"
 root = "/srv/aconsole-lab"
-timeout = 1200
+timeout = 7200
+exclusive = false
 minimum_qemu = 8
 [windows]
 base = "/srv/images/windows"
@@ -17,3 +18,10 @@ digests = []
 [linux]
 disk = "/srv/images/linux.qcow2"
 sha256 = ""
+
+# Optional local release built with the same verified echo protocol.
+# [reference]
+# path = "/srv/releases/aconsole"
+# revision = ""
+# sha256 = ""
+# target = "x86_64-unknown-linux-gnu"

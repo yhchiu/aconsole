@@ -89,7 +89,7 @@ def boot(run, w, iso, role="windows", network=None, rdp=False):
     -drive if=pflash,unit=0,format=raw,readonly=on,file={w["firmware"]}
     -drive if=pflash,unit=1,format=raw,file=vars.fd -global driver=cfi.pflash01,property=secure,value=on
     -chardev socket,id=tpmchr,path=tpm.sock -tpmdev emulator,id=tpmlab,chardev=tpmchr -device tpm-crb,tpmdev=tpmlab
-    -netdev user,id=lab,net=192.0.2.0/24{forward if network else ",restrict=on"} -device e1000e,netdev=lab
+    -netdev user,id=lab,net=192.0.2.0/24{forward if network or rdp else ",restrict=on"} -device e1000e,netdev=lab
     -qmp unix:qmp,server=on,wait=off -serial file:status
     -drive file=disk,format=qcow2,if=none,id=system,discard=unmap -device ide-hd,drive=system,bus=ide.0,bootindex=1
     -drive if=none,id=data,media=cdrom,format=raw,readonly=on,file={iso} -device ide-cd,drive=data,bus=ide.1""".split()
@@ -238,7 +238,7 @@ def make_iso(run, case, account, meta, c):
 
         start(run, c, folder)
     cache = tools(run.root)
-    if case != "rdp":
+    if case not in ("rdp", "benchmark", "steady", "rotate"):
         install_tools(cache, folder)
     if case == "desktop":
         from provision.tui import stage
@@ -250,6 +250,8 @@ def make_iso(run, case, account, meta, c):
         b"@powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\\run.ps1\r\n"
     )
     (folder / "case").write_text(case)
+    if c.get("quick"):
+        (folder / "quick").touch()
     (folder / "nonce").write_text(run.run)
     (folder / "account").write_text(account)
     iso = run.path / "data.iso"

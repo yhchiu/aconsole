@@ -32,7 +32,7 @@ def events(slot):
     with os.fdopen(os.open(path, os.O_NOFOLLOW | os.O_RDONLY), "rb") as f:
         data = f.read(65537)
     require(len(data) <= 65536, "guest")
-    return data.decode("ascii", "replace").split("\n")[:-1]
+    return data.decode("ascii", "replace").replace("\r", "").split("\n")[:-1]
 
 
 def client(run, w, cert, deadline):

@@ -60,8 +60,10 @@ def valid_path(value):
     )
 
 
-def resources(case):
+def resources(case, platform="windows"):
     roles = ROLES.get(case, ())
+    if case in ("benchmark", "steady", "rotate"):
+        roles = ("linux",) if platform == "linux" else ("windows", "viewer")
     return dict(
         roles=list(roles),
         memory_mib=sum(RAM[r] for r in roles) + 1024,

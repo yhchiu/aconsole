@@ -19,7 +19,7 @@ try {
     $root = New-Item -ItemType Directory "$env:TEMP\aconsole lab"
     Set-Location $root.FullName
     $reason = 'artifact'
-    if ($case -ne 'rdp') {
+    if ($case -notin 'rdp','benchmark','steady','rotate') {
         foreach ($name in 'PS Tools','Git Tools') {
             robocopy "D:\$name" "$pwd\$name" /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
             if ($LASTEXITCODE -gt 7) { throw }
@@ -35,6 +35,7 @@ try {
     if ($case -ne 'prepare') { . "D:\$case.ps1" }
     $reason = 'ok'
 } catch {
+    $port.WriteLine("trace "+(($_.ScriptStackTrace -split "\r?\n"|ForEach-Object { $_ -replace "\D","" }) -join "-"))
     $port.WriteLine("line $($_.InvocationInfo.ScriptLineNumber)")
 } finally {
     $port.WriteLine("$nonce $reason")

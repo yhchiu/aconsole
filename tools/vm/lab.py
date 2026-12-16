@@ -45,6 +45,8 @@ def arguments(argv):
     p.add_argument("--output", type=Path, default=REPO / "target/vm/results")
     p.add_argument("--baseline", type=Path, action="append", default=[])
     p.add_argument("--run")
+    p.add_argument("--platform", choices=("windows", "linux"), default="linux")
+    p.add_argument("--quick", action="store_true")
     p.add_argument("--duration", choices=["30m", "72h"])
     p.add_argument("action", choices=["prepare", "test", "cleanup"])
     p.add_argument(
@@ -148,28 +150,61 @@ def remote(c, case, run, extra=None, metadata=None):
 def save(directory, rows, reference=()):
     directory.mkdir(parents=True, exist_ok=True)
     clean = [public(r) for r in rows]
+    interleaved = [r.get("version") for r in clean if r["case"] == "benchmark"] == list(
+        SCHEDULE
+    )
     for row in clean:
-        compare(row, [r for r in reference if r["case"] == row["case"]])
+        if row.get("version") == "candidate" and interleaved:
+            compare(
+                row, [r for r in clean if r.get("version") in ("repeat", "reference")]
+            )
+        elif row.get("version") == "single":
+            compare(row, [r for r in reference if r["case"] == row["case"]])
     (directory / "result.json").write_text(
         json.dumps(clean, ensure_ascii=False, indent=2) + "\n"
     )
     (directory / "result.md").write_text(render(clean))
 
 
-def execute(a, c, case, run):
-    if case in CASES:
-        from artifacts import build
+SCHEDULE = (
+    "repeat",
+    "repeat",
+    "reference",
+    "candidate",
+    "candidate",
+    "reference",
+)
 
-        if not hasattr(a, "bundle"):
-            try:
-                a.bundle = build(REPO)
-            except LabError as e:
-                return result(case, e.reason)
-        files, meta = a.bundle
-        row = remote(c, case, run, files, meta)
-        row["build"] = meta
-        return row
-    return remote(c, case, run)
+
+def matrix(a, c):
+    for case in cases(a):
+        if case == "benchmark" and c.get("reference"):
+            for version in SCHEDULE:
+                yield case, version
+        else:
+            yield case, "single"
+
+
+def execute(a, c, case, run, version):
+    if case not in CASES:
+        return remote(c, case, run)
+    from artifacts import build, build_linux, reference
+
+    linux = case in ("benchmark", "steady", "rotate") and c["platform"] == "linux"
+    attr = "linux_bundle" if linux else "bundle"
+    try:
+        if not hasattr(a, attr):
+            setattr(a, attr, (build_linux if linux else build)(REPO))
+        bundle = getattr(a, attr)
+        if version in ("repeat", "reference"):
+            bundle = reference(bundle, c["reference"])
+    except (LabError, OSError, KeyError, TypeError):
+        return result(case, "artifact")
+    files, meta = bundle
+    row = remote(c, case, run, files, meta)
+    row["build"] = meta
+    row["version"] = version
+    return row
 
 
 def main(argv=None):
@@ -179,17 +214,19 @@ def main(argv=None):
     directory = a.output / group
     try:
         c = load(a.config, a.dry_run)
+        c.update(platform=a.platform, quick=a.quick)
         reference = [
             public(r) for path in a.baseline for r in json.loads(path.read_text())
         ]
-        for case in cases(a):
+        for case, version in matrix(a, c):
             run = a.run or secrets.token_hex(16)
             if a.dry_run:
                 print(
                     json.dumps(
                         {
                             "case": case,
-                            **resources(case),
+                            "version": version,
+                            **resources(case, a.platform),
                             "cleanup": "run only" if case != "cleanup" else "journal",
                         }
                     )
@@ -197,7 +234,7 @@ def main(argv=None):
                 continue
             print(f"{case} --run {run}", file=sys.stderr, flush=True)
             try:
-                row = execute(a, c, case, run)
+                row = execute(a, c, case, run, version)
             except (LabError, KeyboardInterrupt) as e:
                 row = result(
                     case,

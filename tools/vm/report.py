@@ -4,7 +4,7 @@ import math
 import re
 import statistics
 
-from artifacts import NAMES, TARGET
+from artifacts import LINUX, NAMES, TARGET
 from common import CASES, DIGEST, RAM, ROLES, LabError, require, result
 
 # Unit, minimum sample count, inclusive upper limit (CPU is strict).
@@ -20,7 +20,7 @@ RULES = {
     "echo": ("ms", 1000, 16.7),
     "after_menu": ("ms", 1000, 16.7),
     "background": ("ms", 1000, 16.7),
-    "cycles": ("batches", 10, None),
+    "cycles": ("MiB", 10, 10),
     "steady": ("MiB", 1800, None),
     "rotate": ("MiB", 72 * 3600, None),
 }
@@ -143,6 +143,34 @@ def compare(row, baselines):
             return
 
 
+def assessment(case, platform, metrics):
+    required = (
+        {
+            "private",
+            "cpu",
+            "visible_private",
+            "visible_cpu",
+            "tab_delta",
+            "echo",
+            "after_menu",
+            "background",
+            "menu",
+            "cycles",
+            "swap" if platform == "linux" else "working_set",
+        }
+        if case == "benchmark"
+        else {case}
+    )
+    require({m["name"] for m in metrics} == required, "samples")
+    return (
+        "samples"
+        if not all(m["eligible"] for m in metrics)
+        else "failed"
+        if any(m["spec"] == "失敗" for m in metrics)
+        else "ok"
+    )
+
+
 def public(raw):
     require(isinstance(raw, dict), "incomplete")
     case = raw.get("case")
@@ -159,23 +187,42 @@ def public(raw):
     if "build" in raw:
         b = raw["build"]
         require(
-            re.fullmatch("[a-f0-9]{40}", b["revision"]) and b["target"] == TARGET,
+            re.fullmatch("[a-f0-9]{40}", b["revision"])
+            and b["target"] in (TARGET, LINUX),
             "artifact",
         )
+        names = NAMES if b["target"] == TARGET else {"aconsole"}
+        if case in ("benchmark", "steady", "rotate") and b["target"] == LINUX:
+            row["roles"] = {"linux": RAM["linux"]}
+        if case in ("benchmark", "steady", "rotate") and b["target"] == TARGET:
+            row["roles"]["viewer"] = RAM["viewer"]
         row["build"] = dict(
             revision=b["revision"],
-            target=TARGET,
+            target=b["target"],
             sha256={
                 k: b["sha256"][k]
-                for k in sorted(NAMES)
+                for k in sorted(names)
                 if DIGEST.fullmatch(b["sha256"][k])
             },
         )
-        require(len(row["build"]["sha256"]) == len(NAMES), "artifact")
+        require(len(row["build"]["sha256"]) == len(names), "artifact")
+    if raw.get("version") in ("repeat", "reference", "candidate", "single"):
+        row["version"] = raw["version"]
     if "environment" in raw:
         row["environment"] = environment(raw["environment"])
     if "metrics" in raw:
         row["metrics"] = clean_metrics(raw["metrics"])
+    if case in ("benchmark", "steady", "rotate") and (
+        row["reason"] == "ok" or "metrics" in row
+    ):
+        require("environment" in row and "metrics" in row, "samples")
+        env = row["environment"]
+        if not env["exclusive"]:
+            for m in row["metrics"]:
+                m.update(eligible=False, spec="無法判定")
+        reason = assessment(case, env["system"], row["metrics"])
+        if row["reason"] in ("ok", "failed", "samples"):
+            row.update(result(case, reason, row["cleanup"]))
     if "grids" in raw:
         grids = raw["grids"]
         require(
@@ -200,11 +247,11 @@ def render(rows):
         for r in rows
     )
     for r in rows:
-        md.extend(["", "## " + r["case"], ""])
+        md.extend(["", "## " + r["case"] + " " + r.get("version", ""), ""])
         if "build" in r:
             b = r["build"]
             md.append(
-                f"{b['target']} · {b['revision']} · SHA-256 {b['sha256']['aconsole.exe']}"
+                f"{b['target']} · {b['revision']} · SHA-256 {b['sha256'].get('aconsole.exe', b['sha256'].get('aconsole'))}"
             )
         if "roles" in r:
             md.append(" · ".join(f"{k} {v} MiB" for k, v in r["roles"].items()))

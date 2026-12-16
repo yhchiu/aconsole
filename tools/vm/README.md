@@ -72,3 +72,18 @@ python3 tools/vm/lab.py --config "$LAB" test rdp
 ## 報告
 
 命令可重複傳入 `--baseline PATH` 指向過去至少兩輪同一產物的 result.json。只有案例、環境、獨占條件、單位、樣本數和基準版本均吻合才作比較。基準中心取中位數，波動取最大值減最小值，實測高於中心加波動才標記新增退化。保留原版與候選版各自的規格結果。P95 採最近秩，1,000 筆取第 950 筆，CPU 以一個邏輯核心為 100%。JSON 和 Markdown 由同一份允許欄位清單產生，缺樣與診斷值不能作正式判定。
+
+## 獨占量測
+
+~~~sh
+python3 tools/vm/lab.py --config "$LAB" test benchmark --quick
+python3 tools/vm/lab.py --config "$LAB" test benchmark --platform windows
+~~~
+
+量測平台預設 Linux。選擇 Windows 時使用 GNU release 和 RDP。兩者使用 4 個虛擬核心、1600×1200 桌面和 120×40 終端，分列繪圖後端與裝置類別。虛擬桌面更新率未知時 refresh 為 0。Linux 需要 Debian 13 主機上已安裝的 Mesa Vulkan 軟體繪圖、XKB 及 DejaVu 字型。變更套件後先跑 prepare。
+
+請預留整輪時間並確保主機沒有其他工作，始可將設定檔頂層 exclusive 改為 true。工具取主機鎖並在啟動前檢查其他 QEMU 及常見編譯程序，無法阻止其他使用者在量測中途啟動工作。預設為診斷模式。--quick 只驗證流程，縮短暖機、取樣及開關次數。兩種診斷皆預期結束碼 2。
+
+非短測分別在常駐與隱藏選單下暖機 60 秒後逐秒記錄 300 秒。分頁增量取一頁與十頁各 60 秒中位數的差除以九。十批各開關 100 次，cycles 為每批回到一頁後 60 秒中位數相對基準的最大增量。主選單、前景回顯、選單測後回顯及九頁背景輸出各暖機後取 1,000 筆。須使用支援 ACONSOLE_BENCH=verified 的兩版產物，確認前景編號回顯與畫面提交。詳細物件、快取及 GPU 歸因另見階段 9。
+
+啟用範例中的 reference 表格時，指定控制端原版 release 絕對路徑、40 位提交、SHA-256 與目標平台。先兩輪重測原版，再依原版、候選版、候選版、原版順序各自冷開機。未指定時只跑目前工作樹一輪。timeout 是每輪秒數，Windows 十批 PowerShell 啟動較慢，請視主機速度調高。

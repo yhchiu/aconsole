@@ -63,6 +63,9 @@ def phase(i, size, password):
         proc.stdin.write(password + b"\n")
         proc.stdin.close()
         Path("connecting" + i).touch()
+        if sys.argv[3] == "measure":
+            proc.wait(timeout=360000)
+            return
         marker = sys.argv[2] + i
         wait(lambda: proc.poll() is not None or read() == "server" + marker)
         if proc.poll() is not None:
@@ -86,11 +89,15 @@ def main():
     password = Path("login").read_bytes().rstrip(b"\r\n")
     Path("login").unlink()
     x = subprocess.Popen(
-        ["Xvfb", ":81", "-nolisten", "tcp", "-screen", "0", "1600x1050x24"]
+        ["Xvfb", ":81", "-nolisten", "tcp", "-screen", "0", "1600x1200x24"]
     )
     try:
         wait(lambda: Path("/tmp/.X11-unix/X81").exists(), 15)
         Path("display").touch()
+        if sys.argv[3] == "measure":
+            Path("go0").touch()
+            phase("0", "1600x1200", password)
+            return
         phase("0", "1440x900", password)
         phase("2", "1280x800", password)
     finally:

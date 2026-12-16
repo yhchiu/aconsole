@@ -27,7 +27,7 @@ def check(c, case):
         ).split()[1]
     )
     capacity(
-        resources(case),
+        resources(case, c.get("platform", "windows")),
         mem // 1024,
         shutil.disk_usage(root if root.exists() else root.parent).free // (1 << 20),
     )
@@ -51,6 +51,10 @@ def workload(req, run):
                 if line.startswith("size ")
             ]
         return row
+    if req["case"] == "benchmark":
+        from provision.measure import measure
+
+        return measure(req, run)
     raise LabError("unavailable")
 
 

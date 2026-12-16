@@ -87,3 +87,61 @@ def build(repo):
         return files, meta
     except (ValueError, OSError, subprocess.SubprocessError):
         raise LabError("artifact") from None
+
+
+LINUX = "x86_64-unknown-linux-gnu"
+
+
+def build_linux(repo):
+    try:
+        subprocess.run(
+            ["sh", "tools/build.sh", "release"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            timeout=3600,
+        )
+        binary = (
+            repo / os.environ.get("CARGO_TARGET_DIR", "target") / "release/aconsole"
+        )
+        with binary.open("rb") as f:
+            header = f.read(20)
+        require(
+            header.startswith(b"\x7fELF\x02\x01") and header[18:20] == b"\x3e\0",
+            "artifact",
+        )
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+        ).strip()
+        return {"aconsole": binary}, dict(
+            revision=revision, target=LINUX, sha256={"aconsole": digest(binary)}
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise LabError("artifact") from None
+
+
+def reference(bundle, config):
+    files, meta = bundle
+    binary = Path(config["path"])
+    name = "aconsole" if meta["target"] == LINUX else "aconsole.exe"
+    require(
+        binary.is_absolute()
+        and config["target"] == meta["target"]
+        and re.fullmatch("[a-f0-9]{40}", config["revision"]),
+        "artifact",
+    )
+    verify(binary, config["sha256"], "artifact")
+    if name == "aconsole.exe":
+        machine(binary)
+    else:
+        with binary.open("rb") as f:
+            header = f.read(20)
+        require(
+            header.startswith(b"\x7fELF\x02\x01") and header[18:20] == b"\x3e\0",
+            "artifact",
+        )
+    return {**files, name: binary}, dict(
+        meta,
+        revision=config["revision"],
+        sha256={**meta["sha256"], name: config["sha256"]},
+    )

@@ -56,7 +56,7 @@ def prepare(cache):
         return list(pool.map(download, dependencies()))
 
 
-def launch(run, w):
+def launch(run, w, benchmark=False):
     import shutil
 
     from provision.media import verify
@@ -92,6 +92,15 @@ def launch(run, w):
     os.chown(password, slot.stat().st_uid, slot.stat().st_gid)
     password.chmod(0o600)
     run.launch(
-        "viewer", ["/usr/bin/python3", "-I", "watch.py", w["account"], run.run], "linux"
+        "viewer",
+        [
+            "/usr/bin/python3",
+            "-I",
+            "watch.py",
+            w["account"],
+            run.run,
+            "measure" if benchmark else "test",
+        ],
+        "windows" if benchmark else "linux",
     )
     return slot
