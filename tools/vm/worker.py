@@ -38,6 +38,10 @@ def capacity(needed, memory, disk):
 
 
 def workload(req, run):
+    if req["case"] == "prepare":
+        from provision.guest import execute
+
+        return result(req["case"], execute(req, run))
     raise LabError("unavailable")
 
 
@@ -53,8 +57,6 @@ def dispatch(request):
                 return result(case, "cleanup", "failed")
             return result(case, "ok", "done")
         check(c, case)
-        if case == "prepare":
-            return result(case, "unavailable")
         run.begin()
         try:
             row = workload(request, run)

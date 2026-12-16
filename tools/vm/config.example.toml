@@ -6,6 +6,9 @@ minimum_qemu = 8
 [windows]
 base = "/srv/images/windows"
 account = "Tester"
+login_shape = "" # SHA-256 of thresholded sign-in prompt, see README
+# Optional LTSC 2024 zh-TW media verification (absolute iso path or Microsoft url)
+# iso = "/srv/images/windows.iso"
 secret_file = "/srv/private/test-password"
 firmware = "/usr/share/OVMF/OVMF_CODE_4M.ms.fd"
 swtpm = "/usr/bin/swtpm"

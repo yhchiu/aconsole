@@ -12,6 +12,8 @@ import tomllib
 import zipfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 from common import (
     CASES,
     RUN,
@@ -177,7 +179,7 @@ def main(argv=None):
                         {
                             "case": case,
                             **resources(case),
-                            "cleanup": "run only" if case != "prepare" else "none",
+                            "cleanup": "run only" if case != "cleanup" else "journal",
                         }
                     )
                 )
@@ -189,7 +191,7 @@ def main(argv=None):
                 row = result(
                     case,
                     getattr(e, "reason", "interrupted"),
-                    "unknown" if case in CASES else "none",
+                    "unknown" if case in CASES or case == "prepare" else "none",
                 )
             rows.append(row)
             save(directory, rows)

@@ -15,3 +15,17 @@ python3 -B tools/vm/lab.py --config "$LAB" prepare
 ~~~sh
 python3 -B tools/vm/lab.py --config "$LAB" cleanup --run "$RUN"
 ~~~
+
+## 匯入基底
+
+主機需有 QEMU、systemd、OVMF、swtpm、dpkg-deb、genisoimage、cloud-localds 及可執行 KVM 的 libvirt-qemu。將已關機的 Ubuntu cloud image 和 Windows 11 專用本機帳號映像放到工作目錄以外，限唯讀使用。各自執行 sha256sum 填入外部設定。Windows 目錄依序包含 system.qcow2、vars.fd 及 tpm/tpm2-00.permall，須使用同一份韌體和 TPM。若 swtpm 使用獨立相依函式庫，可設定 windows.library。
+
+prepare 驗證兩個獨立 qcow2、韌體變數與 TPM，並從固定發行來源取得工具，命中快取仍核對 SHA-256。可選填 windows.iso 核對現有媒體或 windows.url 從微軟取得 ISO，目前僅接受 Windows 11 Enterprise LTSC 2024 評估版 zh-TW。新增基底時在獨立離線 Q35 客體使用已驗證媒體、啟用安全開機的 OVMF 及 TPM 2.0。provision/unattend.xml 僅含安裝階段範本，provision.install.answer 僅在傳入布林 True 時加入已授權的同意欄。手動完成磁碟分割及建立測試帳號，清除回應檔及自動登入，退出安裝光碟並正常關機後再匯入。prepare 不會安裝或覆寫既有磁碟。
+
+本機登入使用英文鍵盤、單一專用帳號、1280×800 與 100% 縮放。以管理員核對過的登入提示畫面製作 login_shape，從 QMP 取得 P6 格式，將 RGB 像素資料傳給 provision.guest.shape，僅保存摘要到外部設定。密碼檔限主機 root 0600，12 至 100 個英數字及 !.-。只有提示區兩次吻合才會送鍵。登入後由唯讀光碟開啟測試，測試金鑰和腳本均不寫入基底。
+
+在授權範圍內選用安裝片段的指令如下，請將輸出放在受保護的外部暫存目錄。匯入檢查發現 Panther 回應檔時，在獨立差異磁碟內以管理員清理回應檔，正常關機後以 qemu-img convert 匯出獨立磁碟，同時複製該輪 vars.fd 及 TPM 狀態，更新外部摘要後重新執行 prepare。
+
+~~~sh
+(cd tools/vm && python3 -B -m provision.install --accept-eula "$STAGING/Autounattend.xml")
+~~~

@@ -3,6 +3,7 @@ from pathlib import Path
 
 CASES = ("smoke", "desktop", "ssh", "rdp", "benchmark", "steady", "rotate")
 ROLES = {case: ("windows",) for case in CASES}
+ROLES["prepare"] = ("windows",)
 ROLES.update(ssh=("linux", "windows"), rdp=("linux", "windows", "viewer", "client"))
 RAM = dict(linux=2048, windows=6144, viewer=1024, client=6144)
 DIGEST = re.compile("[a-f0-9]{64}")
