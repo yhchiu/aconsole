@@ -1,12 +1,12 @@
 #!/bin/bash
 set -eu
 exec >/dev/ttyS1 2>&1
-trap 'grep -Eo "line [0-9]+" /tmp/runner.log || true; echo "$3 guest"' ERR
+trap 'grep -Eo "line [0-9]+" /tmp/runner.log || true; echo "$3 samples"' ERR
 mount -o ro /dev/sr0 /mnt >/dev/null 2>&1
 mkdir -p /opt/lab /usr/share/X11 /usr/share/fonts
 cp -r /mnt/. /opt/lab/
 cd /opt/lab
-chmod 755 Xvfb xkbcomp xdotool aconsole
+chmod 755 Xvfb xkbcomp xdotool xclip aconsole
 ln -sf "$PWD/xkbcomp" /usr/bin/xkbcomp
 cp -r xkb /usr/share/X11/
 cp -r fonts /usr/share/fonts/lab

@@ -51,7 +51,7 @@ def workload(req, run):
                 if line.startswith("size ")
             ]
         return row
-    if req["case"] == "benchmark":
+    if req["case"] in ("benchmark", "steady", "rotate"):
         from provision.measure import measure
 
         return measure(req, run)

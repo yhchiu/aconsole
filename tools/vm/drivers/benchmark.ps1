@@ -1,18 +1,4 @@
-. D:\input.ps1
-Add-Type -AssemblyName System.Windows.Forms
-$reason='environment'
-$limit=[DateTime]::UtcNow.AddMinutes(2)
-while ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height -ne 1200) {
-    if ([DateTime]::UtcNow -gt $limit) { throw }
-    Start-Sleep -Milliseconds 500
-}
-Start-Sleep -Seconds 2
-$quick=Test-Path D:\quick
-$warm=60; $seconds=300; $window=60; $count=1000; $batches=10; $batch=100
-if ($quick) { $warm=3; $seconds=3; $window=2; $count=5; $batches=1; $batch=2 }
-Copy-Item D:\aconsole.exe .
-$env:ACONSOLE_BENCH='verified'
-$env:LAB_DIR=$pwd.Path
+. D:\measurement.ps1
 [IO.File]::WriteAllText("$pwd\echo.ps1",@'
 $n=0
 [IO.File]::WriteAllText("$env:LAB_DIR\open-$PID",'')
@@ -30,25 +16,6 @@ while ($true) {
 function Stat($Name,$N,$Value) {
     $text=([double]$Value).ToString('R',[Globalization.CultureInfo]::InvariantCulture)
     $port.WriteLine("stat $Name $N $text")
-}
-function Median($Values) {
-    $list=@($Values | Sort-Object)
-    return ($list[[Math]::Floor(($list.Count-1)/2)]+$list[[Math]::Floor($list.Count/2)])/2
-}
-function Sample($N) {
-    $app.Refresh()
-    $before=$app.TotalProcessorTime
-    $clock=[Diagnostics.Stopwatch]::StartNew()
-    $private=@(); $working=@()
-    foreach ($j in 1..$N) {
-        $app.Refresh()
-        if ($app.HasExited -or $clock.Elapsed.TotalSeconds -gt $j-.15) { throw }
-        $private+=($app.PrivateMemorySize64/1MB)
-        $working+=($app.WorkingSet64/1MB)
-        Start-Sleep -Milliseconds ([Math]::Max(0,1000*$j-[int]$clock.ElapsedMilliseconds))
-    }
-    $app.Refresh()
-    return @((Median $private),(Median $working),(100*($app.TotalProcessorTime-$before).TotalSeconds/$clock.Elapsed.TotalSeconds))
 }
 function Latency($Name) {
     $values=@()

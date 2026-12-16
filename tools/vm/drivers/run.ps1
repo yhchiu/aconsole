@@ -32,7 +32,8 @@ try {
         & $env:ACONSOLE_GIT_BASH --noprofile --norc -c 'exit 0'
         if ($LASTEXITCODE) { throw }
     }
-    if ($case -ne 'prepare') { . "D:\$case.ps1" }
+    if ($case -in 'steady','rotate') { . D:\soak.ps1 }
+    elseif ($case -ne 'prepare') { . "D:\$case.ps1" }
     $reason = 'ok'
 } catch {
     $port.WriteLine("trace "+(($_.ScriptStackTrace -split "\r?\n"|ForEach-Object { $_ -replace "\D","" }) -join "-"))

@@ -220,6 +220,96 @@ output="Ctrl+Shift+G"
     stop()
 
 
+def snapshot(tab):
+    key("ctrl+shift+d")
+    time.sleep(0.2)
+    rows = (
+        subprocess.check_output(
+            ["xclip", "-selection", "clipboard", "-o"], text=True, timeout=5
+        )
+        .strip()
+        .splitlines()
+    )
+    # A PTY read may stop between the last row and its newline.
+    rows = rows[:1039] if len(rows) == 1040 else rows
+    first = int(rows[0].split("-")[1])
+    check(all(r.startswith(f"{tab:02d}-{first + i:010d}-") for i, r in enumerate(rows)))
+    return len(rows), first
+
+
+def switch(tab):
+    temp = Path("next")
+    temp.write_text(str(tab))
+    temp.replace("phase")
+    if tab > 0 and case == "rotate":
+        key("alt+" + str(tab % 10))
+
+
+def soak():
+    import platform
+
+    from series import Series, active_tab, saturated
+
+    tabs = 10 if case == "rotate" else 1
+    switch(-1)
+    adapter = start("""
+[shell]
+program="python3"
+args=["-u","produce.py"]
+[window]
+initial_columns=120
+initial_rows=40
+[scrollback]
+max_lines_per_tab=1000
+[keys]
+copy_tab="Ctrl+Shift+D"
+""")
+    version = platform.freedesktop_os_release()
+    print("env", *adapter, 1600, 1200, int(version["VERSION_ID"].replace(".", "")))
+    for tab in range(1, tabs + 1):
+        if tab > 1:
+            extra("ctrl+shift+t", tab)
+        wait(Path(f"beat-{tab}").exists)
+        time.sleep(0.5)
+        before = snapshot(tab)
+        time.sleep(0.4)
+        check(saturated(before, snapshot(tab)))
+    pids = children()
+    data = Series(case, quick)
+    previous = None
+    if not quick:
+        # Warm all used glyphs, require two stable 30-second windows.
+        a = sample(30)[0]
+        b = sample(30)[0]
+        check(abs(b - a) <= max(10, a * 0.05))
+    print("saturated", tabs)
+    start_time = time.monotonic()
+    for i in range(data.blocks * data.length):
+        tab = 1 if case == "steady" else active_tab(i, quick)
+        if tab != previous:
+            switch(tab)
+            previous = tab
+        check(app.poll() is None and pids == children() and len(pids) == tabs)
+        block = data.add(
+            time.monotonic() - start_time,
+            memory()[0],
+            len(list((proc / "fd").iterdir())),
+            len(list((proc / "task").iterdir())),
+        )
+        if block:
+            print("block", *block)
+        time.sleep(max(0, start_time + i + 1 - time.monotonic()))
+        if tab:
+            check(time.time() - Path(f"beat-{tab}").stat().st_mtime < 0.85)
+    check(data.complete(time.monotonic() - start_time) and pids == children())
+    check(saturated(before, snapshot(tabs)))
+    print("complete", data.count)
+    stop()
+
+
 if __name__ == "__main__":
     time.sleep(1)
-    benchmark()
+    if case == "benchmark":
+        benchmark()
+    else:
+        soak()

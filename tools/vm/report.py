@@ -143,7 +143,7 @@ def compare(row, baselines):
             return
 
 
-def assessment(case, platform, metrics):
+def assessment(case, platform, metrics, segments=None):
     required = (
         {
             "private",
@@ -162,6 +162,32 @@ def assessment(case, platform, metrics):
         else {case}
     )
     require({m["name"] for m in metrics} == required, "samples")
+    if case in ("steady", "rotate"):
+        from drivers.series import shape
+
+        m = metrics[0]
+        blocks, length, keep = shape(case, m["n"] != RULES[case][1])
+        require(
+            segments and len(segments) == blocks and m["n"] == blocks * length,
+            "samples",
+        )
+        for i, segment in enumerate(segments, 1):
+            require(
+                segment["end"] == i * length
+                and segment["n"] == keep
+                and all(
+                    type(segment[k]) is int and 0 < segment[k] <= 1000000
+                    for k in ("threads", "handles")
+                )
+                and finite(segment["private"])
+                and segment["private"] > 0,
+                "samples",
+            )
+        if m["eligible"] and any(
+            all(a[k] < b[k] for a, b in zip(segments, segments[1:]))
+            for k in ("threads", "handles")
+        ):
+            m["spec"] = "失敗"
     return (
         "samples"
         if not all(m["eligible"] for m in metrics)
@@ -220,7 +246,15 @@ def public(raw):
         if not env["exclusive"]:
             for m in row["metrics"]:
                 m.update(eligible=False, spec="無法判定")
-        reason = assessment(case, env["system"], row["metrics"])
+        if "segments" in raw:
+            require(
+                case in ("steady", "rotate") and len(raw["segments"]) <= 72, "samples"
+            )
+            row["segments"] = [
+                {k: b[k] for k in ("end", "n", "private", "handles", "threads")}
+                for b in raw["segments"]
+            ]
+        reason = assessment(case, env["system"], row["metrics"], row.get("segments"))
         if row["reason"] in ("ok", "failed", "samples"):
             row.update(result(case, reason, row["cleanup"]))
     if "grids" in raw:
@@ -285,4 +319,14 @@ def render(rows):
                 )
                 + "|"
             )
+        if "segments" in r:
+            md.extend(
+                [
+                    "",
+                    "|結束秒|比較樣本|私有 MiB|控制代碼或 FD|執行緒|",
+                    "|---|---|---|---|---|",
+                ]
+            )
+            for segment in r["segments"]:
+                md.append("|" + "|".join(str(v) for v in segment.values()) + "|")
     return "\n".join(md) + "\n"

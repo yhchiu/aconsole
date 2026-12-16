@@ -8,8 +8,9 @@ import time
 from pathlib import Path
 
 from common import RAM, LabError, require, result
+from drivers.series import shape
 from lifecycle import call
-from report import RULES, assessment, metric
+from report import RULES, assessment, finite, metric, summarize
 
 from provision.guest import HERE, boot, login, make_iso, overlay
 from provision.media import verify
@@ -50,6 +51,7 @@ def runtime(run, data):
                 "xvfb_",
                 "x11-xkb-utils_",
                 "xdotool_",
+                "xclip_",
                 "libxdo",
                 "libxkbfile",
                 "libxfont",
@@ -72,7 +74,7 @@ def runtime(run, data):
     libs.mkdir()
     env = dict(os.environ, LD_LIBRARY_PATH=str(extra))
     files = []
-    for app in ("Xvfb", "xkbcomp", "xdotool"):
+    for app in ("Xvfb", "xkbcomp", "xdotool", "xclip"):
         path = deps / "usr/bin" / app
         if not path.is_file():
             path = Path(shutil.which(app))
@@ -114,6 +116,8 @@ def linux(run, c, case, quick):
     runtime(run, data)
     shutil.copyfile(HERE / "payload/aconsole", data / "aconsole")
     shutil.copyfile(HERE / "drivers/linux.py", data / "linux.py")
+    for script in ("series.py", "produce.py"):
+        shutil.copyfile(HERE / "drivers" / script, data / script)
     script = (HERE / "drivers/linux.sh").read_text()
     cfg = dict(
         users=[],
@@ -134,7 +138,57 @@ def linux(run, c, case, quick):
     return slot
 
 
+def soak_blocks(lines, case, quick, eligible):
+    blocks, length, keep = shape(case, quick)
+    duration = blocks * length
+    tabs = 1 if case == "steady" else 10
+    records = [
+        line.split()
+        for line in lines
+        if line.startswith(("saturated ", "block ", "complete "))
+    ]
+    require(
+        len(records) == blocks + 2
+        and records[0] == ["saturated", str(tabs)]
+        and records[-1] == ["complete", str(duration)],
+        "samples",
+    )
+    windows = []
+    segments = []
+    for i, record in enumerate(records[1:-1], 1):
+        require(
+            len(record) == keep + 4 and record[:2] == ["block", str(i * length)],
+            "samples",
+        )
+        try:
+            handles, threads = map(int, record[2:4])
+            samples = list(map(float, record[4:]))
+        except ValueError:
+            raise LabError("samples") from None
+        require(
+            0 < handles <= 1000000
+            and 0 < threads <= 1000000
+            and all(finite(v) and v > 0 for v in samples),
+            "samples",
+        )
+        windows.append(samples)
+        segments.append(
+            dict(
+                end=i * length,
+                n=keep,
+                private=summarize(samples),
+                handles=handles,
+                threads=threads,
+            )
+        )
+    width = 6 if case == "rotate" and not quick else 1
+    first = summarize([v for w in windows[:width] for v in w])
+    last = summarize([v for w in windows[-width:] for v in w])
+    return metric(case, duration, last, eligible, first), segments
+
+
 def decode(lines, case, platform, quick, exclusive_run):
+    lines = list(lines)
     metrics = []
     env = None
     for line in lines:
@@ -172,14 +226,24 @@ def decode(lines, case, platform, quick, exclusive_run):
                 )
             )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
-    reason = assessment(case, platform, metrics)
-    return dict(result(case, reason), metrics=metrics, environment=env)
+    extra = {}
+    if case in ("steady", "rotate"):
+        require(not metrics, "samples")
+        item, extra["segments"] = soak_blocks(
+            lines, case, quick, not quick and exclusive_run
+        )
+        metrics.append(item)
+    reason = assessment(case, platform, metrics, extra.get("segments"))
+    return dict(result(case, reason), metrics=metrics, environment=env, **extra)
 
 
 def measure(req, run):
     c, case, meta = req["config"], req["case"], req["metadata"]
     quick = c.get("quick", False)
     platform = c["platform"]
+    if case in ("steady", "rotate"):
+        blocks, length, _ = shape(case, quick)
+        require(c["timeout"] >= blocks * length + (30 if quick else 180), "config")
     exclusive()
     deadline = time.monotonic() + c["timeout"]
     if platform == "linux":
@@ -205,6 +269,10 @@ def measure(req, run):
                 return decode(
                     lines, case, platform, quick, c.get("exclusive", False) is True
                 )
-        require(run.active(slot.name) > 0, "incomplete")
+        require(
+            run.active(slot.name) > 0
+            and (platform == "linux" or run.active("viewer") > 0),
+            "incomplete",
+        )
         time.sleep(3)
     raise LabError("timeout")
