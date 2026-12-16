@@ -13,20 +13,60 @@ pub struct Settings {
 struct Graphics {
     input: egui_winit::State,
     renderer: Renderer,
+    theme: Option<Theme>,
+}
+/// Settings page colors that follow the terminal palette.
+fn apply_theme(ctx: &egui::Context, t: &Theme) {
+    use egui::{Color32, Stroke};
+    let c = |v: Rgb| Color32::from_rgb(v[0], v[1], v[2]);
+    ctx.set_visuals(if t.dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    });
+    ctx.style_mut(|style| {
+        let v = &mut style.visuals;
+        v.panel_fill = c(t.bar);
+        v.window_fill = c(t.raised);
+        v.faint_bg_color = c(mix(t.bar, t.fg, 0.04));
+        v.extreme_bg_color = c(t.bg);
+        v.code_bg_color = c(t.bg);
+        v.window_stroke = Stroke::new(1.0_f32, c(t.border));
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, c(t.border));
+        v.widgets.noninteractive.fg_stroke.color = c(mix(t.bar, t.fg, 0.85));
+        v.widgets.inactive.weak_bg_fill = c(t.raised);
+        v.widgets.inactive.bg_fill = c(t.raised);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c(t.border));
+        v.widgets.inactive.fg_stroke.color = c(t.fg);
+        v.widgets.hovered.weak_bg_fill = c(t.hover);
+        v.widgets.hovered.bg_fill = c(t.hover);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c(t.accent));
+        v.widgets.active.weak_bg_fill = c(t.selection);
+        v.widgets.active.bg_fill = c(t.selection);
+        v.widgets.open.weak_bg_fill = c(t.hover);
+        v.selection.bg_fill = c(t.selection);
+        v.selection.stroke = Stroke::new(1.0_f32, c(t.fg));
+        v.hyperlink_color = c(t.accent);
+        v.warn_fg_color = c(t.warn);
+        v.error_fg_color = c(t.danger);
+        for w in [
+            &mut v.widgets.noninteractive,
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
+            w.corner_radius = egui::CornerRadius::same(5);
+        }
+        v.window_corner_radius = egui::CornerRadius::same(8);
+    });
 }
 
 impl Graphics {
     fn new(window: &Window, g: &Pixels, fonts: &mut Fonts) -> Self {
         let ctx = egui::Context::default();
-        ctx.set_visuals(egui::Visuals::dark());
         ctx.style_mut(|style| {
-            use egui::{Color32, TextStyle};
-            let v = &mut style.visuals;
-            v.panel_fill = Color32::from_rgb(24, 31, 42);
-            v.extreme_bg_color = Color32::from_rgb(12, 18, 28);
-            v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(192, 205, 222);
-            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(48, 62, 82);
-            v.selection.bg_fill = Color32::from_rgb(34, 88, 144);
+            use egui::TextStyle;
             style.spacing.button_padding = egui::vec2(9., 4.);
             style.spacing.interact_size.y = 24.;
             for (kind, font) in &mut style.text_styles {
@@ -56,7 +96,11 @@ impl Graphics {
         input.egui_input_mut().focused = window.has_focus();
         input.set_allow_ime(true);
         let renderer = Renderer::new(g.device(), g.surface_texture_format(), Default::default());
-        Self { input, renderer }
+        Self {
+            input,
+            renderer,
+            theme: None,
+        }
     }
     fn submit(
         &mut self,
@@ -203,10 +247,15 @@ impl App {
         }
     }
     pub fn paint_settings(&mut self, window: &Window, g: &Pixels) -> Result<(), pixels::Error> {
+        let theme = self.theme();
         let s = self.settings.as_mut().unwrap();
         let gfx = s
             .graphics
             .get_or_insert_with(|| Graphics::new(window, g, &mut self.fonts));
+        if gfx.theme != Some(theme) {
+            apply_theme(gfx.input.egui_ctx(), &theme);
+            gfx.theme = Some(theme);
+        }
         let raw = gfx.input.take_egui_input(window);
         let l = self.lang;
         let mut action = Action::None;

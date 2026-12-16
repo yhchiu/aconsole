@@ -96,7 +96,12 @@ impl App {
         self.scale(self.dpi);
         self.offset = 0;
         if let Some(m) = self.menu.take() {
-            self.popup(m.root, m.x, m.y)
+            let l = &m.levels[0];
+            if m.panel() {
+                self.open_panel()
+            } else {
+                self.popup(m.root, l.x, l.y)
+            }
         }
         for tab in &mut self.tabs {
             tab.screen

@@ -3,8 +3,87 @@ use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Sw
 use std::collections::HashMap;
 pub type Rgb = [u8; 3];
 
-pub const FG: Rgb = [222, 230, 239];
-pub const ACTIVE: Rgb = [47, 91, 133];
+/// Interface colors derived from the configured terminal palette, so tabs,
+/// menus, dialogs and overlays follow light and dark themes alike.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Theme {
+    pub bg: Rgb,
+    pub fg: Rgb,
+    pub bar: Rgb,
+    pub raised: Rgb,
+    pub border: Rgb,
+    pub hover: Rgb,
+    pub muted: Rgb,
+    pub faint: Rgb,
+    pub accent: Rgb,
+    pub selection: Rgb,
+    pub mark: Rgb,
+    pub ok: Rgb,
+    pub warn: Rgb,
+    pub danger: Rgb,
+    pub dark: bool,
+}
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8)
+}
+pub fn luma(c: Rgb) -> f32 {
+    (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.
+}
+impl Theme {
+    pub fn new(c: &config::Colors) -> Self {
+        let (bg, fg) = (c.background, c.foreground);
+        let dark = luma(bg) < 0.5;
+        let warn = c.ansi[3];
+        Self {
+            bg,
+            fg,
+            bar: if dark {
+                mix(bg, [0; 3], 0.28)
+            } else {
+                mix(bg, fg, 0.07)
+            },
+            raised: if dark {
+                mix(bg, fg, 0.09)
+            } else {
+                mix(bg, [255; 3], 0.75)
+            },
+            border: mix(bg, fg, 0.2),
+            hover: mix(bg, fg, 0.12),
+            muted: mix(bg, fg, 0.62),
+            faint: mix(bg, fg, 0.38),
+            accent: c.ansi[4],
+            selection: c.selection,
+            mark: mix(bg, warn, 0.4),
+            ok: c.ansi[2],
+            warn,
+            danger: c.ansi[1],
+            dark,
+        }
+    }
+}
+/// Display width of a string in terminal cells.
+pub fn cells(s: &str) -> u32 {
+    unicode_width::UnicodeWidthStr::width(s) as u32
+}
+/// Shorten `s` to at most `max` cells, ending with an ellipsis when cut.
+pub fn ellipsize(s: &str, max: u32) -> String {
+    if cells(s) <= max {
+        return s.into();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let mut n = 0;
+    let mut out: String = s
+        .chars()
+        .take_while(|&ch| {
+            n += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0) as u32;
+            n < max
+        })
+        .collect();
+    out.push('…');
+    out
+}
 pub fn rgb(c: alacritty_terminal::vte::ansi::Color, p: &config::Colors) -> Rgb {
     use alacritty_terminal::vte::ansi::{Color::*, NamedColor::*};
     let n = match c {
@@ -69,6 +148,138 @@ impl Canvas<'_> {
             }
         }
     }
+    /// Blend `c` over the frame with opacity `a` (0 to 255).
+    pub fn blend(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb, a: u8) {
+        let end = x.saturating_add(w).min(self.width);
+        if x >= end || a == 0 {
+            return;
+        }
+        let a = a as u16;
+        for row in y..y.saturating_add(h).min(self.height) {
+            let start = ((row * self.width + x) * 4) as usize;
+            for p in self.buf[start..start + ((end - x) * 4) as usize].chunks_exact_mut(4) {
+                for (p, v) in p.iter_mut().zip(c) {
+                    *p = ((v as u16 * a + *p as u16 * (255 - a)) / 255) as u8
+                }
+            }
+        }
+    }
+    /// Filled rectangle with corners cut to an approximate radius `r`.
+    pub fn round(&mut self, x: u32, y: u32, w: u32, h: u32, r: u32, c: Rgb) {
+        let r = r.min(w / 2).min(h / 2);
+        for i in 0..h {
+            let d = if i < r {
+                r - i
+            } else if i + r >= h {
+                i + r + 1 - h
+            } else {
+                0
+            };
+            let inset = if d == 0 {
+                0
+            } else {
+                let (rf, df) = (r as f32, d as f32 - 0.5);
+                (rf - (rf * rf - df * df).max(0.).sqrt()).round() as u32
+            };
+            self.rect(x + inset, y + i, w.saturating_sub(2 * inset), 1, c)
+        }
+    }
+    /// Rounded panel with a one pixel border.
+    pub fn boxed(&mut self, [x, y, w, h]: [u32; 4], r: u32, fill: Rgb, border: Rgb) {
+        if w < 2 || h < 2 {
+            return;
+        }
+        self.round(x, y, w, h, r, border);
+        self.round(x + 1, y + 1, w - 2, h - 2, r.saturating_sub(1), fill)
+    }
+    /// Soft drop shadow below a floating panel.
+    pub fn shadow(&mut self, x: u32, y: u32, w: u32, h: u32, dark: bool) {
+        let s = (self.dpi.max(1.)).round() as u32;
+        let (c, a) = if dark {
+            ([0; 3], 60)
+        } else {
+            ([60, 70, 90], 34)
+        };
+        self.blend(x + s, y + 2 * s, w, h, c, a);
+        self.blend(x + 2 * s, y + 4 * s, w, h, c, a / 2)
+    }
+    pub fn dot(&mut self, cx: u32, cy: u32, r: u32, c: Rgb) {
+        self.round(
+            cx.saturating_sub(r),
+            cy.saturating_sub(r),
+            2 * r,
+            2 * r,
+            r,
+            c,
+        )
+    }
+    fn plot(&mut self, x: u32, y: u32, t: u32, c: Rgb) {
+        self.rect(x, y, t, t, c)
+    }
+    /// A small "×" drawn without relying on the terminal font.
+    pub fn cross(&mut self, cx: u32, cy: u32, s: u32, c: Rgb) {
+        let t = (self.dpi.round() as u32).max(1);
+        let (x, y) = (cx.saturating_sub(s / 2), cy.saturating_sub(s / 2));
+        for i in 0..s {
+            self.plot(x + i, y + i, t, c);
+            self.plot(x + i, y + s - 1 - i, t, c);
+        }
+    }
+    pub fn plus(&mut self, cx: u32, cy: u32, s: u32, c: Rgb) {
+        let t = (self.dpi.round() as u32).max(1);
+        self.rect(cx.saturating_sub(s / 2), cy.saturating_sub(t / 2), s, t, c);
+        self.rect(cx.saturating_sub(t / 2), cy.saturating_sub(s / 2), t, s, c)
+    }
+    pub fn check(&mut self, x: u32, y: u32, s: u32, c: Rgb) {
+        let t = (self.dpi.round() as u32).max(1) + 1;
+        let k = s / 3;
+        for i in 0..=k {
+            self.plot(x + i, y + s / 2 + i, t, c)
+        }
+        for i in 0..=(s - k) {
+            self.plot(x + k + i, (y + s / 2 + k).saturating_sub(i), t, c)
+        }
+    }
+    /// Chevron pointing up or down, used by the find box.
+    pub fn chevron(&mut self, cx: u32, cy: u32, s: u32, up: bool, c: Rgb) {
+        let t = (self.dpi.round() as u32).max(1) + 1;
+        let half = s / 2;
+        for i in 0..=half {
+            let dy = if up { half - i } else { i };
+            let y = (cy + dy).saturating_sub(half / 2);
+            self.plot(cx.saturating_sub(half) + i, y, t, c);
+            self.plot(cx + half - i, y, t, c);
+        }
+    }
+    pub fn hamburger(&mut self, cx: u32, cy: u32, w: u32, c: Rgb) {
+        let gap = (w / 3).max(2);
+        let t = (self.dpi.round() as u32).max(1) + 1;
+        for i in 0..3 {
+            self.rect(
+                cx.saturating_sub(w / 2),
+                (cy + i * gap).saturating_sub(gap),
+                w,
+                t,
+                c,
+            )
+        }
+    }
+    /// Draw text one character per cell, so its width is exactly `cells(s) * cw`
+    /// and a caret or right alignment computed from cells lines up with it.
+    pub fn grid(&mut self, x: u32, y: u32, h: u32, s: &str, c: Rgb) {
+        let y = y + h.saturating_sub(self.ch) / 2;
+        let mut col = 0;
+        let mut buf = [0u8; 4];
+        for ch in s.chars() {
+            let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0) as u32;
+            self.text(x + col * self.cw, y, ch.encode_utf8(&mut buf), c);
+            col += w;
+        }
+    }
+    /// Draw text vertically centered in a row of height `h`.
+    pub fn label(&mut self, x: u32, y: u32, h: u32, s: &str, c: Rgb) {
+        self.text(x, y + h.saturating_sub(self.ch) / 2, s, c)
+    }
     pub fn text(&mut self, x: u32, y: u32, s: &str, c: Rgb) {
         self.run(x, y, s, c, false)
     }
@@ -124,6 +335,19 @@ impl Canvas<'_> {
             }
         }
     }
+}
+#[test]
+fn theme_follows_palette() {
+    let mut c = aconsole::config::Config::safe().colors;
+    let dark = Theme::new(&c);
+    assert!(dark.dark && luma(dark.raised) > luma(dark.bg));
+    c.background = [250, 250, 250];
+    c.foreground = [30, 30, 30];
+    let light = Theme::new(&c);
+    assert!(!light.dark && luma(light.muted) < luma(light.bg));
+    assert_eq!(ellipsize("abcdef", 4), "abc…");
+    assert_eq!(ellipsize("繁體中文", 5), "繁體…");
+    assert_eq!(ellipsize("ab", 4), "ab");
 }
 #[test]
 fn scale() {

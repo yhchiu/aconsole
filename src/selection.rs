@@ -95,10 +95,11 @@ impl App {
             return None;
         }
         let (x, y, _, _) = self.margins();
+        // The track sits in the right padding, clear of the last column.
         Some(bar::Rect(
-            x + (self.cell.0 * self.size.0 as u32).saturating_sub(6),
+            x + self.cell.0 * self.size.0 as u32 + self.px(2.),
             y,
-            6,
+            self.px(6.).max(3),
             self.cell.1 * self.size.1 as u32,
         ))
     }
@@ -117,7 +118,23 @@ impl App {
                 .min(h as usize);
             let top = (g.history_size() - g.display_offset()) * (h as usize - height)
                 / g.history_size().max(1);
-            c.rect(x, y + top as u32, w, height as u32, [97, 116, 140])
+            let th = self.theme();
+            let over = bar::Rect(x.saturating_sub(w), y, 3 * w, h).contains(self.pointer);
+            if over || self.scrubbing {
+                c.round(x, y, w, h, w / 2, th.bar)
+            }
+            c.round(
+                x,
+                y + top as u32,
+                w,
+                height as u32,
+                w / 2,
+                if over || self.scrubbing {
+                    th.muted
+                } else {
+                    th.faint
+                },
+            )
         }
     }
 }

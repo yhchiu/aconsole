@@ -14,12 +14,19 @@ pub struct Find {
     scan: Option<i32>,
     matches: Vec<SelectionRange>,
     at: usize,
+    /// Matches passed over when the window of kept matches moved on.
+    skipped: usize,
+    /// The match the view last scrolled to.
+    shown: Option<Point>,
 }
+const CAP: usize = 4096;
 impl Find {
     fn restart(&mut self, s: &Screen) {
         self.matches.clear();
         self.at = 0;
         self.resume = 0;
+        self.skipped = 0;
+        self.shown = None;
         let source = if self.regex {
             self.query.clone()
         } else {
@@ -38,6 +45,7 @@ impl Find {
             self.at = 0;
             self.matches.clear();
             self.resume = 0;
+            self.skipped = 0;
             self.scan = Some(s.term.topmost_line().0)
         }
     }
@@ -50,12 +58,16 @@ impl Find {
             self.invalidate(s)
         }
     }
+    #[cfg(test)]
     fn batch(&mut self, s: &Screen) {
+        self.batch_rows(s, 64)
+    }
+    fn batch_rows(&mut self, s: &Screen, rows: i32) {
         let Some(mut y) = self.scan else { return };
         let g = s.term.grid();
         y = y.max(g.topmost_line().0);
         let end = g.bottommost_line().0;
-        let until = (y + 64).min(end + 1);
+        let until = (y + rows).min(end + 1);
         while y < until {
             let start = y;
             let mut text = String::new();
@@ -89,7 +101,7 @@ impl Find {
                 .find_iter(&text)
                 .filter(|m| !m.is_empty() && m.start() >= resume)
             {
-                if self.matches.len() >= 4096 {
+                if self.matches.len() >= CAP {
                     self.resume = m.start();
                     self.scan = Some(start);
                     return;
@@ -102,6 +114,45 @@ impl Find {
     }
     pub fn hit(&self) -> Option<SelectionRange> {
         self.matches.get(self.at).copied()
+    }
+    /// Whether more of the scrollback remains to be searched or counted.
+    pub fn pending(&self) -> bool {
+        self.scan.is_some() && self.matches.len() < CAP
+    }
+    /// Matches that touch lines `top..=bottom`, at most 512 of them.
+    pub fn visible(&self, top: i32, bottom: i32) -> impl Iterator<Item = &SelectionRange> {
+        self.matches
+            .iter()
+            .filter(move |r| r.end.line.0 >= top && r.start.line.0 <= bottom)
+            .take(512)
+    }
+    fn step(&mut self, forward: bool) {
+        if self.matches.is_empty() {
+            return;
+        }
+        if forward && self.at + 1 == self.matches.len() && self.scan.is_some() {
+            self.skipped += self.matches.len();
+            self.matches.clear();
+            self.at = 0;
+        } else {
+            let len = self.matches.len();
+            self.at = (self.at + if forward { 1 } else { len - 1 }) % len;
+        }
+    }
+    /// Position and total for the status text, such as "3 / 6" or "12 / 40+".
+    pub fn status(&self) -> Option<(usize, String)> {
+        if self.matches.is_empty() {
+            return None;
+        }
+        let total = self.skipped + self.matches.len();
+        Some((
+            self.skipped + self.at + 1,
+            if self.scan.is_some() {
+                format!("{total}+")
+            } else {
+                total.to_string()
+            },
+        ))
     }
 }
 impl App {
@@ -122,20 +173,7 @@ impl App {
                 f.regex = !f.regex;
                 f.restart(&self.active().screen)
             }
-            "enter" if !f.matches.is_empty() => {
-                if !self.mods.shift_key() && f.at + 1 == f.matches.len() && f.scan.is_some() {
-                    f.matches.clear();
-                    f.at = 0;
-                } else {
-                    f.at = (f.at
-                        + if self.mods.shift_key() {
-                            f.matches.len() - 1
-                        } else {
-                            1
-                        })
-                        % f.matches.len();
-                }
-            }
+            "enter" if !f.matches.is_empty() => f.step(!self.mods.shift_key()),
             _ => {
                 if k == "backspace" {
                     f.query.pop();
@@ -159,58 +197,180 @@ impl App {
         let Some(mut f) = self.find.take() else {
             return;
         };
-        if f.scan.is_some() && f.matches.is_empty() {
-            f.batch(&self.active().screen);
+        if f.pending() {
+            // Find the first match quickly, then keep counting in larger steps.
+            let rows = if f.matches.is_empty() { 64 } else { 512 };
+            f.batch_rows(&self.active().screen, rows);
             self.dirty = true;
-            if f.scan.is_some() && f.matches.is_empty() {
+            if f.pending() {
                 (self.wake)()
             }
         }
-        if let Some(r) = f.hit() {
+        if let Some(r) = f.hit()
+            && f.shown != Some(r.start)
+        {
+            f.shown = Some(r.start);
             self.tab().screen.term.scroll_to_point(r.start)
         }
         self.find = Some(f)
     }
-    pub fn find_y(&self) -> u32 {
-        let top = self.margins().1;
-        if self.find.as_ref().and_then(Find::hit).is_some_and(|hit| {
-            hit.start.line.0 + self.active().screen.term.grid().display_offset() as i32 == 0
-        }) {
-            top + (self.size.1.saturating_sub(1) as u32) * self.cell.1
+    /// The floating find box and its controls.
+    pub fn find_box(&self) -> FindBox {
+        let (cw, ch) = self.cell;
+        let (ox, oy, _, _) = self.margins();
+        let width = self.size.0 as u32 * cw;
+        let w = (44 * cw).min(width);
+        let h = ch + self.px(14.);
+        let gap = self.px(6.);
+        let covered = (h + gap) / ch + 1;
+        let low = self.find.as_ref().and_then(Find::hit).is_some_and(|hit| {
+            let line = hit.start.line.0 + self.active().screen.term.grid().display_offset() as i32;
+            line >= 0 && (line as u32) < covered
+        });
+        let x = ox + width - w;
+        let y = if low {
+            (oy + self.size.1 as u32 * ch).saturating_sub(h + gap)
         } else {
-            top
+            oy + gap
+        };
+        let b = ch + self.px(4.);
+        let inner = y + (h - b) / 2;
+        let pad = self.px(6.);
+        let close = Rect(x + w - pad - b, inner, b, b);
+        let down = Rect(close.0 - b, inner, b, b);
+        let up = Rect(down.0 - b, inner, b, b);
+        let regex = Rect(up.0 - pad - 3 * cw, inner, 3 * cw, b);
+        let status = Rect(regex.0 - pad - 9 * cw, inner, 9 * cw, b);
+        let input = Rect(x + pad, inner, status.0.saturating_sub(x + 2 * pad), b);
+        FindBox {
+            outer: Rect(x, y, w, h),
+            input,
+            status,
+            regex,
+            up,
+            down,
+            close,
         }
     }
+    pub fn find_click(&mut self) {
+        let b = self.find_box();
+        let p = self.pointer;
+        self.dirty = true;
+        if !b.outer.contains(p) || b.close.contains(p) {
+            self.find = None;
+            return;
+        }
+        let Some(mut f) = self.find.take() else {
+            return;
+        };
+        if b.regex.contains(p) {
+            f.regex = !f.regex;
+            f.restart(&self.active().screen)
+        } else if b.up.contains(p) || b.down.contains(p) {
+            f.step(b.down.contains(p))
+        }
+        self.find = Some(f);
+        self.find_more()
+    }
+    /// Top left corner of the find input's caret, for the input method window.
+    pub fn find_caret(&self) -> Option<(u32, u32)> {
+        let f = self.find.as_ref()?;
+        let b = self.find_box();
+        let room = b.input.2 / self.cell.0;
+        let shown = cells(&f.query).min(room.saturating_sub(2));
+        Some((
+            b.input.0 + self.cell.0 / 2 + shown * self.cell.0,
+            b.input.1 + (b.input.3 - self.cell.1) / 2,
+        ))
+    }
     pub fn draw_find(&self, c: &mut Canvas) {
-        if let Some(f) = &self.find {
-            let y = self.find_y();
-            c.rect(0, y, c.width, c.ch, menu::PANEL);
-            let msg = if f.regex && f.pattern.is_none() {
-                self.lang.tr("Invalid regex", "正規表示式無效")
-            } else if f.query.is_empty() || f.scan.is_some() {
-                ""
-            } else if f.matches.is_empty() {
-                self.lang.tr("No matches", "找不到符合項目")
+        let Some(f) = &self.find else { return };
+        let th = self.theme();
+        let b = self.find_box();
+        let Rect(x, y, w, h) = b.outer;
+        c.shadow(x, y, w, h, th.dark);
+        c.boxed([x, y, w, h], self.px(7.), th.raised, th.border);
+        let small = self.px(5.);
+        let Rect(ix, iy, iw, ih) = b.input;
+        c.boxed([ix, iy, iw, ih], small, th.bg, th.accent);
+        let room = iw / c.cw;
+        if f.query.is_empty() {
+            let hint = if f.regex {
+                self.lang.tr("Regex", "正規表示式")
             } else {
-                ""
+                self.lang.tr("Find", "搜尋")
             };
-            c.text(
-                c.cw,
-                y,
-                &format!(
-                    "{}  {}  {msg}",
-                    if f.regex {
-                        self.lang.tr("Regex", "正規表示式")
-                    } else {
-                        self.lang.tr("Find", "搜尋")
-                    },
-                    f.query
-                ),
-                FG,
+            c.label(ix + c.cw / 2, iy, ih, &ellipsize(hint, room - 1), th.faint)
+        } else {
+            // Keep the end of a long query, where the caret is, in view.
+            let max = room.saturating_sub(2) as usize;
+            let mut shown = f.query.clone();
+            while cells(&shown) as usize > max {
+                shown.remove(0);
+            }
+            c.grid(ix + c.cw / 2, iy, ih, &shown, th.fg)
+        }
+        if let Some((cx, cy)) = self.find_caret() {
+            c.rect(
+                cx + 1,
+                cy + self.px(2.),
+                self.px(2.).max(1),
+                c.ch - self.px(4.),
+                th.accent,
             )
+        }
+        let (status, color) = if f.regex && f.pattern.is_none() {
+            (self.lang.tr("Invalid", "格式錯誤").to_string(), th.danger)
+        } else if let Some((at, total)) = f.status() {
+            (format!("{at} / {total}"), th.muted)
+        } else if f.query.is_empty() {
+            (String::new(), th.muted)
+        } else if f.scan.is_some() {
+            ("…".into(), th.muted)
+        } else {
+            (self.lang.tr("No matches", "無符合").to_string(), th.danger)
+        };
+        let Rect(sx, sy, sw, sh) = b.status;
+        let status = ellipsize(&status, sw / c.cw);
+        c.grid(sx + sw - cells(&status) * c.cw, sy, sh, &status, color);
+        let Rect(rx, ry, rw, rh) = b.regex;
+        if f.regex {
+            c.round(rx, ry, rw, rh, small, th.selection);
+        }
+        c.label(
+            rx + (rw - 2 * c.cw) / 2,
+            ry,
+            rh,
+            ".*",
+            if f.regex { th.fg } else { th.muted },
+        );
+        let hover = |r: Rect| r.contains(self.pointer);
+        for (r, kind) in [(b.up, 0), (b.down, 1), (b.close, 2)] {
+            let Rect(bx, by, bw, bh) = r;
+            if hover(r) {
+                c.round(bx, by, bw, bh, small, th.hover)
+            }
+            let (cx, cy) = (bx + bw / 2, by + bh / 2);
+            let s = (c.ch * 2 / 5).max(5);
+            let color = if hover(r) { th.fg } else { th.muted };
+            match kind {
+                0 => c.chevron(cx, cy, s, true, color),
+                1 => c.chevron(cx, cy, s, false, color),
+                _ => c.cross(cx, cy, s * 4 / 5, color),
+            }
         }
     }
 }
+pub struct FindBox {
+    pub outer: Rect,
+    pub input: Rect,
+    pub status: Rect,
+    pub regex: Rect,
+    pub up: Rect,
+    pub down: Rect,
+    pub close: Rect,
+}
+use bar::Rect;
 #[test]
 fn across() {
     let mut s = Screen::new(Size(4, 8), 20, String::new());
@@ -243,7 +403,27 @@ fn patterns() {
     f.restart(&s);
     f.batch(&s);
     assert_eq!(f.matches.len(), 4096);
-    f.matches.clear();
+    assert_eq!(f.status().unwrap(), (1, "4096+".into()));
+    f.at = 4095;
+    f.step(true);
     f.batch(&s);
     assert_eq!(f.matches[0].start.line, Line(40));
+    assert_eq!(f.status().unwrap().0, 4097);
+}
+#[test]
+fn counts() {
+    let mut s = Screen::new(Size(20, 10), 100, String::new());
+    s.feed(b"ab\r\nab ab\r\nxx\r\nab");
+    let mut f = Find {
+        query: "ab".into(),
+        ..Default::default()
+    };
+    f.restart(&s);
+    while f.scan.is_some() {
+        f.batch_rows(&s, 2)
+    }
+    assert_eq!(f.status().unwrap(), (1, "4".into()));
+    f.step(false);
+    assert_eq!(f.status().unwrap(), (4, "4".into()));
+    assert_eq!(f.visible(0, 1).count(), 3);
 }

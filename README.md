@@ -59,13 +59,15 @@ cargo run --locked --release
 
 Linux 本機建置的 `target/release/aconsole` 會使用建置機的 glibc，跨版本部署請使用 `target/dist/aconsole`。Windows 執行 `target/release/aconsole.exe`。預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
 
-點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單，方向鍵導覽。垂直分頁列的 ☰ 固定在最下方。Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。
+點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單面板。面板依分頁、編輯、檢視、設定、說明分組，右側顯示快捷鍵，已開啟的狀態會打勾；上下鍵移動，左右鍵跳到上一組或下一組，帶 › 的項目按右鍵或 Enter 展開子選單，Esc 或左鍵返回。「縮放」列可直接點 − 與 +，點百分比還原。開啟「常駐選單列」時，Ctrl+Shift+M 改為開啟選單列的「檔案」。垂直分頁列的 ☰ 固定在最下方。
+
+Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。滑鼠移到分頁上會出現 ×，點它或用中鍵點分頁即可關閉該分頁。分頁寬度會隨數量縮放，放不下時分頁列右側顯示 ‹ N ›，點左半或右半捲動。介面配色取自終端機配色，淺色主題也適用。
 
 終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若已設定 `mouse.right_click = "paste"`，右鍵仍會貼上，Ctrl+Shift+右鍵則開啟選單。前景程式啟用滑鼠回報時，按住 Shift 再點右鍵可使用本機設定。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
 
 ## 圖形設定
 
-按 **Ctrl+Shift+M**，選「設定 → 偏好設定」。也可連按兩次左方向鍵再按 Enter。偏好設定預設沒有專用快捷鍵，可在「快捷鍵」頁修改，或在 TOML 的 `[keys]` 加入 `settings = "F9"`。
+按 **Ctrl+Shift+M**，在面板的設定組選「偏好設定」。也可連按兩次左方向鍵再按 Enter。偏好設定預設沒有專用快捷鍵，可在「快捷鍵」頁修改，或在 TOML 的 `[keys]` 加入 `settings = "F9"`。
 
 九個分類涵蓋一般、啟動設定、快捷鍵、分頁、字型與游標、色彩、滑鼠與捲動、剪貼簿和資源。欄位標題可用滑鼠查看 TOML 名稱。設定頁開啟時，原本的工作階段會繼續執行。
 
@@ -90,7 +92,7 @@ aconsole --profile dev -e git status --short
 | 直通前景程式 | Ctrl+Shift+F12，再按一次退出。選單以括號標記暫停攔截的鍵位 |
 | 複製選取文字 | Ctrl+Shift+C，或 Ctrl+Shift+1、2、3 分別選用純文字、ANSI、HTML |
 | 複製分頁含回捲 | Ctrl+Shift+D |
-| 搜尋 | Ctrl+Shift+F，Ctrl+R 切換正規表示式。Enter、Shift+Enter 導覽，Esc 離開 |
+| 搜尋 | Ctrl+Shift+F 開啟右上角搜尋框，顯示目前位置與總數，畫面上的其他結果會一併標示。Ctrl+R 或點 .* 切換正規表示式。Enter、Shift+Enter 或點 ↑ ↓ 導覽，Esc 或點 × 離開 |
 | 顯示及開啟連結 | 按住 Ctrl 移到連結上查看目的地，Ctrl 加左鍵開啟 HTTP 或 HTTPS |
 | 縮放 | Ctrl 加滾輪，前景程式接管滑鼠時加按 Shift。Ctrl+0 還原 |
 | 全螢幕與診斷 | F11 切換全螢幕。Ctrl+Shift+I 顯示或隱藏用量與峰值 |

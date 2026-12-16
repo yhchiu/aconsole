@@ -47,7 +47,7 @@ public static class CopyDesktop {
         var h = GetForegroundWindow();
         var size = new int[4];
         if (!SetWindowPos(h, IntPtr.Zero, 12, 12, 0, 0, 5) || !GetClientRect(h, size) ||
-            size[2] != columns * 12 || size[3] != 19 * 24)
+            size[2] != columns * 12 + 20 || size[3] != 18 * 24 + 34 + 12)
             throw new Exception("Expected a 100% scale desktop with 12 x 24 cells");
     }
     static void Key(int k, bool up) {
@@ -73,7 +73,7 @@ public static class CopyDesktop {
         Thread.Sleep(90);
     }
     public static void TripleClick() {
-        Move(115, 60);
+        Move(125, 76);
         for (int i = 0; i < 3; i++) {
             mouse_event(2, 0, 0, 0, UIntPtr.Zero);
             Thread.Sleep(20);
@@ -148,17 +148,19 @@ function Test-Selection($width) {
     if ($value -cne $all) { throw 'Copy tab mismatch' }
 
     # Start in the left half of a cell and finish in the right half (reverse for a backwards drag).
-    $end = [math]::Floor(160 / $width) * 24 + 36
+    # The terminal starts 10 px from the left and 40 px from the top (a 34 px tab bar
+    # and 6 px of padding); y is the middle of a 24 px row.
+    $end = [math]::Floor(160 / $width) * 24 + 52
     $last = $end + 24 + 24 * [math]::Ceiling(80 / $width)
-    Assert-Drag 2 36 ((160 % $width) * 12 + 10) $end $long 'soft wrap'
-    $x = (78 % $width) * 12 + 2
-    $y = [math]::Floor(78 / $width) * 24 + 36
-    $toX = (81 % $width) * 12 + 10
-    $toY = [math]::Floor(81 / $width) * 24 + 36
+    Assert-Drag 12 52 ((160 % $width) * 12 + 20) $end $long 'soft wrap'
+    $x = (78 % $width) * 12 + 12
+    $y = [math]::Floor(78 / $width) * 24 + 52
+    $toX = (81 % $width) * 12 + 20
+    $toY = [math]::Floor(81 / $width) * 24 + 52
     Assert-Drag $x $y $toX $toY '8901' 'forward'
     Assert-Drag $toX $toY $x $y '8901' 'backward'
-    Assert-Drag 2 ($end + 24) 10 $last ($row + $lf + 'B') 'hard break'
-    Assert-Drag 2 36 10 $last $all 'all lines'
+    Assert-Drag 12 ($end + 24) 20 $last ($row + $lf + 'B') 'hard break'
+    Assert-Drag 12 52 20 $last $all 'all lines'
     Assert-Focus
     [CopyDesktop]::TripleClick()
     if ((Read-Copy '1') -cne $long) { throw 'Triple click mismatch' }

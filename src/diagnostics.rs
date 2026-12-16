@@ -70,14 +70,36 @@ impl App {
             *next = Some(next.map_or(at, |n| n.min(at)))
         }
     }
+    /// Resource usage in a floating panel at the top left of the terminal.
     pub fn draw_stats(&self, c: &mut Canvas) {
-        for (i, line) in self.stats.lines.iter().enumerate() {
-            let y = (i as u32 + 2) * c.ch;
-            if y >= c.height {
-                break;
-            }
-            c.rect(0, y, c.width, c.ch, menu::PANEL);
-            c.text(c.cw, y, line, FG)
+        if self.stats.lines.is_empty() {
+            return;
+        }
+        let th = self.theme();
+        let (ox, oy, _, _) = self.margins();
+        let pad = self.px(8.);
+        let room = (self.size.0 as u32).saturating_sub(2);
+        let width = self
+            .stats
+            .lines
+            .iter()
+            .map(|l| draw::cells(l))
+            .max()
+            .unwrap_or(0)
+            .min(room);
+        let rows = (self.stats.lines.len() as u32).min(self.size.1 as u32);
+        let (x, y) = (ox + c.cw, oy + c.ch);
+        let (w, h) = (width * c.cw + 2 * pad, rows * c.ch + 2 * pad);
+        c.shadow(x, y, w, h, th.dark);
+        c.boxed([x, y, w, h], self.px(7.), th.raised, th.border);
+        for (i, line) in self.stats.lines.iter().take(rows as usize).enumerate() {
+            let color = if i == 0 { th.fg } else { th.muted };
+            c.text(
+                x + pad,
+                y + pad + i as u32 * c.ch,
+                &draw::ellipsize(line, width),
+                color,
+            )
         }
     }
 }

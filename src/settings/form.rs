@@ -1,6 +1,6 @@
 use super::*;
 use aconsole::draft::{Draft, SaveError};
-use egui::{Color32, RichText, Ui};
+use egui::{RichText, Ui};
 use std::path::Path;
 use toml::Value;
 
@@ -282,7 +282,10 @@ impl Form {
             ui.horizontal(|ui| {
                 ui.heading(l.tr("Settings", "設定"));
                 if self.modified {
-                    ui.label(RichText::new(l.tr("Unsaved", "尚未儲存")).color(Color32::LIGHT_BLUE));
+                    ui.label(
+                        RichText::new(l.tr("Unsaved", "尚未儲存"))
+                            .color(ui.visuals().hyperlink_color),
+                    );
                 }
                 ui.add(egui::Label::new(path.display().to_string()).truncate());
             });
@@ -290,7 +293,7 @@ impl Form {
         egui::TopBottomPanel::bottom("bottom").show(ctx, |ui| {
             ui.add_space(5.);
             if let Some(e) = &self.error {
-                ui.colored_label(Color32::LIGHT_RED, e);
+                ui.colored_label(ui.visuals().error_fg_color, e);
             } else if let Some(e) = &self.validation {
                 let detail = if e.contains("TOML parse error") {
                     e.lines().next().unwrap_or(e)
@@ -298,7 +301,7 @@ impl Form {
                     e
                 };
                 ui.colored_label(
-                    Color32::LIGHT_RED,
+                    ui.visuals().error_fg_color,
                     format!(
                         "{} — {}",
                         l.tr("Check settings", "請檢查設定"),
@@ -307,7 +310,7 @@ impl Form {
                 );
             } else if self.external {
                 ui.colored_label(
-                    Color32::YELLOW,
+                    ui.visuals().warn_fg_color,
                     l.tr(
                         "Files changed on disk. Reload to see the latest values.",
                         "設定檔已異動，重新載入可查看最新內容。",
@@ -320,7 +323,7 @@ impl Form {
                     .add_enabled(
                         ok,
                         egui::Button::new(l.tr("Save   Ctrl+S", "儲存   Ctrl+S"))
-                            .fill(Color32::from_rgb(26, 89, 154)),
+                            .fill(ui.visuals().selection.bg_fill),
                     )
                     .clicked()
                     || ok && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))

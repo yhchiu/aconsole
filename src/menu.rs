@@ -1,5 +1,5 @@
 use super::*;
-pub const PANEL: Rgb = [35, 44, 58];
+use bar::Rect;
 pub const HEAD: [(&str, &str); 6] = [
     ("File", "檔案"),
     ("Edit", "編輯"),
@@ -8,22 +8,42 @@ pub const HEAD: [(&str, &str); 6] = [
     ("Settings", "設定"),
     ("Help", "說明"),
 ];
+/// The menu opened from the ☰ button.
+pub const PANEL: usize = 11;
+/// One open list: the root menu or a submenu cascading from it.
+pub struct Level {
+    pub items: Vec<String>,
+    pub at: usize,
+    /// Anchor point; the list opens below and to the right of it unless
+    /// `up` or `left` say it grows the other way.
+    pub x: u32,
+    pub y: u32,
+    pub up: bool,
+    pub left: bool,
+}
 pub struct Menu {
     pub id: u64,
     pub root: usize,
-    pub x: u32,
-    pub y: u32,
-    pub at: usize,
-    pub parent: Option<(usize, usize)>,
-    pub items: Vec<String>,
+    pub levels: Vec<Level>,
+}
+impl Menu {
+    pub fn panel(&self) -> bool {
+        self.root == PANEL
+    }
+    fn top(&self) -> &Level {
+        self.levels.last().unwrap()
+    }
+    fn top_mut(&mut self) -> &mut Level {
+        self.levels.last_mut().unwrap()
+    }
 }
 fn entries(n: usize, c: &Config) -> Vec<String> {
     match n {
-        0 => "new_tab profiles close_tab",
-        1 | 9 => "copy formats paste select_all search copy_screen copy_tab clear_scrollback",
+        0 => "new_tab profiles - close_tab",
+        1 | 9 => "copy formats paste - select_all search - copy_screen copy_tab - clear_scrollback",
         10 => "copy_plain copy_ansi copy_html",
-        8 => "new_tab rename_tab set_tab_color copy_screen copy_tab close_tab close_other_tabs",
-        3 => "previous_tab next_tab numbers rename_tab set_tab_color close_other_tabs",
+        8 => "new_tab rename_tab set_tab_color - copy_screen copy_tab - close_tab close_other_tabs",
+        3 => "previous_tab next_tab numbers - rename_tab set_tab_color - close_other_tabs",
         6 => {
             return c
                 .profiles
@@ -32,37 +52,129 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
                 .collect();
         }
         7 => return (1..=19).map(|i| format!("select_tab.{i}")).collect(),
-        2 => "zoom_in zoom_out zoom_reset fullscreen",
-        4 => "settings show_config_path toggle_passthrough",
-        5 => "diagnostics about",
+        2 => "zoom_in zoom_out zoom_reset - fullscreen",
+        4 => "settings show_config_path - toggle_passthrough",
+        5 => "diagnostics - about",
+        PANEL => {
+            "new_tab profiles menu_tabs close_tab - copy paste search menu_edit - zoom fullscreen \
+             - settings show_config_path toggle_passthrough - diagnostics about"
+        }
         _ => "",
     }
     .split_whitespace()
     .map(String::from)
     .collect()
 }
-impl Menu {
-    fn layout(&self, ext: PhysicalSize<u32>, cw: u32, ch: u32) -> (u32, u32, u32, usize, usize) {
-        let width = (cw * 46).min(ext.width);
-        let count = self
-            .items
-            .len()
-            .min((ext.height / ch).saturating_sub(1).max(1) as usize);
-        (
-            self.x.min(ext.width - width),
-            self.y.min(ext.height.saturating_sub(count as u32 * ch)),
-            width,
-            self.at.saturating_sub(count.saturating_sub(1)),
-            count,
-        )
-    }
+fn submenu(k: &str) -> Option<usize> {
+    Some(match k {
+        "profiles" => 6,
+        "numbers" => 7,
+        "formats" => 10,
+        "menu_edit" => 1,
+        "menu_tabs" => 3,
+        _ => return None,
+    })
+}
+/// Where a level is drawn: its box and the rows that fit in it.
+pub struct Place {
+    pub area: Rect,
+    /// Item index and its row; separators included.
+    pub rows: Vec<(usize, Rect)>,
 }
 impl App {
+    fn row_height(&self) -> u32 {
+        self.cell.1 + self.px(8.)
+    }
+    fn sep_height(&self) -> u32 {
+        self.px(9.)
+    }
+    fn level_width(&self, l: &Level) -> u32 {
+        let cw = self.cell.0;
+        let widest = l
+            .items
+            .iter()
+            .map(|k| {
+                let extra = match k.as_str() {
+                    "zoom" => 13,
+                    k if submenu(k).is_some() => 3,
+                    k => cells(&self.c.shortcut_label(k, self.active().pass)) + 3,
+                };
+                cells(&self.c.label(k, self.lang)) + extra + 5
+            })
+            .max()
+            .unwrap_or(0);
+        (widest.max(22) * cw).min(self.extent.width)
+    }
+    pub fn place(&self, l: &Level) -> Place {
+        let ext = self.extent;
+        let pad = self.px(5.);
+        let (rh, sh) = (self.row_height(), self.sep_height());
+        let size = |k: &String| if k == "-" { sh } else { rh };
+        let w = self.level_width(l);
+        let full: u32 = l.items.iter().map(size).sum::<u32>() + 2 * pad;
+        let room = ext.height.saturating_sub(self.px(8.)).max(rh + 2 * pad);
+        let h = full.min(room);
+        // Scroll just enough to keep the current item in view.
+        let mut start = 0;
+        let fits = |start: usize| {
+            let mut used = 2 * pad;
+            let mut last = start;
+            for (i, k) in l.items.iter().enumerate().skip(start) {
+                used += size(k);
+                if used > h {
+                    break;
+                }
+                last = i;
+            }
+            last
+        };
+        while start < l.at && fits(start) < l.at {
+            start += 1
+        }
+        let x = if l.left { l.x.saturating_sub(w) } else { l.x };
+        let y = if l.up { l.y.saturating_sub(h) } else { l.y };
+        let x = x.min(ext.width.saturating_sub(w));
+        let y = y.min(ext.height.saturating_sub(h));
+        let mut rows = vec![];
+        let mut top = y + pad;
+        for (i, k) in l.items.iter().enumerate().skip(start) {
+            let s = size(k);
+            if top + s > y + h - pad {
+                break;
+            }
+            rows.push((i, Rect(x, top, w, s)));
+            top += s
+        }
+        Place {
+            area: Rect(x, y, w, h),
+            rows,
+        }
+    }
+    /// Menu bar headings, sized to their labels.
+    pub fn headings(&self) -> Vec<Rect> {
+        let (cw, h) = (self.cell.0, self.menu_bar());
+        let mut x = self.px(6.);
+        HEAD.iter()
+            .map(|(en, zh)| {
+                let w = (cells(self.lang.tr(en, zh)) + 2) * cw;
+                let r = Rect(x, 0, w, h);
+                x += w;
+                r
+            })
+            .collect()
+    }
+    fn heading_bar(&self) -> bool {
+        self.c.ui.show_menu_bar || self.menu.as_ref().is_some_and(|m| m.root < 6)
+    }
     pub fn enabled(&self, k: &str) -> bool {
-        if k == "profiles" && self.c.profiles.is_empty()
+        if k == "-"
+            || k == "profiles" && self.c.profiles.is_empty()
             || ordinal(k).is_some_and(|i| i >= self.tabs.len())
         {
             return false;
+        }
+        if matches!(k, "menu_edit" | "menu_tabs" | "zoom") {
+            return true;
         }
         let t = self.active();
 
@@ -73,22 +185,116 @@ impl App {
             t.budget.used > 0,
         )
     }
-    pub fn popup(&mut self, n: usize, x: u32, y: u32) {
+    fn checked(&self, k: &str) -> bool {
+        match k {
+            "fullscreen" => self
+                .window
+                .as_ref()
+                .is_some_and(|w| w.fullscreen().is_some()),
+            "diagnostics" => self.stats.next.is_some(),
+            "toggle_passthrough" => self.active().pass,
+            _ => false,
+        }
+    }
+    fn level(&self, n: usize, x: u32, y: u32, up: bool, left: bool) -> Level {
         let items = entries(n, &self.c);
         let at = items.iter().position(|k| self.enabled(k)).unwrap_or(0);
+        Level {
+            items,
+            at,
+            x,
+            y,
+            up,
+            left,
+        }
+    }
+    pub fn popup(&mut self, n: usize, x: u32, y: u32) {
+        self.open(n, x, y, false, false)
+    }
+    fn open(&mut self, n: usize, x: u32, y: u32, up: bool, left: bool) {
+        let l = self.level(n, x, y, up, left);
         self.menu = Some(Menu {
             id: self.active().id,
             root: n,
-            x,
-            y,
-            items,
-            at,
-            parent: None,
+            levels: vec![l],
         });
+        self.hover_hit = None;
         self.dirty = true
     }
     pub fn heading(&mut self, n: usize) {
-        self.popup(n, n as u32 * 9 * self.cell.0, self.cell.1)
+        let r = self.headings()[n];
+        let y = self.menu_bar().max(self.cell.1);
+        self.popup(n, r.0, y)
+    }
+    /// Open the ☰ panel next to its button, or close it when already open.
+    pub fn open_panel(&mut self) {
+        if self.menu.as_ref().is_some_and(Menu::panel) {
+            self.menu = None;
+            self.dirty = true;
+            return;
+        }
+        let bar = self.bar();
+        let Some(&(_, Rect(x, y, w, h))) = bar.slots.iter().find(|(h, _)| *h == bar::Hit::Menu)
+        else {
+            return;
+        };
+        let gap = self.px(4.);
+        match self.c.tabs.position.as_str() {
+            "bottom" => self.open(PANEL, x + w, y.saturating_sub(gap), true, true),
+            "left" => self.open(PANEL, x + w + gap, y + h, true, false),
+            "right" => self.open(PANEL, x.saturating_sub(gap), y + h, true, true),
+            _ => self.open(PANEL, x + w, y + h + gap, false, true),
+        }
+    }
+    pub fn show_menu(&mut self) {
+        if self.c.ui.show_menu_bar {
+            self.heading(0)
+        } else {
+            self.open_panel()
+        }
+    }
+    /// Open the submenu of the current item of the deepest level.
+    fn cascade(&mut self, m: &mut Menu) -> bool {
+        let l = m.top();
+        let Some(k) = l.items.get(l.at) else {
+            return false;
+        };
+        let Some(n) = submenu(k) else { return false };
+        if !self.enabled(k) {
+            return true;
+        }
+        let place = self.place(l);
+        let Some(&(_, row)) = place.rows.iter().find(|(i, _)| *i == l.at) else {
+            return true;
+        };
+        let pad = self.px(5.);
+        let mut child = self.level(n, 0, row.1.saturating_sub(pad), false, false);
+        let w = self.level_width(&child);
+        let Rect(px, _, pw, _) = place.area;
+        if px + pw + w <= self.extent.width || px < w {
+            child.x = px + pw - self.px(2.);
+        } else {
+            child.x = px + self.px(2.);
+            child.left = true;
+        }
+        m.levels.push(child);
+        true
+    }
+    /// Move the panel's current item to the first one of the next or previous group.
+    fn jump_group(&self, l: &mut Level, forward: bool) {
+        let starts: Vec<usize> = (0..l.items.len())
+            .filter(|&i| l.items[i] != "-" && (i == 0 || l.items[i - 1] == "-"))
+            .collect();
+        let group = starts.iter().rposition(|&s| s <= l.at).unwrap_or(0);
+        let len = starts.len();
+        for step in 1..=len {
+            let g = (group + if forward { step } else { len * step - step }) % len;
+            let end = starts.get(g + 1).copied().unwrap_or(l.items.len());
+            if let Some(i) = (starts[g]..end).find(|&i| self.enabled(&l.items[i])) {
+                l.at = i;
+                return;
+            }
+        }
     }
     pub fn navigate(&mut self, k: &str) {
         let Some(mut m) = self.menu.take() else {
@@ -99,54 +305,105 @@ impl App {
             return;
         }
         match k {
-            "right" | "enter"
-                if m.items
-                    .get(m.at)
-                    .is_some_and(|a| matches!(a.as_str(), "profiles" | "numbers" | "formats")) =>
-            {
-                let n = match m.items[m.at].as_str() {
-                    "profiles" => 6,
-                    "numbers" => 7,
-                    _ => 10,
-                };
-                if !self.enabled(&m.items[m.at]) {
-                    self.menu = Some(m);
-                    return;
-                }
-                self.popup(n, m.x, m.y);
-                self.menu.as_mut().unwrap().parent = Some((m.root, m.at));
-                return;
-            }
-            "escape" | "left" if m.parent.is_some() => {
-                let (n, at) = m.parent.unwrap();
-                self.popup(n, m.x, m.y);
-                self.menu.as_mut().unwrap().at = at;
-                return;
+            "right" | "enter" if self.cascade(&mut m) => {}
+            "escape" | "left" if m.levels.len() > 1 => {
+                m.levels.pop();
             }
             "escape" => return,
             "left" | "right" if m.root < 6 => {
                 self.heading((m.root + if k == "left" { 5 } else { 1 }) % 6);
                 return;
             }
+            "left" | "right" if m.panel() => {
+                let mut l = m.levels.pop().unwrap();
+                self.jump_group(&mut l, k == "right");
+                m.levels.push(l);
+            }
             "up" | "down" => {
-                let len = m.items.len();
+                let enabled: Vec<bool> = m.top().items.iter().map(|k| self.enabled(k)).collect();
+                let l = m.top_mut();
+                let len = l.items.len();
                 for _ in 0..len {
-                    m.at = (m.at + if k == "up" { len - 1 } else { 1 }) % len;
-                    if self.enabled(&m.items[m.at]) {
+                    l.at = (l.at + if k == "up" { len - 1 } else { 1 }) % len;
+                    if enabled[l.at] {
                         break;
                     }
                 }
             }
             "enter" => {
-                if let Some(a) = m.items.get(m.at)
-                    && self.enabled(a)
+                let l = m.top();
+                if let Some(a) = l.items.get(l.at).cloned()
+                    && self.enabled(&a)
                 {
-                    self.act(a);
+                    if a == "zoom" {
+                        self.act("zoom_reset");
+                        self.menu = Some(m);
+                        return;
+                    }
+                    self.act(&a);
                     return;
                 }
             }
             _ => (),
         }
+        self.menu = Some(m)
+    }
+    /// The deepest open level under the pointer and the item row there.
+    fn under(&self) -> Option<(usize, Option<(usize, Rect)>)> {
+        let m = self.menu.as_ref()?;
+        m.levels.iter().enumerate().rev().find_map(|(d, l)| {
+            let p = self.place(l);
+            p.area.contains(self.pointer).then(|| {
+                (
+                    d,
+                    p.rows.into_iter().find(|(_, r)| r.contains(self.pointer)),
+                )
+            })
+        })
+    }
+    /// The three parts of the zoom row: zoom out, the reset label, zoom in.
+    fn zoom_zones(&self, row: Rect) -> [(Rect, &'static str); 3] {
+        let (cw, _) = self.cell;
+        let Rect(x, y, w, h) = row;
+        let right = x + w - cw;
+        let plus = Rect(right - 3 * cw, y, 3 * cw, h);
+        let pct = Rect(plus.0 - 6 * cw, y, 6 * cw, h);
+        let minus = Rect(pct.0 - 3 * cw, y, 3 * cw, h);
+        [(minus, "zoom_out"), (pct, "zoom_reset"), (plus, "zoom_in")]
+    }
+    /// Track the pointer over open menus: highlight, cascade and switch headings.
+    pub fn menu_hover(&mut self) {
+        let Some(m) = self.menu.take() else {
+            return;
+        };
+        if m.root < 6
+            && self.pointer.1 < self.menu_bar().max(1)
+            && let Some(n) = self
+                .headings()
+                .iter()
+                .position(|r| r.contains(self.pointer))
+            && n != m.root
+        {
+            return self.heading(n);
+        }
+        let before = (m.levels.len(), m.top().at, self.hover_hit);
+        self.menu = Some(m);
+        let under = self.under();
+        let mut m = self.menu.take().unwrap();
+        if let Some((d, Some((i, _)))) = under {
+            let k = m.levels[d].items[i].clone();
+            if self.enabled(&k) && (m.levels[d].at != i || m.levels.len() == d + 1) {
+                m.levels.truncate(d + 1);
+                m.levels[d].at = i;
+                self.cascade(&mut m);
+            }
+        }
+        if before != (m.levels.len(), m.top().at, self.hover_hit) {
+            self.dirty = true
+        }
+        // Repaint the zoom controls as the pointer moves between them.
+        self.dirty |=
+            under.is_some_and(|(d, r)| r.is_some_and(|(i, _)| m.levels[d].items[i] == "zoom"));
         self.menu = Some(m)
     }
     pub fn click(&mut self, button: MouseButton, down: bool) {
@@ -177,84 +434,196 @@ impl App {
             }
             return;
         }
-        let (x, y) = self.pointer;
-        let (cw, ch) = self.cell;
-        if y < ch && (self.c.ui.show_menu_bar || self.menu.as_ref().is_some_and(|m| m.root < 6)) {
-            let n = (x / (9 * cw)) as usize;
-            if n < 6 {
+        if self.menu.is_some() {
+            return self.menu_click(button);
+        }
+        if self.heading_bar() && self.pointer.1 < self.menu_bar() {
+            if let Some(n) = self
+                .headings()
+                .iter()
+                .position(|r| r.contains(self.pointer))
+            {
                 self.heading(n)
-            } else {
-                self.menu = None;
-                self.dirty = true
             }
             return;
         }
-        if let Some(m) = &mut self.menu {
-            let (left, top, w, start, count) = m.layout(self.extent, cw, ch);
-            if button == MouseButton::Left
-                && x >= left
-                && x < left + w
-                && y >= top
-                && y < top + ch * count as u32
-            {
-                m.at = start + ((y - top) / ch) as usize;
+        if self.bar().area.contains(self.pointer) {
+            return self.bar_click(button);
+        }
+        self.press(button)
+    }
+    fn menu_click(&mut self, button: MouseButton) {
+        self.dirty = true;
+        match self.under() {
+            Some((d, Some((i, row)))) if button == MouseButton::Left => {
+                let mut m = self.menu.take().unwrap();
+                m.levels.truncate(d + 1);
+                m.levels[d].at = i;
+                let k = m.levels[d].items[i].clone();
+                if k == "zoom" {
+                    if let Some((_, a)) = self
+                        .zoom_zones(row)
+                        .into_iter()
+                        .find(|(r, _)| r.contains(self.pointer))
+                    {
+                        self.act(a)
+                    }
+                    self.menu = Some(m);
+                    return;
+                }
+                if !self.enabled(&k) {
+                    self.menu = Some(m);
+                    return;
+                }
+                self.menu = Some(m);
                 self.navigate("enter")
-            } else {
+            }
+            // Clicks on an open menu's frame or a separator keep it open.
+            Some(_) => (),
+            None => {
+                let panel = self.menu.as_ref().is_some_and(Menu::panel);
+                let heading = self.heading_bar() && self.pointer.1 < self.menu_bar();
                 self.menu = None;
-                self.dirty = true
+                if heading
+                    && let Some(n) = self
+                        .headings()
+                        .iter()
+                        .position(|r| r.contains(self.pointer))
+                {
+                    return self.heading(n);
+                }
+                // A click on ☰ closes its panel instead of opening it again.
+                if !panel
+                    && self.bar().area.contains(self.pointer)
+                    && self.hit() == Some(bar::Hit::Menu)
+                {
+                    self.open_panel()
+                }
             }
-        } else {
-            if self.bar().area.contains(self.pointer) {
-                return self.bar_click(button);
-            }
-            self.press(button)
         }
     }
     pub fn draw_menu(&self, c: &mut Canvas) {
+        let th = self.theme();
         let (cw, ch) = self.cell;
-        if self.c.ui.show_menu_bar || self.menu.as_ref().is_some_and(|m| m.root < 6) {
-            c.rect(0, 0, c.width, ch, PANEL);
-            for (i, (en, zh)) in HEAD.iter().enumerate() {
-                let x = i as u32 * cw * 9;
-                if self.menu.as_ref().is_some_and(|m| m.root == i) {
-                    c.rect(x, 0, 9 * cw, ch, ACTIVE)
+        if self.heading_bar() {
+            let h = self.menu_bar().max(ch);
+            c.rect(0, 0, c.width, h, th.bar);
+            c.rect(
+                0,
+                h - self.px(1.).max(1),
+                c.width,
+                self.px(1.).max(1),
+                th.border,
+            );
+            for (i, (r, (en, zh))) in self.headings().into_iter().zip(HEAD).enumerate() {
+                let open = self.menu.as_ref().is_some_and(|m| m.root == i);
+                let over =
+                    r.contains(self.pointer) && self.menu.as_ref().is_none_or(|m| m.root < 6);
+                if open || over {
+                    let inset = self.px(3.);
+                    c.round(
+                        r.0,
+                        r.1 + inset,
+                        r.2,
+                        h.saturating_sub(2 * inset),
+                        self.px(5.),
+                        if open { th.selection } else { th.hover },
+                    )
                 }
-                c.text(x + cw, 0, self.lang.tr(en, zh), FG);
+                c.label(r.0 + cw, 0, h, self.lang.tr(en, zh), th.fg);
             }
         }
-        if let Some(m) = &self.menu {
-            let (x, y, w, start, count) = m.layout(self.extent, cw, ch);
-            for (i, k) in m.items.iter().enumerate().skip(start).take(count) {
-                let top = y + (i - start) as u32 * ch;
-                c.rect(x, top, w, ch, if i == m.at { ACTIVE } else { PANEL });
-                let color = if self.enabled(k) { FG } else { [133, 141, 155] };
-                let key = self.c.shortcut(k, self.active().pass);
-                c.text(x + cw, top, &self.c.label(k, self.lang), color);
-                c.text(
-                    x + w.saturating_sub((key.len() + 2) as u32 * cw),
-                    top,
-                    &key,
+        let Some(m) = &self.menu else { return };
+        let pass = self.active().pass;
+        let deepest = m.levels.len() - 1;
+        for (d, l) in m.levels.iter().enumerate() {
+            let p = self.place(l);
+            let Rect(x, y, w, h) = p.area;
+            c.shadow(x, y, w, h, th.dark);
+            c.boxed([x, y, w, h], self.px(7.), th.raised, th.border);
+            let rows: Vec<(usize, Rect)> = p.rows;
+            for &(i, Rect(rx, ry, rw, rh)) in &rows {
+                let k = &l.items[i];
+                if k == "-" {
+                    c.rect(
+                        rx + cw,
+                        ry + rh / 2,
+                        rw - 2 * cw,
+                        self.px(1.).max(1),
+                        th.border,
+                    );
+                    continue;
+                }
+                let enabled = self.enabled(k);
+                let current = i == l.at && enabled;
+                if current {
+                    let inset = self.px(4.);
+                    c.round(
+                        rx + inset,
+                        ry + 1,
+                        rw - 2 * inset,
+                        rh - 2,
+                        self.px(5.),
+                        if d == deepest { th.selection } else { th.hover },
+                    )
+                }
+                let color = if enabled { th.fg } else { th.faint };
+                if self.checked(k) {
+                    c.check(rx + cw * 3 / 4, ry + rh / 2 - cw / 2, cw, th.accent)
+                }
+                c.label(
+                    rx + 2 * cw + cw / 4,
+                    ry,
+                    rh,
+                    &self.c.label(k, self.lang),
                     color,
                 );
+                if k == "zoom" {
+                    let pct = (self.c.font.size / self.base * 100.).round() as u32;
+                    for (r, a) in self.zoom_zones(Rect(rx, ry, rw, rh)) {
+                        let over = r.contains(self.pointer);
+                        if over {
+                            c.round(r.0, r.1 + 3, r.2, r.3 - 6, self.px(4.), th.hover)
+                        }
+                        let (cx, cy) = (r.0 + r.2 / 2, r.1 + r.3 / 2);
+                        let col = if over { th.fg } else { th.muted };
+                        match a {
+                            "zoom_out" => c.rect(cx - cw / 2, cy, cw, self.px(1.5).max(1), col),
+                            "zoom_in" => c.plus(cx, cy, cw, col),
+                            _ => {
+                                let s = format!("{pct}%");
+                                c.grid(cx - cells(&s) * cw / 2, r.1, r.3, &s, col)
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if submenu(k).is_some() {
+                    c.label(rx + rw - 2 * cw, ry, rh, "›", color);
+                    continue;
+                }
+                let key = self.c.shortcut_label(k, pass);
+                if !key.is_empty() {
+                    c.grid(
+                        rx + rw - (cells(&key) + 1) * cw - cw / 2,
+                        ry,
+                        rh,
+                        &key,
+                        if enabled { th.muted } else { th.faint },
+                    )
+                }
+            }
+            // Mark lists that continue beyond the visible rows.
+            if let (Some((first, _)), Some((last, _))) = (rows.first(), rows.last()) {
+                if *first > 0 {
+                    c.chevron(x + w / 2, y + self.px(4.), cw * 2 / 3, true, th.muted)
+                }
+                if *last + 1 < l.items.len() {
+                    c.chevron(x + w / 2, y + h - self.px(5.), cw * 2 / 3, false, th.muted)
+                }
             }
         }
     }
-}
-#[test]
-fn clamp() {
-    let m = Menu {
-        id: 1,
-        root: 2,
-        x: 600,
-        y: 200,
-        at: 0,
-        parent: None,
-        items: entries(2, &Config::safe()),
-    };
-    assert_eq!(
-        m.layout(PhysicalSize::new(600, 200), 10, 20),
-        (140, 120, 460, 0, 4)
-    );
 }
 #[test]
 fn edits() {
@@ -266,10 +635,36 @@ fn edits() {
 fn edit_actions() {
     let c = Config::safe();
     assert_eq!(entries(1, &c), entries(9, &c));
-    for i in 0..=10 {
+    for i in (0..=10).chain([PANEL]) {
         for k in entries(i, &c) {
-            assert!(!c.label(&k, Lang(true)).is_empty())
+            if k != "-" {
+                assert!(!c.label(&k, Lang(true)).is_empty(), "{k}")
+            }
         }
+    }
+}
+#[test]
+fn panel_reaches_everything_in_the_headings() {
+    let c = Config::safe();
+    let mut all: Vec<String> = entries(PANEL, &c);
+    for k in entries(PANEL, &c) {
+        if let Some(n) = submenu(&k) {
+            all.extend(entries(n, &c))
+        }
+        if k == "zoom" {
+            all.extend(["zoom_in", "zoom_out", "zoom_reset"].map(String::from))
+        }
+    }
+    for n in 0..6 {
+        for k in entries(n, &c) {
+            assert!(all.contains(&k), "{k}")
+        }
+    }
+    // Separators never start, end or double up in a list.
+    for n in (0..=10).chain([PANEL]) {
+        let e = entries(n, &c);
+        assert!(e.first().is_none_or(|k| k != "-") && e.last().is_none_or(|k| k != "-"));
+        assert!(e.windows(2).all(|w| w != ["-", "-"]));
     }
 }
 
@@ -279,6 +674,7 @@ fn preferences_leave_profile_shortcuts_available() {
         Config::parse("[profiles.demo]\nprogram='sh'\n[keys.new_tab_profile]\ndemo='Ctrl+Shift+P'")
             .unwrap();
     assert!(entries(4, &c).iter().any(|s| s == "settings"));
+    assert!(entries(PANEL, &c).iter().any(|s| s == "settings"));
     assert_eq!(c.shortcut("settings", false), "");
     assert_eq!(c.shortcut("new_tab_profile.demo", false), "ctrl+shift+p");
     let c = Config::parse("[keys]\nsettings='F9'").unwrap();

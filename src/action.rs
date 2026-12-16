@@ -36,6 +36,33 @@ impl Config {
             })
             .unwrap_or_default()
     }
+    /// A shortcut for display, such as "Ctrl+Shift+T" or "(Ctrl+=)".
+    pub fn shortcut_label(&self, key: &str, pass: bool) -> String {
+        let raw = self.shortcut(key, pass);
+        let (open, inner, close) = match raw.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+            Some(s) => ("(", s.to_string(), ")"),
+            None => ("", raw.clone(), ""),
+        };
+        if inner.is_empty() {
+            return String::new();
+        }
+        let parts: Vec<String> = inner
+            .split('+')
+            .map(|p| match p {
+                "equal" => "=".into(),
+                "minus" => "-".into(),
+                "pageup" => "PageUp".into(),
+                "pagedown" => "PageDown".into(),
+                p => {
+                    let mut c = p.chars();
+                    c.next()
+                        .map(|f| f.to_uppercase().chain(c).collect())
+                        .unwrap_or_default()
+                }
+            })
+            .collect();
+        format!("{open}{}{close}", parts.join("+"))
+    }
     pub fn label(&self, k: &str, l: Lang) -> String {
         if let Some(n) = k.strip_prefix("select_tab.") {
             return n.into();
@@ -75,9 +102,12 @@ impl Config {
             "select_all" => ("Select all", "全選"),
             "search" => ("Find", "搜尋"),
             "clear_scrollback" => ("Clear history", "清除回捲紀錄"),
-            "profiles" => ("New from profile >", "依 Profile 新增 >"),
-            "numbers" => ("Go to tab >", "依序號切換 >"),
-            "formats" => ("Copy as >", "指定格式複製 >"),
+            "profiles" => ("New from profile", "依 Profile 新增"),
+            "numbers" => ("Go to tab", "依序號切換"),
+            "formats" => ("Copy as", "指定格式複製"),
+            "menu_edit" => ("Edit", "編輯"),
+            "menu_tabs" => ("Tabs", "分頁"),
+            "zoom" => ("Zoom", "縮放"),
             _ => ("", ""),
         };
         l.tr(en, zh).into()
@@ -95,4 +125,5 @@ fn dispatch() {
     assert!(!copy.enabled(4, 1, true, true));
     assert!(!copy.enabled(3, 1, false, true));
     assert_eq!(c.shortcut("select_tab.19", true), "(alt+shift+9)");
+    assert_eq!(c.shortcut_label("zoom_in", false), "Ctrl+=");
 }

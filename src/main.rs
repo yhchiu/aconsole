@@ -130,6 +130,7 @@ struct App {
     stats: diagnostics::Report,
     watch: Option<reload::Watch>,
     hover: Option<String>,
+    hover_hit: Option<bar::Hit>,
     bench: bool,
     timing: Option<(Instant, bool)>,
     read: Option<paste::Read>,
@@ -373,10 +374,18 @@ impl App {
             self.dirty = true;
             return;
         }
+        if self.menu.is_some() {
+            return self.menu_hover();
+        }
+        self.hover_bar();
         if self.report.is_none() && self.bar().area.contains(self.pointer) {
+            if self.hover.take().is_some() {
+                self.dirty = true
+            }
             return;
         }
-        if self.menu.is_some() {
+        if self.find.is_some() && self.find_box().outer.contains(self.pointer) {
+            self.dirty = true;
             return;
         }
         let m = *self.active().screen.term.mode();
@@ -402,11 +411,7 @@ impl App {
             return;
         }
         if self.menu.is_none() && self.bar().area.contains(self.pointer) {
-            self.offset = self
-                .offset
-                .saturating_add_signed(if y > 0. { -1 } else { 1 })
-                .min(self.tabs.len() - 1);
-            self.dirty = true;
+            self.scroll_tabs(if y > 0. { -1 } else { 1 });
             return;
         }
         if self.menu.is_some() {
@@ -434,9 +439,7 @@ impl App {
     }
     fn press(&mut self, b: MouseButton) {
         if self.find.is_some() {
-            self.find = None;
-            self.dirty = true;
-            return;
+            return self.find_click();
         }
         if b == MouseButton::Left && self.track().is_some_and(|r| r.contains(self.pointer)) {
             self.scrubbing = true;
@@ -541,7 +544,7 @@ impl App {
                 self.new_tab(k.strip_prefix("new_tab_profile."))
             }
             "settings" => self.open_settings(),
-            "show_menu" => self.heading(0),
+            "show_menu" => self.show_menu(),
             "show_config_path" => self.notice = self.path.display().to_string(),
             "about" => self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION")),
             "zoom_in" | "zoom_out" | "zoom_reset" => {
@@ -1019,6 +1022,17 @@ impl App {
             .as_ref()
             .and_then(find::Find::hit)
             .or_else(|| selection::range(&t.screen));
+        let th = self.theme();
+        let top_line = -(grid.display_offset() as i32);
+        let marks: Vec<_> = self
+            .find
+            .as_ref()
+            .map(|f| {
+                f.visible(top_line, top_line + self.size.1 as i32 - 1)
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default();
         // Paint all backgrounds first. A spacer must not erase the right half
         // of a full-width glyph, ligature or selection painted by its neighbor.
         let (ox, oy, _, _) = self.margins();
@@ -1035,6 +1049,8 @@ impl App {
             }
             if selected.is_some_and(|r| r.contains(point)) {
                 bg = self.c.colors.selection
+            } else if marks.iter().any(|r| r.contains(point)) {
+                bg = th.mark
             }
             (fg, bg)
         };
@@ -1096,41 +1112,94 @@ impl App {
         let cursor = grid.cursor.point;
         let mut x = self.margins().0 + cursor.column.0 as u32 * cw;
         let mut y = self.margins().1 + (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
-        if let Some(f) = &self.find {
-            x = (14 + unicode_width::UnicodeWidthStr::width(f.query.as_str()) as u32) * cw;
-            y = self.find_y();
+        if let Some((fx, fy)) = self.find_caret() {
+            (x, y) = (fx, fy);
         }
         x = x.min(canvas.width.saturating_sub(cw));
         y = y.min(canvas.height.saturating_sub(ch));
         if let Some(w) = &self.window {
             w.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(cw, ch))
         }
-        if !self.notice.is_empty() || t.error.is_some() {
-            let label = t
-                .error
-                .as_ref()
-                .map(|e| self.lang.error(false, e))
-                .unwrap_or_else(|| self.notice.clone());
-            let top = canvas.height.saturating_sub(ch);
-            canvas.rect(0, top, canvas.width, ch, ACTIVE);
-            canvas.text(4, top, &label, FG);
-        }
-        if let Some(url) = &self.hover {
-            let y = canvas.height.saturating_sub(ch);
-            canvas.rect(0, y, canvas.width, ch, ACTIVE);
-            canvas.text(0, y, url, FG)
-        }
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
+        if let Some(e) = &t.error {
+            self.draw_banner(&mut canvas, &self.lang.error(false, e))
+        }
+        if !self.notice.is_empty() {
+            self.draw_toast(&mut canvas, &self.notice.clone())
+        }
+        if let Some(url) = &self.hover {
+            self.draw_tip(&mut canvas, url)
+        }
         if !self.preedit.is_empty() {
-            canvas.rect(x, y, canvas.width, ch, ACTIVE);
-            canvas.text(x, y, &self.preedit, FG)
+            self.draw_preedit(&mut canvas, x, y)
         }
         self.draw_stats(&mut canvas);
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
         self.fonts = fonts;
+    }
+}
+impl App {
+    /// A full width bar across the bottom of the terminal for session errors.
+    fn draw_banner(&self, c: &mut Canvas, text: &str) {
+        let th = self.theme();
+        let (ox, oy, _, _) = self.margins();
+        let w = self.size.0 as u32 * c.cw;
+        let h = c.ch + self.px(12.);
+        let y = (oy + self.size.1 as u32 * c.ch).saturating_sub(h);
+        let fill = mix(th.raised, th.danger, 0.22);
+        c.shadow(ox, y, w, h, th.dark);
+        c.boxed([ox, y, w, h], self.px(6.), fill, th.danger);
+        let r = (c.ch / 6).max(3);
+        c.dot(ox + c.cw, y + h / 2, r, th.danger);
+        c.label(ox + 2 * c.cw, y, h, &ellipsize(text, w / c.cw - 3), th.fg)
+    }
+    /// A short notice in a pill at the bottom right of the terminal.
+    fn draw_toast(&self, c: &mut Canvas, text: &str) {
+        let th = self.theme();
+        let (ox, oy, _, _) = self.margins();
+        let room = self.size.0 as u32 * c.cw;
+        let text = ellipsize(text, (room / c.cw).saturating_sub(5));
+        let w = (cells(&text) + 3) * c.cw + self.px(4.);
+        let h = c.ch + self.px(12.);
+        let gap = self.px(10.);
+        let x = (ox + room).saturating_sub(w + gap);
+        let y = (oy + self.size.1 as u32 * c.ch).saturating_sub(h + gap);
+        c.shadow(x, y, w, h, th.dark);
+        c.boxed([x, y, w, h], h / 2, th.raised, th.border);
+        c.check(x + c.cw, y + h / 2 - c.cw / 2, c.cw, th.ok);
+        c.label(x + 2 * c.cw + self.px(4.), y, h, &text, th.fg)
+    }
+    /// The link under the pointer, in a tooltip near it.
+    fn draw_tip(&self, c: &mut Canvas, url: &str) {
+        let th = self.theme();
+        let text = ellipsize(url, (c.width / c.cw).saturating_sub(4).min(80));
+        let pad = self.px(6.);
+        let w = cells(&text) * c.cw + 2 * pad;
+        let h = c.ch + 2 * pad;
+        let (px, py) = self.pointer;
+        let x = px.min(c.width.saturating_sub(w + 2));
+        let below = py + c.ch + self.px(4.);
+        let y = if below + h <= c.height {
+            below
+        } else {
+            py.saturating_sub(h + self.px(4.))
+        };
+        c.shadow(x, y, w, h, th.dark);
+        c.boxed([x, y, w, h], self.px(5.), th.raised, th.border);
+        c.text(x + pad, y + pad, &text, th.accent)
+    }
+    /// Text being composed by the input method, at the caret.
+    fn draw_preedit(&self, c: &mut Canvas, x: u32, y: u32) {
+        let th = self.theme();
+        let pad = self.px(3.);
+        let w = (cells(&self.preedit) * c.cw + 2 * pad).min(c.width);
+        let x = x.min(c.width.saturating_sub(w));
+        c.boxed([x, y, w, c.ch], self.px(3.), th.raised, th.border);
+        c.text(x + pad, y, &self.preedit, th.fg);
+        c.rect(x + pad, y + c.ch - 2, w - 2 * pad, 2, th.accent)
     }
 }
 impl ApplicationHandler<()> for App {
@@ -1180,7 +1249,7 @@ impl ApplicationHandler<()> for App {
         if !self.tabs.is_empty() {
             self.pump();
             self.receive();
-            if self.find.as_ref().is_some_and(|f| f.hit().is_none()) {
+            if self.find.as_ref().is_some_and(find::Find::pending) {
                 self.find_more()
             }
         }
@@ -1327,6 +1396,7 @@ impl App {
             stats: Default::default(),
             watch: None,
             hover: None,
+            hover_hit: None,
             bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
             timing: None,
             read: None,
