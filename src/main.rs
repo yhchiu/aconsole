@@ -562,6 +562,15 @@ impl App {
                 self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION"));
                 self.tone = Tone::Info
             }
+            "scroll_page_up" | "scroll_page_down" | "scroll_to_top" | "scroll_to_bottom" => {
+                use alacritty_terminal::grid::Scroll;
+                self.tab().screen.term.scroll_display(match key {
+                    "scroll_page_up" => Scroll::PageUp,
+                    "scroll_page_down" => Scroll::PageDown,
+                    "scroll_to_top" => Scroll::Top,
+                    _ => Scroll::Bottom,
+                })
+            }
             "zoom_in" | "zoom_out" | "zoom_reset" => {
                 self.c.font.size = match key {
                     "zoom_in" => (self.c.font.size + 1.).min(96.),
@@ -580,15 +589,18 @@ impl App {
             }
             return false;
         }
+        let name = input::name(key);
         if repeat
             && down
             && self.settings.is_none()
             && !self.active().pass
-            && self
+            && (self
                 .c
                 .bindings
-                .get(&input::chord(&input::name(key), self.mods))
+                .get(&input::chord(&name, self.mods))
                 .is_some_and(|a| a == "paste")
+                || self.c.clipboard.ctrl_copy_paste()
+                    && input::ctrl_copy_paste(&name, self.mods) == Some("paste"))
         {
             return false;
         }
@@ -746,8 +758,11 @@ impl App {
             self.dirty = true;
             return;
         }
+        let mode = *self.active().screen.term.mode();
         if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned()
             && (!self.active().pass || a == "toggle_passthrough")
+            // Full-screen programs have no history, so they keep their own paging keys.
+            && !(a.starts_with("scroll_") && mode.contains(TermMode::ALT_SCREEN))
         {
             if self.bench && a == "show_menu" {
                 self.timing = Some((Instant::now(), true))
@@ -755,7 +770,22 @@ impl App {
             self.act(&a);
             return;
         }
-        let data = input::encode(k, text, self.mods, *self.active().screen.term.mode());
+        if !self.active().pass
+            && self.c.clipboard.ctrl_copy_paste()
+            && let Some(a) = input::ctrl_copy_paste(k, self.mods)
+        {
+            if a == "paste" {
+                self.act("paste");
+                return;
+            }
+            if self.active().screen.term.selection.is_some() {
+                // Copying clears the selection so the next Ctrl+C interrupts again.
+                self.act("copy");
+                self.tab().screen.term.selection = None;
+                return;
+            }
+        }
+        let data = input::encode(k, text, self.mods, mode);
         if self.bench && k == "x" {
             self.timing = Some((Instant::now(), false))
         }
@@ -1584,6 +1614,40 @@ mod input_tests {
         app.click(MouseButton::Left, false);
         app.key("c", "c");
         received(&dir, b"\x1b[<0;1;1M\x1b[<0;1;1m\x1b[O\x1b[Ic");
+    }
+
+    #[test]
+    fn history_keys_and_ctrl_copy_follow_the_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed("line\r\n".repeat(100).as_bytes());
+        use alacritty_terminal::grid::Dimensions;
+        let offset = |a: &App| a.active().screen.term.grid().display_offset();
+        app.mods = Mods::SHIFT;
+        app.key("pageup", "");
+        assert!(offset(&app) > 0);
+        app.mods = Mods::CONTROL | Mods::SHIFT;
+        app.key("home", "");
+        assert_eq!(offset(&app), app.active().screen.term.grid().history_size());
+        app.key("end", "");
+        assert_eq!(offset(&app), 0);
+        // With the setting off, Ctrl+C interrupts even over a selection.
+        app.c.clipboard.ctrl_copy_paste = "off".into();
+        selection::all(&mut app.tab().screen);
+        app.mods = Mods::CONTROL;
+        app.key("c", "c");
+        assert!(app.active().screen.term.selection.is_some());
+        // With it on, the first Ctrl+C copies and clears the selection; the next one interrupts.
+        app.c.clipboard.ctrl_copy_paste = "on".into();
+        app.key("c", "c");
+        assert!(app.active().screen.term.selection.is_none());
+        app.key("c", "c");
+        // A full-screen program gets Shift+PageUp itself.
+        app.tab().screen.feed(b"\x1b[?1049h");
+        app.mods = Mods::SHIFT;
+        app.key("pageup", "");
+        assert_eq!(offset(&app), 0);
+        received(&dir, b"\x03\x03\x1b[5;2~");
     }
 
     #[test]

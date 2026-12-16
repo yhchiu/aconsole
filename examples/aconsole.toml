@@ -59,35 +59,45 @@ osc52_background = false
 confirm_multiline_paste = true
 confirm_large_paste = true
 large_paste_threshold = 65536
+# Ctrl+C copies when text is selected (otherwise it interrupts as usual) and Ctrl+V pastes.
+# "platform" turns this on for Windows and off for Linux; "on" and "off" force it.
+ctrl_copy_paste = "platform"
 
 [keys]
+# A shortcut is one key or a list of keys, such as ["Ctrl+Shift+C", "Ctrl+Insert"].
+# The first key in a list is the one shown in menus. Leave it "" to unbind.
 show_menu = "Ctrl+Shift+M"
-settings = ""
+settings = "Ctrl+Shift+Comma"
 show_config_path = ""
 about = ""
 diagnostics = "Ctrl+Shift+I"
 fullscreen = "F11"
 enable_tab_numbers = true
 toggle_passthrough = "Ctrl+Shift+F12"
-zoom_in = "Ctrl+Equal"
-zoom_out = "Ctrl+Minus"
+zoom_in = ["Ctrl+Equal", "Ctrl+Shift+Equal", "Ctrl+NumpadAdd"]
+zoom_out = ["Ctrl+Minus", "Ctrl+NumpadSubtract"]
 zoom_reset = "Ctrl+0"
 clear_scrollback = "Ctrl+Shift+K"
+# History scrolling works outside full-screen programs; inside them the keys reach the program.
+scroll_page_up = "Shift+PageUp"
+scroll_page_down = "Shift+PageDown"
+scroll_to_top = "Ctrl+Shift+Home"
+scroll_to_bottom = "Ctrl+Shift+End"
 new_tab = "Ctrl+Shift+T"
 close_tab = "Ctrl+Shift+W"
 close_other_tabs = ""
 rename_tab = ""
 set_tab_color = ""
-next_tab = "Ctrl+Tab"
-previous_tab = "Ctrl+Shift+Tab"
-copy = "Ctrl+Shift+C"
+next_tab = ["Ctrl+Tab", "Ctrl+PageDown"]
+previous_tab = ["Ctrl+Shift+Tab", "Ctrl+PageUp"]
+copy = ["Ctrl+Shift+C", "Ctrl+Insert"]
 copy_plain = "Ctrl+Shift+1"
 copy_ansi = "Ctrl+Shift+2"
 copy_html = "Ctrl+Shift+3"
 select_all = "Ctrl+Shift+A"
 copy_screen = ""
-copy_tab = "Ctrl+Shift+D"
-paste = "Ctrl+Shift+V"
+copy_tab = ""
+paste = ["Ctrl+Shift+V", "Shift+Insert"]
 search = "Ctrl+Shift+F"
 
 [keys.select_tab]
@@ -101,15 +111,16 @@ search = "Ctrl+Shift+F"
 8 = "Alt+8"
 9 = "Alt+9"
 10 = "Alt+0"
-11 = "Alt+Shift+1"
-12 = "Alt+Shift+2"
-13 = "Alt+Shift+3"
-14 = "Alt+Shift+4"
-15 = "Alt+Shift+5"
-16 = "Alt+Shift+6"
-17 = "Alt+Shift+7"
-18 = "Alt+Shift+8"
-19 = "Alt+Shift+9"
+# Tabs 11 to 19 have no default keys; Alt+Shift+digit belongs to shells and editors.
+11 = ""
+12 = ""
+13 = ""
+14 = ""
+15 = ""
+16 = ""
+17 = ""
+18 = ""
+19 = ""
 
 [scrollback]
 max_lines_per_tab = 10000

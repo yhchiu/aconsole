@@ -67,12 +67,12 @@ Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項�
 
 ## 圖形設定
 
-按 **Ctrl+Shift+M**，在面板的設定組選「偏好設定」。也可連按兩次左方向鍵再按 Enter。偏好設定預設沒有專用快捷鍵，可在「快捷鍵」頁修改，或在 TOML 的 `[keys]` 加入 `settings = "F9"`。
+按 **Ctrl+Shift+M**，在面板的設定組選「偏好設定」。也可連按兩次左方向鍵再按 Enter。也可直接按 **Ctrl+Shift+,**（逗號），可在「快捷鍵」頁修改，或在 TOML 的 `[keys]` 改成例如 `settings = "F9"`。
 
 九個分類涵蓋一般、啟動設定、快捷鍵、分頁、字型與游標、外觀、滑鼠與捲動、剪貼簿和資源。外觀分成三頁：「配色方案」有下拉選單和每套方案的色塊預覽，點一下即可選用；「終端機」可覆寫方案的文字、背景、選取和 ANSI 色盤；「介面」可個別指定 [ui.colors]，沒指定的顯示「自動」，也可一鍵改回自動，存檔只寫入有指定的項目。欄位標題可用滑鼠查看 TOML 名稱。設定頁開啟時，原本的工作階段會繼續執行。
 
 - **Ctrl+S** 儲存並套用。快捷鍵重複、Profile 無效或數值超出範圍時，先修正頁面下方列出的問題。變更啟動程式、參數與環境只影響新分頁。
-- **Esc** 取消整份草稿並回到終端。「重設」移除單一欄位的主檔覆寫。快捷鍵留空會解除綁定，重設則恢復從鍵位檔或內建值繼承。
+- **Esc** 取消整份草稿並回到終端。「重設」移除單一欄位的主檔覆寫。快捷鍵留空會解除綁定，按「＋ 按鍵」可替同一個動作再加一組按鍵，重設則恢復從鍵位檔或內建值繼承。
 - **重新載入** 捨棄草稿並讀取最新檔案。若外部編輯器改過主檔，請先記下要保留的變更，再重新載入。讀取或驗證失敗時會保留尚未儲存的草稿。
 - 頁面上方顯示目前的主檔路徑，包含 `--config` 指定的檔案。首次儲存可建立主檔。獨立鍵位檔維持原樣。唯讀檔案或符號連結無法直接覆寫。TOML 語法損壞時，先以文字編輯器修正再重新載入。
 
@@ -85,16 +85,21 @@ aconsole --profile dev -e git status --short
 
 第二個例子假設已定義 dev Profile。程式會保留該 Profile 的環境變數，將 -e 後面的程式與每個參數直接交給子行程。命令列目錄優先於分頁目錄政策，初始分頁以外的新增分頁使用目前有效的設定。主檔與 general.keymap_file 會自動重讀。驗證失敗時保持上一組有效設定。
 
+`[keys]` 的每個動作可以寫一組按鍵，或用清單寫多組，例如 `copy = ["Ctrl+Shift+C", "Ctrl+Insert"]`，選單顯示清單裡的第一組。按鍵依實體位置比對，以美式鍵盤的位置命名，可用的鍵包括字母、數字、F1 到 F12、方向鍵、Tab、PageUp、PageDown、Home、End、Insert、Equal、Minus、Comma、NumpadAdd 和 NumpadSubtract。第 11 到 19 頁預設不綁按鍵，因為 Alt+Shift+數字是 shell 和編輯器常用的鍵，需要時可在 `[keys.select_tab]` 自行指定。
+
 | 操作 | 預設方式 |
 |---|---|
 | 開啟 Profile | 右鍵點分頁列上的 + |
-| 切換或整理分頁 | Ctrl+Tab、Ctrl+Shift+Tab、拖曳標籤或在標籤上按右鍵 |
+| 切換或整理分頁 | Ctrl+Tab、Ctrl+Shift+Tab，或 Ctrl+PageDown、Ctrl+PageUp。Alt+1 到 Alt+9 切到第 1 到 9 頁，Alt+0 切到第 10 頁。也可拖曳標籤或在標籤上按右鍵 |
 | 直通前景程式 | Ctrl+Shift+F12，再按一次退出。選單以括號標記暫停攔截的鍵位 |
-| 複製選取文字 | Ctrl+Shift+C，或 Ctrl+Shift+1、2、3 分別選用純文字、ANSI、HTML |
-| 複製分頁含回捲 | Ctrl+Shift+D |
+| 複製選取文字 | Ctrl+Shift+C 或 Ctrl+Insert，或 Ctrl+Shift+1、2、3 分別選用純文字、ANSI、HTML |
+| 貼上 | Ctrl+Shift+V 或 Shift+Insert |
+| Ctrl+C 複製、Ctrl+V 貼上 | 有選取文字時 Ctrl+C 複製並取消選取，沒有選取時照常送出中斷；Ctrl+V 貼上。由 clipboard.ctrl_copy_paste 控制，預設 platform 在 Windows 開啟、Linux 關閉，也可設為 on 或 off，設定頁的剪貼簿分類可切換 |
+| 捲動回看 | Shift+PageUp、Shift+PageDown 捲動一頁，Ctrl+Shift+Home、Ctrl+Shift+End 捲到最上或最下面。vim、less 等全螢幕程式執行時，這些按鍵會交給程式 |
+| 複製分頁含回捲 | 從選單的編輯組選用，預設沒有快捷鍵 |
 | 搜尋 | Ctrl+Shift+F 開啟右上角搜尋框，顯示目前位置與總數，畫面上的其他結果會一併標示。Ctrl+R 或點 .* 切換正規表示式。Enter、Shift+Enter 或點 ↑ ↓ 導覽，Esc 或點 × 離開 |
 | 顯示及開啟連結 | 按住 Ctrl 移到連結上查看目的地，Ctrl 加左鍵開啟 HTTP 或 HTTPS |
-| 縮放 | Ctrl 加滾輪，前景程式接管滑鼠時加按 Shift。Ctrl+0 還原 |
+| 縮放 | Ctrl+= 或 Ctrl++ 放大，Ctrl+- 縮小，數字鍵盤的 + 和 - 也可以；Ctrl 加滾輪，前景程式接管滑鼠時加按 Shift。Ctrl+0 還原 |
 | 全螢幕與診斷 | F11 切換全螢幕。Ctrl+Shift+I 顯示或隱藏用量與峰值 |
 | 復原 | 工作階段異常退出後按 Enter 重啟，視窗標題提示顯示失敗時按 F5 重試 |
 

@@ -185,6 +185,11 @@ const PAGES: &[(&str, &str, &[Field])] = &[
                 "Large paste threshold (bytes)",
                 "大量貼上門檻（位元組）",
             ),
+            (
+                "clipboard.ctrl_copy_paste",
+                "Ctrl+C copies a selection, Ctrl+V pastes",
+                "有選取時 Ctrl+C 複製，Ctrl+V 貼上",
+            ),
         ],
     ),
     (
@@ -640,6 +645,9 @@ impl Form {
                     }
                     Value::Integer(n) => ui.add(egui::DragValue::new(n)).changed(),
                     Value::Float(n) => ui.add(egui::DragValue::new(n).speed(0.05)).changed(),
+                    Value::String(_) | Value::Array(_) if name.starts_with("keys.") => {
+                        key_list(ui, &mut value, l)
+                    }
                     Value::String(s) => ui
                         .add(egui::TextEdit::singleline(s).desired_width(380.))
                         .changed(),
@@ -680,11 +688,11 @@ impl Form {
     }
     fn keys(&mut self, ui: &mut Ui, c: &Config, l: Lang) {
         ui.label(l.tr(
-            "Leave a shortcut blank to unbind it. Reset inherits from the keymap or defaults.",
-            "留空即可解除綁定，重設會繼承鍵位檔或預設值。",
+            "Leave a shortcut blank to unbind it, or use + Key to give it another key. Reset inherits from the keymap or defaults.",
+            "留空即可解除綁定，按「＋ 按鍵」可再加一組按鍵。重設會繼承鍵位檔或預設值。",
         ));
         for (key, value) in config::defaults()["keys"].as_table().unwrap() {
-            if value.is_str() {
+            if value.is_str() || value.is_array() {
                 self.row(ui, &["keys", key], &c.label(key, l), l);
             }
         }
@@ -846,6 +854,12 @@ fn option_label(v: &str, l: Lang) -> String {
         "paste" => l.tr("Paste", "貼上"),
         "menu" => l.tr("Menu", "選單"),
         "none" => l.tr("No action", "無動作"),
+        "platform" => l.tr(
+            "By platform (on for Windows)",
+            "依平台（Windows 開啟、Linux 關閉）",
+        ),
+        "on" => l.tr("On", "開啟"),
+        "off" => l.tr("Off", "關閉"),
         "plain" => l.tr("Plain text", "純文字"),
         "ansi" => "ANSI",
         "html" => "HTML",
@@ -922,6 +936,62 @@ fn color_array(ui: &mut Ui, v: &mut Value) -> bool {
         false
     }
 }
+/// Edit one shortcut as a row of keys; a single key is saved as a string, several as a list.
+fn key_list(ui: &mut Ui, value: &mut Value, l: Lang) -> bool {
+    let mut keys: Vec<String> = match value {
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect(),
+        Value::String(s) => vec![s.clone()],
+        _ => vec![],
+    };
+    if keys.is_empty() {
+        // An unbound shortcut still shows one empty box to type into.
+        keys.push(String::new());
+    }
+    let mut changed = false;
+    let mut remove = None;
+    let several = keys.len() > 1;
+    ui.horizontal_wrapped(|ui| {
+        for (i, key) in keys.iter_mut().enumerate() {
+            ui.push_id(i, |ui| {
+                changed |= ui
+                    .add(egui::TextEdit::singleline(key).desired_width(150.))
+                    .changed();
+                // A lone key is cleared by emptying its box, so only lists get ×.
+                if several
+                    && ui
+                        .small_button("×")
+                        .on_hover_text(l.tr("Remove this key", "移除這組按鍵"))
+                        .clicked()
+                {
+                    remove = Some(i)
+                }
+            });
+        }
+        if ui
+            .small_button(l.tr("+ Key", "＋ 按鍵"))
+            .on_hover_text(l.tr("Add another key", "再加一組按鍵"))
+            .clicked()
+        {
+            keys.push(String::new());
+            changed = true;
+        }
+    });
+    if let Some(i) = remove {
+        keys.remove(i);
+        changed = true;
+    }
+    if changed {
+        *value = match keys.len() {
+            0 => Value::from(""),
+            1 => Value::from(keys.remove(0)),
+            _ => Value::Array(keys.into_iter().map(Value::from).collect()),
+        };
+    }
+    changed
+}
 fn strings(ui: &mut Ui, values: &mut Vec<Value>, l: Lang) -> bool {
     let mut remove = None;
     let mut changed = false;
@@ -972,7 +1042,7 @@ mod tests {
                     visit(&format!("{name}.{k}"), v)
                 }
             } else if let Some(k) = name.strip_prefix("keys.")
-                && v.is_str()
+                && (v.is_str() || v.is_array())
             {
                 let c = Config::safe();
                 for l in [Lang(false), Lang(true)] {
@@ -1001,6 +1071,17 @@ mod tests {
         let c = Config::safe();
         let mut form = Form::new(&path);
         form.edit(&["profiles", "dev", "program"], Some("sh".into()));
+        form.edit(
+            &["keys", "paste"],
+            Some(Value::Array(vec!["F6".into(), "Shift+Insert".into()])),
+        );
+        assert!(form.validation.is_none());
+        assert_eq!(form.draft().validate().unwrap().bindings["f6"], "paste");
+        assert!(
+            form.draft()
+                .text()
+                .contains(r#"paste = ["F6", "Shift+Insert"]"#)
+        );
         form.edit(&["keys", "copy"], Some("Ctrl+Shift+F".into()));
         assert!(form.validation.as_ref().unwrap().contains("search"));
         for l in [Lang(false), Lang(true)] {

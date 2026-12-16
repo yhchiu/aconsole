@@ -204,6 +204,8 @@ initial_rows = 18
 [shell]
 program = $(ConvertTo-Json -Compress -InputObject $shells[$shell])
 args = $(ConvertTo-Json -Compress -InputObject $arguments)
+[keys]
+copy_tab = "Ctrl+Shift+D"
 "@
             [IO.File]::WriteAllText("$root\test.toml", $config)
             $appProcess = Start-Process $App -WorkingDirectory $root -ArgumentList '--config test.toml' -NoNewWindow -PassThru

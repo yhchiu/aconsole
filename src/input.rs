@@ -20,6 +20,18 @@ pub fn chord(k: &str, m: Mods) -> String {
         if m.shift_key() { "shift+" } else { "" }
     )
 }
+/// The action that plain Ctrl+C or Ctrl+V asks for when `clipboard.ctrl_copy_paste` is on.
+pub fn ctrl_copy_paste(k: &str, m: Mods) -> Option<&'static str> {
+    if m.control_key() && !m.shift_key() && !m.alt_key() && !m.super_key() {
+        match k {
+            "c" => Some("copy"),
+            "v" => Some("paste"),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
 pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
     let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
     if mode.contains(TermMode::APP_KEYPAD)
@@ -100,6 +112,11 @@ fn modes() {
         "\x1bOA"
     );
     assert_eq!(encode("c", "c", Mods::CONTROL, TermMode::empty()), "\x03");
+    assert_eq!(ctrl_copy_paste("c", Mods::CONTROL), Some("copy"));
+    assert_eq!(ctrl_copy_paste("v", Mods::CONTROL), Some("paste"));
+    assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::SHIFT), None);
+    assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::ALT), None);
+    assert_eq!(ctrl_copy_paste("x", Mods::CONTROL), None);
 }
 pub fn mouse(code: u8, x: u32, y: u32, released: bool, sgr: bool) -> Vec<u8> {
     if sgr {

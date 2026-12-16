@@ -675,7 +675,7 @@ fn preferences_leave_profile_shortcuts_available() {
             .unwrap();
     assert!(entries(4, &c).iter().any(|s| s == "settings"));
     assert!(entries(PANEL, &c).iter().any(|s| s == "settings"));
-    assert_eq!(c.shortcut("settings", false), "");
+    assert_eq!(c.shortcut("settings", false), "ctrl+shift+comma");
     assert_eq!(c.shortcut("new_tab_profile.demo", false), "ctrl+shift+p");
     let c = Config::parse("[keys]\nsettings='F9'").unwrap();
     assert_eq!(c.bindings["f9"], "settings");

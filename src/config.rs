@@ -94,8 +94,19 @@ model!(Clipboard {
     osc52_background: bool,
     confirm_multiline_paste: bool,
     confirm_large_paste: bool,
-    large_paste_threshold: usize
+    large_paste_threshold: usize,
+    ctrl_copy_paste: String
 });
+impl Clipboard {
+    /// Whether Ctrl+C copies a selection and Ctrl+V pastes on this platform.
+    pub fn ctrl_copy_paste(&self) -> bool {
+        match self.ctrl_copy_paste.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => cfg!(windows),
+        }
+    }
+}
 model!(History {
     max_lines_per_tab: usize,
     max_mib_per_tab: usize,
@@ -123,8 +134,12 @@ pub struct Config {
     pub general: Option<General>,
     #[serde(default)]
     pub profiles: Map<String, Profile>,
+    /// Key chord to action, such as "ctrl+shift+c" to "copy".
     #[serde(skip)]
     pub bindings: Map<String, String>,
+    /// Action to its chords in the order written; the first is the one shown in menus.
+    #[serde(skip)]
+    pub shortcuts: Map<String, Vec<String>>,
 }
 pub fn defaults() -> &'static Value {
     &DEFAULTS
@@ -144,6 +159,7 @@ pub fn choices(name: &str) -> &'static [&'static str] {
         "mouse.middle_click" => &["paste", "none"],
         "scrolling.show_scrollbar" => &["auto", "never", "always"],
         "clipboard.default_copy_format" => &["plain", "html", "ansi"],
+        "clipboard.ctrl_copy_paste" => &["platform", "on", "off"],
         _ => &[],
     }
 }
@@ -173,11 +189,30 @@ fn merge(to: &mut Value, v: Value) {
 pub fn chord(key: &str) -> Option<String> {
     let lower = key.to_ascii_lowercase();
     let mut parts = lower.split('+').collect::<Vec<_>>();
-    let main = parts.pop()?;
+    let main = match parts.pop()? {
+        "," => "comma",
+        "=" => "equal",
+        "-" => "minus",
+        k => k,
+    };
     if !(main.len() == 1 && main.as_bytes()[0].is_ascii_alphanumeric()
         || matches!(
             main,
-            "tab" | "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "equal" | "minus"
+            "tab"
+                | "up"
+                | "down"
+                | "left"
+                | "right"
+                | "pageup"
+                | "pagedown"
+                | "home"
+                | "end"
+                | "insert"
+                | "equal"
+                | "minus"
+                | "comma"
+                | "numpadadd"
+                | "numpadsubtract"
         )
         || main
             .strip_prefix('f')
@@ -293,6 +328,7 @@ impl Config {
                 "clipboard.default_copy_format",
                 &c.clipboard.default_copy_format,
             ),
+            ("clipboard.ctrl_copy_paste", &c.clipboard.ctrl_copy_paste),
         ] {
             require!(choices(key).contains(&value.as_str()), key);
         }
@@ -359,12 +395,20 @@ impl Config {
             .and_then(Value::as_bool)
             .ok_or("keys.enable_tab_numbers")?;
         let mut bind = |action: String, value: &Value, active: bool| -> Result<(), String> {
-            let value = value.as_str().ok_or_else(|| action.clone())?;
-            if !value.is_empty() {
+            let values = match value {
+                Value::Array(list) => list.iter().map(Value::as_str).collect::<Option<Vec<_>>>(),
+                v => v.as_str().map(|s| vec![s]),
+            }
+            .ok_or_else(|| action.clone())?;
+            for value in values.into_iter().filter(|v| !v.is_empty()) {
                 let k = chord(value).ok_or_else(|| format!("{action} = {value}"))?;
-                if active && let Some(other) = c.bindings.insert(k, action.clone()) {
+                if !active {
+                    continue;
+                }
+                if let Some(other) = c.bindings.insert(k.clone(), action.clone()) {
                     return Err(format!("{action} / {other} = {value}"));
                 }
+                c.shortcuts.entry(action.clone()).or_default().push(k);
             }
             Ok(())
         };
@@ -441,6 +485,45 @@ fn validate() {
         "[ui.colors]\naccent='blue'",
     ] {
         assert!(Config::parse(bad).is_err(), "{bad}");
+    }
+    for bad in [
+        "[keys]\ncopy=['Ctrl+Shift+C', 'Ctrl+Shift+V']",
+        "[keys]\ncopy=['Ctrl+Shift+C', 3]",
+        "[keys]\ncopy='Ctrl+Shift+Space'",
+        "[clipboard]\nctrl_copy_paste='sometimes'",
+    ] {
+        assert!(Config::parse(bad).is_err(), "{bad}");
+    }
+    let d = Config::parse("").unwrap();
+    for (key, action) in [
+        ("ctrl+insert", "copy"),
+        ("shift+insert", "paste"),
+        ("ctrl+pageup", "previous_tab"),
+        ("ctrl+pagedown", "next_tab"),
+        ("ctrl+shift+equal", "zoom_in"),
+        ("ctrl+numpadadd", "zoom_in"),
+        ("ctrl+numpadsubtract", "zoom_out"),
+        ("ctrl+shift+comma", "settings"),
+        ("shift+pageup", "scroll_page_up"),
+        ("ctrl+shift+end", "scroll_to_bottom"),
+    ] {
+        assert_eq!(d.bindings[key], action, "{key}");
+    }
+    for gone in ["alt+shift+1", "alt+shift+9", "ctrl+shift+d"] {
+        assert!(!d.bindings.contains_key(gone), "{gone}");
+    }
+    assert_eq!(d.shortcuts["copy"], ["ctrl+shift+c", "ctrl+insert"]);
+    let own = Config::parse(
+        "[keys]\ncopy_tab='Ctrl+Shift+D'\nsettings='Ctrl+,'\n[keys.select_tab]\n11='Alt+Shift+1'",
+    )
+    .unwrap();
+    assert_eq!(own.bindings["ctrl+shift+d"], "copy_tab");
+    assert_eq!(own.bindings["ctrl+comma"], "settings");
+    assert_eq!(own.bindings["alt+shift+1"], "select_tab.11");
+    assert_eq!(d.clipboard.ctrl_copy_paste(), cfg!(windows));
+    for (v, on) in [("on", true), ("off", false)] {
+        let c = Config::parse(&format!("[clipboard]\nctrl_copy_paste='{v}'")).unwrap();
+        assert_eq!(c.clipboard.ctrl_copy_paste(), on);
     }
     let safe = Config::safe();
     assert!(safe.tabs.confirm_close && !safe.clipboard.osc52_write);

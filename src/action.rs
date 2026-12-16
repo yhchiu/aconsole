@@ -24,10 +24,10 @@ impl Action {
 }
 impl Config {
     pub fn shortcut(&self, key: &str, pass: bool) -> String {
-        self.bindings
-            .iter()
-            .find(|(_, a)| **a == key)
-            .map(|(k, _)| {
+        self.shortcuts
+            .get(key)
+            .and_then(|keys| keys.first())
+            .map(|k| {
                 if pass && key != "toggle_passthrough" {
                     format!("({k})")
                 } else {
@@ -51,6 +51,9 @@ impl Config {
             .map(|p| match p {
                 "equal" => "=".into(),
                 "minus" => "-".into(),
+                "comma" => ",".into(),
+                "numpadadd" => "Num+".into(),
+                "numpadsubtract" => "Num-".into(),
                 "pageup" => "PageUp".into(),
                 "pagedown" => "PageDown".into(),
                 p => {
@@ -102,6 +105,10 @@ impl Config {
             "select_all" => ("Select all", "全選"),
             "search" => ("Find", "搜尋"),
             "clear_scrollback" => ("Clear history", "清除回捲紀錄"),
+            "scroll_page_up" => ("Scroll up a page", "向上捲一頁"),
+            "scroll_page_down" => ("Scroll down a page", "向下捲一頁"),
+            "scroll_to_top" => ("Scroll to top", "捲到最上面"),
+            "scroll_to_bottom" => ("Scroll to bottom", "捲到最下面"),
             "profiles" => ("New from profile", "依 Profile 新增"),
             "numbers" => ("Go to tab", "依序號切換"),
             "formats" => ("Copy as", "指定格式複製"),
@@ -124,6 +131,12 @@ fn dispatch() {
     let copy = Action::new(3, "copy");
     assert!(!copy.enabled(4, 1, true, true));
     assert!(!copy.enabled(3, 1, false, true));
-    assert_eq!(c.shortcut("select_tab.19", true), "(alt+shift+9)");
+    assert_eq!(c.shortcut("select_tab.10", true), "(alt+0)");
+    assert_eq!(c.shortcut("select_tab.19", true), "");
     assert_eq!(c.shortcut_label("zoom_in", false), "Ctrl+=");
+    // The first key of a list is the one menus show.
+    assert_eq!(c.shortcut_label("copy", false), "Ctrl+Shift+C");
+    assert_eq!(c.shortcut_label("paste", false), "Ctrl+Shift+V");
+    assert_eq!(c.shortcut_label("settings", false), "Ctrl+Shift+,");
+    assert_eq!(c.shortcut_label("scroll_to_top", false), "Ctrl+Shift+Home");
 }

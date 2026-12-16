@@ -101,6 +101,7 @@ initial_columns = 80
 initial_rows = 24
 [keys]
 settings = 'F9'
+copy_tab = 'Ctrl+Shift+D'
 """
         config.write_text(source)
         env = dict(os.environ, XDG_RUNTIME_DIR=root, ACONSOLE_BENCH="1")

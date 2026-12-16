@@ -28,6 +28,8 @@ args = ["-c", "printf 'abc<123>'; exec /bin/cat"]
 [window]
 initial_columns = 80
 initial_rows = 24
+[keys]
+copy_tab = "Ctrl+Shift+D"
 """)
         env = dict(os.environ, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root)
         with subprocess.Popen(["target/release/aconsole"], env=env) as p:
