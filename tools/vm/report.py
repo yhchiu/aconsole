@@ -257,6 +257,16 @@ def public(raw):
         reason = assessment(case, env["system"], row["metrics"], row.get("segments"))
         if row["reason"] in ("ok", "failed", "samples"):
             row.update(result(case, reason, row["cleanup"]))
+    if case == "rdp" and raw.get("stage") in (
+        "boot",
+        "running",
+        "first",
+        "disconnect",
+        "mstsc",
+        "reconnect",
+        "collect",
+    ):
+        row["stage"] = raw["stage"]
     if "grids" in raw:
         grids = raw["grids"]
         require(
@@ -289,6 +299,8 @@ def render(rows):
             )
         if "roles" in r:
             md.append(" · ".join(f"{k} {v} MiB" for k, v in r["roles"].items()))
+        if "stage" in r:
+            md.append("最後階段 " + r["stage"])
         if "grids" in r:
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:

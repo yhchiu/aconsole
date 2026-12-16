@@ -77,6 +77,8 @@ def dispatch(request):
             row = result(case, e.reason)
         except Exception:
             row = result(case, "internal")
+        if case == "rdp":
+            row["stage"] = run.state["phase"]
         try:
             run.cleanup()
             row["cleanup"] = "done"

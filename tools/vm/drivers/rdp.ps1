@@ -69,7 +69,7 @@ $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
 $app=$null
 try {
     foreach ($i in 0..2) {
-        $reason='session'
+        $reason='timeout'
         $end=[DateTime]::UtcNow.AddSeconds(310)
         $width=@(1440,1024,1280)[$i]
         $height=@(900,688,800)[$i]
@@ -77,8 +77,10 @@ try {
             if ([DateTime]::UtcNow -gt $end) { throw }
             Start-Sleep -Milliseconds 500
         } until ([SessionDesktop]::GetSystemMetrics(0) -eq $width -and [SessionDesktop]::GetSystemMetrics(1) -eq $height)
+        $reason='session'
         if ([Diagnostics.Process]::GetCurrentProcess().SessionId -ne $session) { throw }
         $port.WriteLine("connected$i")
+        $reason='guest'
         Start-Sleep -Seconds 3
         if ($i -eq 0) {
             'local' | Set-Content mode
@@ -105,8 +107,14 @@ try {
         do {
             if ([DateTime]::UtcNow -gt $end) { throw }
             Set-Clipboard -Value "server$nonce$i"
-            Start-Sleep -Seconds 2
-        } until ((Get-Clipboard -Raw) -ceq "client$nonce$i")
+            # Poll for the response before advertising again. Do not overwrite a
+            # delayed client reply while the clipboard channel is initializing.
+            $next=[DateTime]::UtcNow.AddSeconds(4)
+            do {
+                Start-Sleep -Milliseconds 200
+                $received=(Get-Clipboard -Raw) -ceq "client$nonce$i"
+            } until ($received -or [DateTime]::UtcNow -gt $next)
+        } until ($received)
         $reason='process'
         if ($i -eq 2) {
             Send-Key 17,16,86

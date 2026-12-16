@@ -2,6 +2,7 @@ $ErrorActionPreference='Stop'
 $port=[IO.Ports.SerialPort]::new('COM1',115200)
 $port.Open()
 $nonce=Get-Content D:\nonce
+$reason='environment'
 try {
     Add-Type -AssemblyName System.Windows.Forms
     $target='192.0.2.2'
@@ -42,22 +43,28 @@ public static class ClientLogin {
     [ClientLogin]::Store($target,$name,(Get-Content D:\login))
     $p=Start-Process mstsc.exe -ArgumentList "/v:$target /w:1024 /h:688" -PassThru
     $port.WriteLine("started")
-    $end=[DateTime]::UtcNow.AddSeconds(100)
-    do {
-        if ($p.HasExited -or [DateTime]::UtcNow -gt $end) { throw }
-        Start-Sleep -Milliseconds 500
-    } until ([Windows.Forms.Clipboard]::GetText() -ceq "server$($nonce)1")
-    Set-Clipboard -Value "client$($nonce)1"
-    do {
-        if ($p.HasExited -or [DateTime]::UtcNow -gt $end) { throw }
-        Start-Sleep -Milliseconds 500
-    } until ([Windows.Forms.Clipboard]::GetText() -ceq "leave$nonce")
+    $reason='timeout'
+    $end=[DateTime]::UtcNow.AddSeconds(120)
+    $answered=$false
+    while ($true) {
+        if ($p.HasExited) { $reason='guest'; throw }
+        if ([DateTime]::UtcNow -gt $end) { throw }
+        Start-Sleep -Milliseconds 300
+        $text=[Windows.Forms.Clipboard]::GetText()
+        if ($text -ceq "server$($nonce)1") {
+            $reason='clipboard'
+            Set-Clipboard -Value "client$($nonce)1"
+            $answered=$true
+        }
+        if ($answered -and $text -ceq "leave$nonce") { break }
+    }
+    $reason='guest'
     $p.Kill()
     $p.WaitForExit()
     $port.WriteLine('left1')
 } catch {
     $port.WriteLine("line $($_.InvocationInfo.ScriptLineNumber)")
-    $port.WriteLine("$nonce session")
+    $port.WriteLine("$nonce $reason")
 } finally {
     $port.Close()
     shutdown.exe /s /t 0

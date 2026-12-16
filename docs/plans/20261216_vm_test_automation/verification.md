@@ -95,3 +95,7 @@ c4789c4 工作樹，A4 同一 GNU 產物。test rdp 實際透過 FreeRDP 3.15、
 11bb2d3 工作樹，D2 同一 Windows GNU 產物。test desktop 在單一全新副本上依序執行 smoke、B1、B2、B3，整輪通過並回收。沿用 1280×800、100% 縮放及三種 shell，仍有前述裁切及目視驗證限制。
 
 同一版本執行 test all --quick。smoke、desktop、ssh 通過。rdp 回報 session，原驅動程式無法區別用戶端異常和工作階段不同，暫無法判定。Linux benchmark 11 項和 steady 12 筆均屬短測。六輪全數回收，彙總結束碼 2。本機 tools/build.sh check 通過格式、Clippy 和 82 項測試，另以獨立 TUI 和 Xvfb 補跑四項預設略過的整合測試，均通過。
+
+### 跨用戶端判讀重測
+
+d8469ad 工作樹，原 session 也可能來自 MSTSC 啟動、傳輸或逾時，舊資料不足以還原原因。拆開錯誤並記錄最後階段，縮短輪詢間隔並在重新收到要求時再次回覆。test rdp 及 test all --quick 中接續 SSH 的 rdp 均通過同桌面檢查及清理。第二輪整套測試中 desktop 回報 artifact，尚無法區分前置工具及 TUI 準備失敗，其餘結果與前輪相同。

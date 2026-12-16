@@ -86,6 +86,7 @@ def test(run, w, server, deadline):
         time.sleep(1)
     run.save("mstsc")
     mstsc = client(run, w, cert, deadline)
+    run.save("mstsc")
     wait(server, "phase1", peer=mstsc)
     wait(mstsc, "left1")
     run.save("reconnect")

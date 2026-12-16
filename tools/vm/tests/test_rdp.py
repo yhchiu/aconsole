@@ -108,6 +108,11 @@ class Rdp(unittest.TestCase):
                 ):
                     row = worker.dispatch(req)
                 self.assertEqual((row["reason"], row["cleanup"]), ("timeout", "done"))
+                from report import public, render
+
+                self.assertEqual(public(row)["stage"], fault)
+                self.assertIn(fault, render([public(row)]))
+                self.assertNotIn("stage", public(dict(row, stage="sensitive")))
                 self.assertEqual(stopped, ["viewer", "client", "windows", "linux"])
                 self.assertEqual(set(root.iterdir()), {outside, root / "guard"})
                 Run(d, req["run"]).cleanup()
