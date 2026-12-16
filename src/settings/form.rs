@@ -1,10 +1,18 @@
 use super::*;
 use aconsole::draft::{Draft, SaveError};
+use aconsole::scheme;
 use egui::{RichText, Ui};
 use std::path::Path;
 use toml::Value;
 
 type Field = (&'static str, &'static str, &'static str);
+const APPEARANCE: &str = "Appearance";
+/// Tabs of the Appearance page: the scheme, terminal overrides and interface overrides.
+const APPEARANCE_TABS: [(&str, &str); 3] = [
+    ("Color scheme", "配色方案"),
+    ("Terminal", "終端機"),
+    ("Interface", "介面"),
+];
 const PAGES: &[(&str, &str, &[Field])] = &[
     (
         "General",
@@ -87,14 +95,30 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         ],
     ),
     (
-        "Colors",
-        "色彩",
+        APPEARANCE,
+        "外觀",
         &[
             ("ui.theme", "Color scheme", "配色方案"),
             ("colors.foreground", "Text", "文字"),
             ("colors.background", "Background", "背景"),
             ("colors.selection", "Selection", "選取範圍"),
             ("colors.ansi", "ANSI palette", "ANSI 色盤"),
+            ("ui.colors.bar", "Tab bar and menu bar", "分頁列與選單列"),
+            ("ui.colors.raised", "Menus and dialogs", "選單與對話框"),
+            ("ui.colors.border", "Borders and dividers", "邊框與分隔線"),
+            ("ui.colors.hover", "Item under the pointer", "滑鼠停留項目"),
+            ("ui.colors.muted", "Secondary text", "次要文字"),
+            (
+                "ui.colors.faint",
+                "Disabled items and scrollbar",
+                "停用項目與捲軸",
+            ),
+            ("ui.colors.accent", "Accent", "強調色"),
+            ("ui.colors.selection", "Highlighted item", "選取項目"),
+            ("ui.colors.mark", "Search matches", "搜尋結果標示"),
+            ("ui.colors.ok", "Success", "成功提示"),
+            ("ui.colors.warn", "Warning", "警告"),
+            ("ui.colors.danger", "Error", "錯誤"),
         ],
     ),
     (
@@ -198,6 +222,7 @@ pub enum Action {
 pub struct Form {
     draft: Option<Draft>,
     page: usize,
+    tab: usize,
     validation: Option<String>,
     pub(super) error: Option<String>,
     new_profile: String,
@@ -216,6 +241,7 @@ impl Form {
         Self {
             draft: result.ok(),
             page: 0,
+            tab: 0,
             validation,
             error: None,
             new_profile: String::new(),
@@ -237,6 +263,7 @@ impl Form {
             return;
         }
         fresh.page = self.page;
+        fresh.tab = self.tab;
         *self = fresh;
     }
     fn draft(&self) -> &Draft {
@@ -385,12 +412,13 @@ impl Form {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 7.;
-                    if en == "Colors" {
-                        self.custom_terminal_note(ui, l);
-                    }
-                    for (key, en, zh) in fields {
-                        let path = key.split('.').collect::<Vec<_>>();
-                        self.row(ui, &path, l.tr(en, zh), l);
+                    if en == APPEARANCE {
+                        self.appearance(ui, fields, l);
+                    } else {
+                        for (key, en, zh) in fields {
+                            let path = key.split('.').collect::<Vec<_>>();
+                            self.row(ui, &path, l.tr(en, zh), l);
+                        }
                     }
                     match self.page {
                         1 => self.profiles(ui, l),
@@ -400,6 +428,54 @@ impl Form {
                 });
         });
         action
+    }
+    fn appearance(&mut self, ui: &mut Ui, fields: &[Field], l: Lang) {
+        ui.horizontal(|ui| {
+            for (i, (en, zh)) in APPEARANCE_TABS.iter().enumerate() {
+                if ui
+                    .selectable_label(self.tab == i, RichText::new(l.tr(en, zh)).size(15.))
+                    .clicked()
+                {
+                    self.tab = i;
+                }
+            }
+        });
+        ui.separator();
+        let note = |ui: &mut Ui, en: &str, zh: &str| {
+            ui.label(RichText::new(l.tr(en, zh)).color(ui.visuals().weak_text_color()));
+        };
+        match self.tab {
+            0 => {
+                note(
+                    ui,
+                    "A scheme sets the terminal colors and the interface colors together.",
+                    "配色方案同時套用到終端機與介面。",
+                );
+                self.row(ui, &["ui", "theme"], l.tr("Color scheme", "配色方案"), l);
+                self.scheme_cards(ui, l);
+                self.custom_terminal_note(ui, l);
+            }
+            1 => {
+                note(
+                    ui,
+                    "Colors set here replace the scheme's terminal colors. Reset returns one to the scheme.",
+                    "這裡的顏色會覆寫配色方案的終端機顏色，按「重設」可改回方案的顏色。",
+                );
+                self.custom_terminal_note(ui, l);
+                for (key, en, zh) in fields.iter().filter(|f| f.0.starts_with("colors.")) {
+                    let path = key.split('.').collect::<Vec<_>>();
+                    self.row(ui, &path, l.tr(en, zh), l);
+                }
+            }
+            _ => {
+                note(
+                    ui,
+                    "Interface colors follow the terminal colors unless set here.",
+                    "介面顏色預設由終端機配色推算，也可以在這裡個別指定。",
+                );
+                self.interface_colors(ui, fields, l);
+            }
+        }
     }
     /// A warning when [colors] replaces part of the chosen scheme, with a way back.
     fn custom_terminal_note(&mut self, ui: &mut Ui, l: Lang) {
@@ -424,6 +500,90 @@ impl Form {
                 self.edit(&["colors"], None);
             }
         });
+    }
+    /// Every built-in scheme as a small preview; a click picks it.
+    fn scheme_cards(&mut self, ui: &mut Ui, l: Lang) {
+        let current = self
+            .draft()
+            .get(&["ui", "theme"])
+            .and_then(Value::as_str)
+            .unwrap_or(scheme::DEFAULT)
+            .to_owned();
+        let mut pick = None;
+        egui::Grid::new("schemes")
+            .spacing([12., 12.])
+            .show(ui, |ui| {
+                for (i, s) in scheme::SCHEMES.iter().enumerate() {
+                    if scheme_card(ui, s, s.id == current, l).clicked() {
+                        pick = Some(s.id);
+                    }
+                    if i % 3 == 2 {
+                        ui.end_row();
+                    }
+                }
+            });
+        ui.add_space(4.);
+        if let Some(id) = pick
+            && id != current
+        {
+            self.edit(&["ui", "theme"], Some(id.into()));
+        }
+    }
+    /// The [ui.colors] entries: a set color with a way back to automatic, or the
+    /// color worked out from the terminal colors.
+    fn interface_colors(&mut self, ui: &mut Ui, fields: &[Field], l: Lang) {
+        let auto = self
+            .draft()
+            .get(&["colors"])
+            .cloned()
+            .and_then(|v| v.try_into::<config::Colors>().ok())
+            .map(|c| Theme::new(&c, &config::UiColors::default()));
+        let mut edits = vec![];
+        egui::Grid::new("ui-colors")
+            .num_columns(3)
+            .spacing([18., 8.])
+            .show(ui, |ui| {
+                for (key, en, zh) in fields.iter().filter(|f| f.0.starts_with("ui.colors.")) {
+                    let name = &key["ui.colors.".len()..];
+                    ui.label(l.tr(en, zh)).on_hover_text(*key);
+                    let set = self
+                        .draft()
+                        .get(&["ui", "colors", name])
+                        .cloned()
+                        .and_then(|v| v.try_into::<[u8; 3]>().ok());
+                    let mut rgb = set
+                        .or_else(|| auto.as_ref().map(|t| theme_color(t, name)))
+                        .unwrap_or_default();
+                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                        edits.push((name, Some(rgb)));
+                    }
+                    if set.is_some() {
+                        if ui.small_button(l.tr("Back to auto", "改回自動")).clicked() {
+                            edits.push((name, None));
+                        }
+                    } else {
+                        ui.label(RichText::new(l.tr("Auto", "自動")).weak());
+                    }
+                    ui.end_row();
+                }
+            });
+        for (name, rgb) in edits {
+            self.set_ui_color(name, rgb);
+        }
+    }
+    /// Set one interface color, or return it to automatic; an emptied [ui.colors] goes away.
+    fn set_ui_color(&mut self, name: &str, rgb: Option<[u8; 3]>) {
+        let value = rgb.map(|c| Value::Array(c.into_iter().map(Value::from).collect()));
+        self.edit(&["ui", "colors", name], value);
+        if rgb.is_none()
+            && self
+                .draft()
+                .get(&["ui", "colors"])
+                .and_then(Value::as_table)
+                .is_some_and(|t| t.is_empty())
+        {
+            self.edit(&["ui", "colors"], None);
+        }
     }
     fn row(&mut self, ui: &mut Ui, path: &[&str], title: &str, l: Lang) {
         ui.push_id(path, |ui| {
@@ -485,12 +645,17 @@ impl Form {
                         .changed(),
                     Value::Array(a) if name == "colors.ansi" => {
                         let mut change = false;
-                        ui.horizontal_wrapped(|ui| {
+                        egui::Grid::new("ansi").spacing([10., 6.]).show(ui, |ui| {
                             for (i, color) in a.iter_mut().take(16).enumerate() {
                                 ui.push_id(i, |ui| {
-                                    ui.label(i.to_string());
-                                    change |= color_array(ui, color);
+                                    ui.horizontal(|ui| {
+                                        ui.label(format!("{i:>2}"));
+                                        change |= color_array(ui, color);
+                                    });
                                 });
+                                if i % 8 == 7 {
+                                    ui.end_row();
+                                }
                             }
                         });
                         change
@@ -688,6 +853,64 @@ fn option_label(v: &str, l: Lang) -> String {
     }
     .into()
 }
+fn theme_color(t: &Theme, name: &str) -> [u8; 3] {
+    match name {
+        "bar" => t.bar,
+        "raised" => t.raised,
+        "border" => t.border,
+        "hover" => t.hover,
+        "muted" => t.muted,
+        "faint" => t.faint,
+        "accent" => t.accent,
+        "selection" => t.selection,
+        "mark" => t.mark,
+        "ok" => t.ok,
+        "warn" => t.warn,
+        _ => t.danger,
+    }
+}
+fn scheme_card(ui: &mut Ui, s: &scheme::Scheme, selected: bool, l: Lang) -> egui::Response {
+    use egui::{Align2, Color32, FontId, Rect, Stroke, StrokeKind, pos2, vec2};
+    let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
+    let (rect, response) = ui.allocate_exact_size(vec2(176., 62.), egui::Sense::click());
+    let k = &s.colors;
+    let preview = Rect::from_min_size(rect.min, vec2(rect.width(), 36.));
+    let p = ui.painter();
+    p.rect_filled(preview, 5., rgb(k.background));
+    p.text(
+        preview.left_center() + vec2(10., 0.),
+        Align2::LEFT_CENTER,
+        "Aa",
+        FontId::monospace(14.),
+        rgb(k.foreground),
+    );
+    for (j, c) in k.ansi[1..7].iter().enumerate() {
+        let x = preview.left() + 42. + j as f32 * 20.;
+        let swatch = Rect::from_min_size(pos2(x, preview.center().y - 6.), vec2(14., 12.));
+        p.rect_filled(swatch, 2., rgb(*c));
+    }
+    let v = ui.visuals();
+    let stroke = if selected {
+        Stroke::new(2.5_f32, v.selection.stroke.color)
+    } else if response.hovered() {
+        v.widgets.hovered.fg_stroke
+    } else {
+        v.widgets.noninteractive.bg_stroke
+    };
+    p.rect_stroke(preview, 5., stroke, StrokeKind::Outside);
+    p.text(
+        pos2(rect.left() + 2., rect.bottom() - 10.),
+        Align2::LEFT_CENTER,
+        option_label(s.id, l),
+        FontId::proportional(13.),
+        if selected {
+            v.strong_text_color()
+        } else {
+            v.text_color()
+        },
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
 fn color_array(ui: &mut Ui, v: &mut Value) -> bool {
     let Ok(mut rgb) = v.clone().try_into::<[u8; 3]>() else {
         return false;
@@ -781,15 +1004,43 @@ mod tests {
         form.edit(&["keys", "copy"], Some("Ctrl+Shift+F".into()));
         assert!(form.validation.as_ref().unwrap().contains("search"));
         for l in [Lang(false), Lang(true)] {
-            for i in 0..PAGES.len() {
+            for (i, page) in PAGES.iter().enumerate() {
                 form.page = i;
-                let out = ctx.run(Default::default(), |ctx| {
-                    assert!(matches!(form.show(ctx, &c, &path, l), Action::None));
-                });
-                assert!(!out.shapes.is_empty());
+                let tabs = if page.0 == APPEARANCE {
+                    APPEARANCE_TABS.len()
+                } else {
+                    1
+                };
+                for tab in 0..tabs {
+                    form.tab = tab;
+                    let out = ctx.run(Default::default(), |ctx| {
+                        assert!(matches!(form.show(ctx, &c, &path, l), Action::None));
+                    });
+                    assert!(!out.shapes.is_empty());
+                }
             }
         }
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn interface_colors_save_only_what_was_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        form.set_ui_color("accent", Some([1, 2, 3]));
+        form.set_ui_color("bar", Some([4, 5, 6]));
+        form.set_ui_color("bar", None);
+        let c = form.save(Lang(false)).unwrap();
+        assert_eq!(
+            (c.ui.colors.accent, c.ui.colors.bar),
+            (Some([1, 2, 3]), None)
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("accent") && !text.contains("bar") && !text.contains("foreground"));
+        form.set_ui_color("accent", None);
+        form.save(Lang(false)).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("colors"));
     }
 
     #[test]
