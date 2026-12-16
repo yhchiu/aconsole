@@ -13,6 +13,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
+      - if: runner.os == 'Windows'
+        run: cargo test --locked --test conpty -- --ignored
       - run: cargo build --release --locked
   debian:
     runs-on: ubuntu-latest

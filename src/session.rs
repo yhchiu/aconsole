@@ -304,16 +304,27 @@ fn conpty_output_before_exit() {
     let mut cmd = CommandBuilder::new(shell());
     cmd.args(["-NoProfile", "-Command", "Write-Output 'two words'; exit 9"]);
     let s = Session::start(cmd, Size(80, 24), Arc::new(|| {})).unwrap();
-    let mut data = vec![];
+    let mut screen = crate::terminal::Screen::new(Size(80, 24), 0, String::new());
     for _ in 0..1000 {
-        data.extend(s.output.take(4096));
+        // ConPTY can request the cursor position before PowerShell prints anything.
+        s.output.consume(4096, |bytes| screen.feed(bytes));
+        let reply = std::mem::take(&mut screen.events.0.borrow_mut().reply);
+        if !reply.is_empty() {
+            assert!(s.input.push(reply.as_bytes()));
+        }
         if s.status().is_some() {
             break;
         }
         thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(s.status(), Some(Ok(9)));
-    assert!(String::from_utf8_lossy(&data).contains("two words"));
+    let text: String = screen
+        .term
+        .grid()
+        .display_iter()
+        .map(|cell| cell.c)
+        .collect();
+    assert!(text.contains("two words"));
 }
 #[cfg(all(test, target_os = "linux"))]
 #[test]
