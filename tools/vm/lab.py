@@ -24,6 +24,7 @@ from common import (
     result,
     valid_path,
 )
+from report import compare, public, render
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -42,6 +43,7 @@ def arguments(argv):
     p.add_argument("--config", type=Path)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--output", type=Path, default=REPO / "target/vm/results")
+    p.add_argument("--baseline", type=Path, action="append", default=[])
     p.add_argument("--run")
     p.add_argument("--duration", choices=["30m", "72h"])
     p.add_argument("action", choices=["prepare", "test", "cleanup"])
@@ -132,32 +134,26 @@ def remote(c, case, run, extra=None, metadata=None):
         require(proc.returncode == 0, "ssh")
         data = json.loads(proc.stdout)
         require(isinstance(data, dict) and data.get("case") == case, "incomplete")
-        return result(
-            case,
-            LabError(data["reason"]).reason,
-            data["cleanup"]
-            if data["cleanup"] in ("none", "done", "failed")
-            else "unknown",
+        require(
+            data.get("reason") != "ok" or data.get("cleanup") in ("done", "failed"),
+            "incomplete",
         )
+        return public({k: v for k, v in data.items() if k != "build"})
     except subprocess.TimeoutExpired:
         raise LabError("timeout") from None
     except (ValueError, KeyError, TypeError, OSError):
         raise LabError("ssh") from None
 
 
-def save(directory, rows):
+def save(directory, rows, reference=()):
     directory.mkdir(parents=True, exist_ok=True)
+    clean = [public(r) for r in rows]
+    for row in clean:
+        compare(row, [r for r in reference if r["case"] == row["case"]])
     (directory / "result.json").write_text(
-        json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
+        json.dumps(clean, ensure_ascii=False, indent=2) + "\n"
     )
-    md = ["|案例|規格|基準比較|原因|清理|", "|---|---|---|---|---|"]
-    md += [
-        "|"
-        + "|".join(r[k] for k in ("case", "spec", "comparison", "reason", "cleanup"))
-        + "|"
-        for r in rows
-    ]
-    (directory / "result.md").write_text("\n".join(md) + "\n")
+    (directory / "result.md").write_text(render(clean))
 
 
 def execute(a, c, case, run):
@@ -183,6 +179,9 @@ def main(argv=None):
     directory = a.output / group
     try:
         c = load(a.config, a.dry_run)
+        reference = [
+            public(r) for path in a.baseline for r in json.loads(path.read_text())
+        ]
         for case in cases(a):
             run = a.run or secrets.token_hex(16)
             if a.dry_run:
@@ -206,7 +205,7 @@ def main(argv=None):
                     "unknown" if case in CASES or case == "prepare" else "none",
                 )
             rows.append(row)
-            save(directory, rows)
+            save(directory, rows, reference)
             if (
                 row["cleanup"] in ("failed", "unknown")
                 or row["reason"] == "interrupted"

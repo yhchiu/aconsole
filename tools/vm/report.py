@@ -1,0 +1,241 @@
+"""Shared statistics and the only public result schema."""
+
+import math
+import re
+import statistics
+
+from artifacts import NAMES, TARGET
+from common import CASES, DIGEST, RAM, ROLES, LabError, require, result
+
+# Unit, minimum sample count, inclusive upper limit (CPU is strict).
+RULES = {
+    "private": ("MiB", 300, 80),
+    "visible_private": ("MiB", 300, 80),
+    "working_set": ("MiB", 300, None),
+    "swap": ("MiB", 300, None),
+    "cpu": ("%", 300, 0.5),
+    "visible_cpu": ("%", 300, 0.5),
+    "tab_delta": ("MiB", 60, 8),
+    "menu": ("ms", 1000, 16.7),
+    "echo": ("ms", 1000, 16.7),
+    "after_menu": ("ms", 1000, 16.7),
+    "background": ("ms", 1000, 16.7),
+    "cycles": ("batches", 10, None),
+    "steady": ("MiB", 1800, None),
+    "rotate": ("MiB", 72 * 3600, None),
+}
+
+
+def finite(value):
+    return type(value) in (float, int) and -1e12 < value < 1e12 and math.isfinite(value)
+
+
+def summarize(values, stat="median"):
+    require(values and all(map(finite, values)), "samples")
+    if stat == "p95":
+        return sorted(values)[(95 * len(values) - 1) // 100]
+    if stat == "mean":
+        return statistics.mean(values)
+    require(stat == "median", "config")
+    return statistics.median(values)
+
+
+def cpu(seconds, elapsed):
+    require(
+        finite(seconds) and finite(elapsed) and elapsed > 0 and seconds >= 0, "samples"
+    )
+    return 100 * seconds / elapsed
+
+
+def metric(name, n, value, eligible=True, start=None):
+    unit, count, limit = RULES[name]
+    require(type(n) is int and 0 <= n <= 1000000 and finite(value), "samples")
+    out = dict(name=name, n=n, value=value, unit=unit, comparison="無法比較")
+    if name in ("steady", "rotate"):
+        require(finite(start) and start >= 0, "samples")
+        out["start"] = start
+        limit = start + max(10, start * 0.05)
+    out["limit"] = limit
+    out["eligible"] = eligible is True and n == count
+    out["spec"] = "無法判定"
+    if out["eligible"] and limit is not None:
+        passed = value < limit if unit == "%" else value <= limit
+        out["spec"] = "通過" if passed else "失敗"
+    return out
+
+
+def clean_metrics(items):
+    require(type(items) is list and len(items) <= len(RULES), "samples")
+    out = {}
+    for m in items:
+        name = m["name"]
+        require(
+            name in RULES and name not in out and m["unit"] == RULES[name][0], "samples"
+        )
+        out[name] = metric(
+            name, m["n"], m["value"], m.get("eligible", False), m.get("start")
+        )
+    return list(out.values())
+
+
+def environment(data):
+    env = {}
+    for k, options in {
+        "system": ("windows", "linux"),
+        "desktop": ("console", "rdp", "x11", "wayland"),
+        "backend": ("Dx12", "Vulkan", "Gl", "unknown"),
+        "device": ("Cpu", "DiscreteGpu", "IntegratedGpu", "VirtualGpu", "unknown"),
+        "target": (TARGET, "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"),
+    }.items():
+        require(data.get(k) in options, "environment")
+        env[k] = data[k]
+    for k in ("width", "height", "scale", "vcpus", "memory_mib", "refresh", "os_build"):
+        v = data.get(k)
+        require(type(v) is int and 0 <= v <= 1000000, "environment")
+        env[k] = v
+    env["exclusive"] = data.get("exclusive") is True
+    return env
+
+
+def compare(row, baselines):
+    # Compare only repeated runs of one reference artifact under identical conditions.
+    if len(baselines) < 2 or not row.get("environment", {}).get("exclusive"):
+        return
+    if any(
+        r.get("environment") != row["environment"]
+        or r["case"] != row["case"]
+        or r.get("build") != baselines[0].get("build")
+        or r["cleanup"] != "done"
+        for r in baselines
+    ):
+        return
+    if not baselines[0].get("build"):
+        return
+    for m in row.get("metrics", []):
+        previous = [
+            next(
+                (item for item in r.get("metrics", []) if item["name"] == m["name"]),
+                None,
+            )
+            for r in baselines
+        ]
+        if not m["eligible"] or any(
+            not p or not p["eligible"] or p["unit"] != m["unit"] or p["n"] != m["n"]
+            for p in previous
+        ):
+            continue
+        values = [p["value"] for p in previous]
+        center = summarize(values)
+        spread = max(values) - min(values)
+        old = metric(m["name"], m["n"], center, start=previous[0].get("start"))
+        m.update(baseline=center, spread=spread, baseline_spec=old["spec"])
+        m["comparison"] = (
+            "新增退化"
+            if m["value"] > center + spread
+            else "既有超標"
+            if old["spec"] == "失敗"
+            else "無退化"
+        )
+    labels = [m["comparison"] for m in row.get("metrics", [])]
+    for label in ("新增退化", "無法比較", "既有超標", "無退化"):
+        if label in labels:
+            row["comparison"] = label
+            return
+
+
+def public(raw):
+    require(isinstance(raw, dict), "incomplete")
+    case = raw.get("case")
+    if case not in (*CASES, "controller", "prepare", "cleanup"):
+        case = "controller"
+    cleanup = raw.get("cleanup")
+    row = result(
+        case,
+        LabError(raw.get("reason")).reason,
+        cleanup if cleanup in ("done", "failed", "none") else "unknown",
+    )
+    if case in ROLES:
+        row["roles"] = {r: RAM[r] for r in ROLES[case]}
+    if "build" in raw:
+        b = raw["build"]
+        require(
+            re.fullmatch("[a-f0-9]{40}", b["revision"]) and b["target"] == TARGET,
+            "artifact",
+        )
+        row["build"] = dict(
+            revision=b["revision"],
+            target=TARGET,
+            sha256={
+                k: b["sha256"][k]
+                for k in sorted(NAMES)
+                if DIGEST.fullmatch(b["sha256"][k])
+            },
+        )
+        require(len(row["build"]["sha256"]) == len(NAMES), "artifact")
+    if "environment" in raw:
+        row["environment"] = environment(raw["environment"])
+    if "metrics" in raw:
+        row["metrics"] = clean_metrics(raw["metrics"])
+    if "grids" in raw:
+        grids = raw["grids"]
+        require(
+            case == "rdp"
+            and len(grids) == 3
+            and all(
+                len(g) == 2 and all(type(v) is int and 0 < v < 1000 for v in g)
+                for g in grids
+            ),
+            "environment",
+        )
+        row["grids"] = grids
+    return row
+
+
+def render(rows):
+    md = ["|案例|規格|基準比較|原因|清理|", "|---|---|---|---|---|"]
+    md.extend(
+        "|"
+        + "|".join(r[k] for k in ("case", "spec", "comparison", "reason", "cleanup"))
+        + "|"
+        for r in rows
+    )
+    for r in rows:
+        md.extend(["", "## " + r["case"], ""])
+        if "build" in r:
+            b = r["build"]
+            md.append(
+                f"{b['target']} · {b['revision']} · SHA-256 {b['sha256']['aconsole.exe']}"
+            )
+        if "roles" in r:
+            md.append(" · ".join(f"{k} {v} MiB" for k, v in r["roles"].items()))
+        if "grids" in r:
+            md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
+        if "environment" in r:
+            md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if not r.get("metrics"):
+            continue
+        md += [
+            "",
+            "|項目|筆數|單位|門檻|基準|基準規格|實測|規格|比較|",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+        for m in r["metrics"]:
+            md.append(
+                "|"
+                + "|".join(
+                    str(m[k]) if m.get(k) is not None else "—"
+                    for k in (
+                        "name",
+                        "n",
+                        "unit",
+                        "limit",
+                        "baseline",
+                        "baseline_spec",
+                        "value",
+                        "spec",
+                        "comparison",
+                    )
+                )
+                + "|"
+            )
+    return "\n".join(md) + "\n"

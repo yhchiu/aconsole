@@ -40,7 +40,9 @@ REASONS = {
 class LabError(Exception):
     def __init__(self, reason):
         super().__init__(reason)
-        self.reason = reason if reason in REASONS else "internal"
+        self.reason = (
+            reason if isinstance(reason, str) and reason in REASONS else "internal"
+        )
 
 
 def require(check, reason):

@@ -41,7 +41,16 @@ def workload(req, run):
     if req["case"] in ("prepare", "smoke", "desktop", "ssh", "rdp"):
         from provision.guest import execute
 
-        return result(req["case"], execute(req, run))
+        row = result(req["case"], execute(req, run))
+        if req["case"] == "rdp" and row["reason"] == "ok":
+            from provision.rdp import events
+
+            row["grids"] = [
+                list(map(int, line.split()[1:]))
+                for line in events(run.path / "windows")
+                if line.startswith("size ")
+            ]
+        return row
     raise LabError("unavailable")
 
 
