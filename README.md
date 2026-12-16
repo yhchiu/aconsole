@@ -114,6 +114,16 @@ cargo run --locked --release --example lifecycle
 cargo test --locked --test tui -- --ignored
 ~~~
 
+Windows 的一般測試包含 Windows PowerShell 5.1。安裝 PowerShell 7 與 Git for Windows 後，可在 PowerShell 執行下列指令。若使用可攜版，請將環境變數 `ACONSOLE_PWSH` 與 `ACONSOLE_GIT_BASH` 分別指向 `pwsh.exe` 與 `bin\bash.exe`。
+
+~~~powershell
+cargo test --locked --test conpty -- --include-ignored
+cargo build --locked --release
+.\tools\windows-copy.ps1
+~~~
+
+最後一項依[驗收計畫 COPY-01](docs/plans/20261215_aconsole/acceptance.md)測試三種 shell 在 40、80、120 欄的選取及複製。請使用獨立、已解鎖的 Windows 測試桌面，顯示縮放設為 100%，使用英文鍵盤，保留至少 1280×800 的畫面。腳本會移動滑鼠、送出按鍵並覆寫系統剪貼簿。可用 `-App` 指定其他位置的 release 執行檔。
+
 先建置 release 版，再使用專用的 Xvfb 顯示器執行合成測試。需要 Python 3.11 或更新版本、xauth、xvfb、xdotool 和 xclip。測試會送出鍵盤事件並覆寫該顯示器的剪貼簿。
 
 ~~~sh
