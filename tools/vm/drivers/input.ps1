@@ -74,7 +74,14 @@ function Copy-Page([int[]]$Keys=@(17,16,68)) {
     return [CopyDesktop]::Read($false)
 }
 function Wait-Page([string]$Pattern,[int]$Seconds=15) {
-    Wait-Condition { (Copy-Page) -cmatch $Pattern } $Seconds
+    # Use one deadline even while the first non-empty screen is pending.
+    Wait-Condition {
+        $before=[CopyDesktop]::GetClipboardSequenceNumber()
+        Send-Key 17,16,68
+        if ([CopyDesktop]::GetClipboardSequenceNumber() -eq $before) { return $false }
+        $null=Window
+        return [CopyDesktop]::Read($false) -cmatch $Pattern
+    } $Seconds
 }
 function Wait-Settings([bool]$Visible) {
     $label = if ($language -eq 'en') { 'Settings' } else { '設定' }

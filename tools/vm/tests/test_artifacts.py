@@ -51,3 +51,21 @@ class Payload(unittest.TestCase):
                 wait_guest(run, slot, 11)
             log.write_text("ready\n" + run.run + " ok\n")
             self.assertEqual(wait_guest(run, slot, 11), "ok")
+
+    def test_desktop_progress(self):
+        from common import DESKTOP, result
+        from report import public
+        from worker import desktop_result
+
+        for lines in (DESKTOP[:-1], DESKTOP[:10] + DESKTOP[11:], DESKTOP[::-1]):
+            row = desktop_result(result("desktop"), lines)
+            self.assertEqual(row["reason"], "incomplete")
+        good = desktop_result(result("desktop"), [*DESKTOP, "private text"])
+        self.assertEqual(public(good)["stage"], "tui2")
+        self.assertEqual(good["spec"], "通過")
+        bad = desktop_result(
+            result("desktop", "artifact"), ["ready", "tools", "private text"]
+        )
+        self.assertEqual(public(bad)["stage"], "tools")
+        self.assertEqual(bad["reason"], "artifact")
+        self.assertNotIn("stage", public(dict(bad, stage="private text")))

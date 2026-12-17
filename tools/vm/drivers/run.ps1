@@ -21,7 +21,7 @@ try {
     $reason = 'artifact'
     if ($case -notin 'rdp','benchmark','steady','rotate') {
         foreach ($name in 'PS Tools','Git Tools') {
-            robocopy "D:\$name" "$pwd\$name" /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            robocopy "D:\$name" "$pwd\$name" /E /R:3 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
             if ($LASTEXITCODE -gt 7) { throw }
         }
         $env:ACONSOLE_PWSH = "$pwd\PS Tools\pwsh.exe"
@@ -32,6 +32,7 @@ try {
         & $env:ACONSOLE_GIT_BASH --noprofile --norc -c 'exit 0'
         if ($LASTEXITCODE) { throw }
     }
+    if ($case -eq 'desktop') { $port.WriteLine('tools') }
     if ($case -in 'steady','rotate') { . D:\soak.ps1 }
     elseif ($case -ne 'prepare') { . "D:\$case.ps1" }
     $reason = 'ok'

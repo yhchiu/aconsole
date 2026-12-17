@@ -4,6 +4,7 @@ foreach ($name in 'aconsole.exe','conpty.exe','aconsole.toml','windows-copy.ps1'
 }
 if (Test-Path "$env:TEMP\isolation-marker") { throw }
 New-Item -ItemType File "$env:TEMP\isolation-marker" | Out-Null
+$port.WriteLine('payload')
 $reason = 'failed'
 $tests = & .\conpty.exe --include-ignored --test-threads=1
 if ($LASTEXITCODE -or !($tests -match 'test result: ok\. 3 passed; 0 failed; 0 ignored;')) { throw }
@@ -23,3 +24,4 @@ try {
     if (!$app.HasExited) { $app.Kill() }
     $app.Dispose()
 }
+$port.WriteLine('window')

@@ -4,7 +4,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from common import LabError, require, resources, result
+from common import DESKTOP, LabError, require, resources, result
 from lifecycle import Run, lock
 
 HERE = Path(__file__).resolve().parent
@@ -37,14 +37,25 @@ def capacity(needed, memory, disk):
     require(memory >= needed["memory_mib"] and disk >= needed["disk_mib"], "resources")
 
 
+def desktop_result(row, lines):
+    observed = tuple(line for line in lines if line in DESKTOP)
+    if row["reason"] == "ok" and observed != DESKTOP:
+        row = result("desktop", "incomplete")
+    if observed:
+        row["stage"] = observed[-1]
+    return row
+
+
 def workload(req, run):
     if req["case"] in ("prepare", "smoke", "desktop", "ssh", "rdp"):
         from provision.guest import execute
 
         row = result(req["case"], execute(req, run))
-        if req["case"] == "rdp" and row["reason"] == "ok":
-            from provision.rdp import events
+        from provision.rdp import events
 
+        if req["case"] == "desktop":
+            return desktop_result(row, events(run.path / "windows"))
+        if req["case"] == "rdp" and row["reason"] == "ok":
             row["grids"] = [
                 list(map(int, line.split()[1:]))
                 for line in events(run.path / "windows")

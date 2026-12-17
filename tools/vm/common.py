@@ -5,6 +5,26 @@ CASES = ("smoke", "desktop", "ssh", "rdp", "benchmark", "steady", "rotate")
 ROLES = {case: ("windows",) for case in CASES}
 ROLES["prepare"] = ("windows",)
 ROLES.update(ssh=("linux", "windows"), rdp=("linux", "windows", "viewer", "client"))
+# Ordered guest milestones, including a separate shell cycle for each profile.
+DESKTOP = (
+    "ready",
+    "tools",
+    "payload",
+    "conpty",
+    "window",
+    "guard",
+    "copy9",
+    "settings2",
+    "tabs20",
+    "cycles10",
+    "cycles10",
+    "cycles10",
+    "tui-tools",
+    "editor-ready",
+    "editor",
+    "cli",
+    "tui2",
+)
 RAM = dict(linux=2048, windows=6144, viewer=1024, client=6144)
 DIGEST = re.compile("[a-f0-9]{64}")
 RUN = re.compile("[a-f0-9]{32}")

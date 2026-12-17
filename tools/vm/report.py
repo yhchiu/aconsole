@@ -5,7 +5,7 @@ import re
 import statistics
 
 from artifacts import LINUX, NAMES, TARGET
-from common import CASES, DIGEST, RAM, ROLES, LabError, require, result
+from common import CASES, DESKTOP, DIGEST, RAM, ROLES, LabError, require, result
 
 # Unit, minimum sample count, inclusive upper limit (CPU is strict).
 RULES = {
@@ -266,6 +266,8 @@ def public(raw):
         "reconnect",
         "collect",
     ):
+        row["stage"] = raw["stage"]
+    if case == "desktop" and raw.get("stage") in DESKTOP:
         row["stage"] = raw["stage"]
     if "grids" in raw:
         grids = raw["grids"]

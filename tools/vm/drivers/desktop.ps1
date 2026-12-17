@@ -4,6 +4,7 @@ try {
     & .\windows-copy.ps1 -App "$pwd\aconsole.exe" -Pwsh "$pwd\missing.exe"
     throw 'Accepted missing shell'
 } catch [System.Management.Automation.ItemNotFoundException] {}
+$port.WriteLine('guard')
 $reason = 'clipboard'
 try {
     $results = @(& .\windows-copy.ps1 -App "$pwd\aconsole.exe" -CheckGuards)
