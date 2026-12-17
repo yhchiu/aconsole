@@ -209,7 +209,7 @@ impl App {
     }
     fn reset_input(&mut self) {
         if let Some(seq) = &mut self.sequence {
-            seq.cancel();
+            seq.cancel("tab_change");
         }
         self.cancel_input();
         self.find = None;
@@ -1056,7 +1056,7 @@ impl App {
                 if self.settings.is_none()
                     && let Some(elapsed) = seq.submitted(tab.id, &tab.screen, self.menu.is_some())
                 {
-                    println!("verified_us {}", elapsed.as_micros());
+                    println!("verified_us {} {}", seq.ordinal, elapsed.as_micros());
                 }
             }
             if let Some((start, true)) = self.timing {
@@ -1332,6 +1332,11 @@ impl ApplicationHandler<()> for App {
         if self.tabs.is_empty() {
             el.exit();
             return;
+        }
+        if let Some(seq) = &mut self.sequence
+            && matches!(e, WindowEvent::KeyboardInput { .. })
+        {
+            seq.received = Some(Instant::now());
         }
         self.dispatch(e);
     }

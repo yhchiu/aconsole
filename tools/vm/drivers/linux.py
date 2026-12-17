@@ -2,15 +2,16 @@
 
 import json
 import os
-import select
 import statistics
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-case = sys.argv[1]
-quick = sys.argv[2] == "quick"
+from replies import InvalidSample, read_line, verified
+
+case = sys.argv[1] if __name__ == "__main__" else None
+quick = case is not None and sys.argv[2] == "quick"
 warm, seconds, window, count, batches, batch = (
     (1, 3, 2, 5, 1, 2) if quick else (60, 300, 60, 1000, 10, 100)
 )
@@ -32,11 +33,6 @@ def wait(check_fn, limit=15):
     while not check_fn():
         check(time.monotonic() < end and app.poll() is None)
         time.sleep(0.025)
-
-
-def line():
-    check(select.select([app.stdout], [], [], 5)[0])
-    return app.stdout.readline().decode().strip()
 
 
 def key(k):
@@ -117,12 +113,13 @@ def cross_check():
 
 
 def echo(menu=False):
+    global ordinal
     key("ctrl+shift+m" if menu else "x")
-    output = line().split()
-    check(len(output) == 2 and output[0] == "verified_us")
+    ordinal += 1
+    duration = verified(read_line(app.stdout), ordinal)
     if menu:
         key("Escape")
-    return int(output[1]) / 1000
+    return duration
 
 
 def latency(name):
@@ -132,7 +129,8 @@ def latency(name):
 
 
 def start(config):
-    global app, proc, handle
+    global app, proc, handle, ordinal
+    ordinal = 0
     Path("test.toml").write_text(config)
     app = subprocess.Popen(
         ["./aconsole", "--config", "test.toml"],
@@ -143,7 +141,7 @@ def start(config):
     proc = Path("/proc") / str(app.pid)
     handle = xdo("search", "--sync", "--pid", str(app.pid)).splitlines()[0]
     xdo("windowfocus", handle)
-    adapter = line().split()
+    adapter = read_line(app.stdout, timeout=40).split()
     check(len(adapter) == 3 and adapter[0] == "adapter")
     wait(lambda: len(children()) == 1)
     return adapter[1:]
@@ -340,6 +338,10 @@ copy_tab="Ctrl+Shift+D"
 if __name__ == "__main__":
     time.sleep(1)
     if case == "benchmark":
-        benchmark()
+        try:
+            benchmark()
+        except InvalidSample as error:
+            print(sys.argv[3], str(error))
+            sys.exit(1)
     else:
         soak()

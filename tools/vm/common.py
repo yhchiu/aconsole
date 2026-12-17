@@ -52,6 +52,11 @@ REASONS = {
     "session",
     "process",
     "samples",
+    "missing",
+    "duplicate",
+    "overlap",
+    "redraw",
+    "tab_change",
     "environment",
     "internal",
 }

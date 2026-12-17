@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Sequence {
     next: u64,
+    pub ordinal: u64,
+    pub received: Option<Instant>,
     pending: Option<Pending>,
 }
 struct Pending {
@@ -19,28 +21,33 @@ struct Pending {
 impl Sequence {
     pub fn begin(&mut self, tab: u64, menu: bool) {
         if self.pending.is_some() {
-            self.cancel();
+            self.cancel("overlap");
             return;
         }
+        self.ordinal += 1;
         self.pending = Some(Pending {
             tab,
-            start: Instant::now(),
+            start: self.received.take().unwrap_or_else(Instant::now),
             marker: (!menu).then(|| {
                 self.next += 1;
                 format!("LAB{:08}!", self.next)
             }),
         });
     }
-    pub fn cancel(&mut self) {
+    pub fn cancel(&mut self, reason: &'static str) {
         if self.pending.take().is_some() {
-            println!("sample_invalid");
+            println!("sample_invalid {reason}");
         }
     }
     pub fn submitted(&mut self, tab: u64, screen: &Screen, menu: bool) -> Option<Duration> {
         let pending = self.pending.as_ref()?;
         let elapsed = pending.start.elapsed();
-        if pending.tab != tab || elapsed >= Duration::from_secs(5) {
-            self.cancel();
+        if pending.tab != tab {
+            self.cancel("tab_change");
+            return None;
+        }
+        if elapsed >= Duration::from_secs(5) {
+            self.cancel("timeout");
             return None;
         }
         if let Some(marker) = &pending.marker {
@@ -90,7 +97,7 @@ mod tests {
         let mut seq = Sequence::default();
         seq.begin(1, true);
         assert_eq!(seq.submitted(1, &s, false), None);
-        seq.cancel();
+        seq.cancel("tab_change");
         assert_eq!(seq.submitted(1, &s, true), None);
         seq.begin(1, true);
         seq.begin(1, true);
@@ -100,5 +107,23 @@ mod tests {
         assert_eq!(seq.submitted(1, &s, true), None);
         seq.begin(1, true);
         assert!(seq.submitted(1, &s, true).is_some());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_surface_cannot_be_timed_on_the_retry() {
+        use crate::{App, recovery::Fault};
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+        app.bench = true;
+        app.sequence = Some(Sequence::default());
+        app.key("x", "x");
+        assert!(app.sequence.as_ref().unwrap().pending.is_some());
+        app.display_fault(Fault::Surface);
+        let tab = &mut app.tabs[0];
+        tab.screen.feed(b"\r\nLAB00000001!");
+        let seq = app.sequence.as_mut().unwrap();
+        assert!(seq.pending.is_none());
+        assert!(seq.submitted(tab.id, &tab.screen, false).is_none());
     }
 }

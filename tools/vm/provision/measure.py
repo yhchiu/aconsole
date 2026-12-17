@@ -135,7 +135,7 @@ def linux(run, c, case, quick):
     runtime(run, data)
     shutil.copyfile(HERE / "payload/aconsole", data / "aconsole")
     shutil.copyfile(HERE / "drivers/linux.py", data / "linux.py")
-    for script in ("series.py", "produce.py"):
+    for script in ("series.py", "produce.py", "replies.py"):
         shutil.copyfile(HERE / "drivers" / script, data / script)
     script = (HERE / "drivers/linux.sh").read_text()
     cfg = dict(

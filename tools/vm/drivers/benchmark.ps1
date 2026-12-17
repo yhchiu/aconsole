@@ -32,19 +32,32 @@ function Cross-Check {
         $port.WriteLine("cross $phase $($values -join ' ')")
     }
 }
+$script:ordinal=0
+function Invalid-Sample($Why) {
+    $script:reason=$Why
+    throw 'invalid sample'
+}
 function Latency($Name) {
     $values=@()
     foreach ($j in 0..$count) {
         $keys=if ($Name -eq 'menu') { 17,16,77 } else { 88 }
         [LabInput]::Keys((Window),[int[]]$keys)
-        $end=[DateTime]::UtcNow.AddSeconds(5)
+        $script:ordinal++
+        $timer=[Diagnostics.Stopwatch]::StartNew()
         do {
             $reply=$reader.ReadLine()
-            if ([DateTime]::UtcNow -gt $end) { throw }
+            if ($timer.Elapsed.TotalSeconds -ge 5) { Invalid-Sample timeout }
+            if ($app.HasExited) { Invalid-Sample missing }
             if ($null -eq $reply) { Start-Sleep -Milliseconds 5 }
         } while ($null -eq $reply)
-        if ($reply -notmatch '^verified_us (\d+)$') { throw }
-        if ($j) { $values+=([int]$Matches[1]/1000) }
+        if ($reply -cmatch '^sample_invalid (tab_change|overlap|redraw|timeout)$') {
+            Invalid-Sample $Matches[1]
+        }
+        if ($reply -cnotmatch '^verified_us ([0-9]+) ([0-9]+)$') { Invalid-Sample missing }
+        if ([long]$Matches[1] -lt $script:ordinal) { Invalid-Sample duplicate }
+        if ([long]$Matches[1] -gt $script:ordinal) { Invalid-Sample missing }
+        if ([long]$Matches[2] -ge 5000000) { Invalid-Sample timeout }
+        if ($j) { $values+=([int]$Matches[2]/1000) }
         if ($Name -eq 'menu') { Send-Key 27 }
     }
     Stat $Name $count (@($values | Sort-Object)[[Math]::Ceiling(.95*$count)-1])

@@ -113,3 +113,14 @@ python3 tools/vm/lab.py --config "$LAB" test all --quick
 依序建立全新的 smoke、desktop、ssh、rdp、benchmark 與 steady 環境。短測只縮短最後兩項，核對前四項均通過、後兩項有量測值且原因為 samples，所有項目清理均為 done。此時整體結束碼為 2。完整測程移除 --quick，並依前述條件預留獨占時間。
 
 桌面報告的 stage 是最後完成的檢查點。tui-tools 代表已複製離線工具，editor-ready 代表 Neovim 回報 VimEnter，editor 要求實際畫面符合，tui2 代表兩種 TUI 均已退出。RDP 的 stage 指目前協調階段，collect 代表進入結果收集。兩者均另查 reason 和 cleanup。
+
+### 回顯失敗判讀
+
+階段 9A 的 verified_us 依序回報同一行程內的按鍵序號與微秒數。兩版都須支援此格式。序號包含選單及暖機，終端回顯編號只計入 x。計時自 GUI 處理鍵盤事件起，直到同頁完整回顯或選單提交成功。兩平台遇到第一次錯誤立即中止，不補樣。報告以 missing（缺報或跳號）、duplicate（重複或舊序號）、timeout（滿五秒）、tab_change（切換或重設輸入）、overlap（重疊）與 redraw（繪圖失敗）區分。整輪逾時仍由控制端另行限時。
+
+在隔離的 Linux 桌面執行下列負例。前景刻意不回覆，第二頁持續輸出相同編號，分別測切頁、第二鍵與等待逾時。繪圖故障由 tools/build.sh check 注入。
+
+~~~sh
+tools/build.sh release
+xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 -B tools/vm/tests/verified_x11.py
+~~~
