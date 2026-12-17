@@ -77,3 +77,37 @@ def clean_background(rows):
             "samples",
         )
     return rows
+
+
+TIMING = ("timing", "minimal", "console", "console-minimal")
+GROUPS = ("echo", "menu", "after_menu", "control", "after_idle", "background")
+
+
+def timing(lines):
+    return clean_timing(
+        [
+            [label, *map(int, values)]
+            for _, label, *values in (
+                line.split() for line in lines if line.startswith("timing ")
+            )
+        ]
+    )
+
+
+def clean_timing(rows):
+    require([row[0] for row in rows] == list(GROUPS), "samples")
+    for row in rows:
+        require(
+            len(row) == 31
+            and all(type(v) is int and -10000000 <= v <= 100000000 for v in row[1:]),
+            "samples",
+        )
+        require(
+            0 <= row[2] < 5000000
+            and all(0 <= v <= row[2] for v in row[3:13])
+            and 0 <= row[18] <= row[17] <= 1000
+            and row[19] > 0
+            and all(0 <= n <= 1000 for n in row[27:]),
+            "samples",
+        )
+    return rows

@@ -25,6 +25,7 @@ from common import (
     valid_path,
 )
 from report import compare, public, render
+from probes import TIMING
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -46,7 +47,7 @@ def arguments(argv):
     p.add_argument("--baseline", type=Path, action="append", default=[])
     p.add_argument("--run")
     p.add_argument("--platform", choices=("windows", "linux"), default="linux")
-    p.add_argument("--probe", choices=("background",))
+    p.add_argument("--probe", choices=("background", *TIMING))
     p.add_argument("--quick", action="store_true")
     p.add_argument("--duration", choices=["30m", "72h"])
     p.add_argument("action", choices=["prepare", "test", "cleanup"])

@@ -10,6 +10,7 @@ from pathlib import Path
 from common import RAM, LabError, require, result
 from drivers.series import shape
 from lifecycle import call
+from probes import TIMING, timing
 from report import RULES, assessment, cycle_samples, finite, metric, summarize
 
 from provision.guest import HERE, boot, login, make_iso, overlay
@@ -244,6 +245,22 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
                     float(other[0]) if other else None,
                 )
             )
+    if probe in TIMING:
+        console = probe.startswith("console")
+        require(
+            case == "benchmark"
+            and platform == "windows"
+            and not metrics
+            and env
+            and (env["width"], env["height"])
+            == ((1280, 800) if console else (1600, 1200)),
+            "environment",
+        )
+        if console:
+            env["desktop"] = "console"
+        return dict(
+            result(case, "samples"), environment=env, probe=probe, timing=timing(lines)
+        )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
     if probe == "background":
         from probes import background
@@ -298,6 +315,7 @@ def measure(req, run):
     c, case, meta = req["config"], req["case"], req["metadata"]
     quick = c.get("quick", False)
     platform = c["platform"]
+    rdp = platform == "windows" and not (c.get("probe") or "").startswith("console")
     if case in ("steady", "rotate"):
         blocks, length, _ = shape(case, quick)
         require(c["timeout"] >= blocks * length + (30 if quick else 180), "config")
@@ -318,11 +336,12 @@ def measure(req, run):
         check_base(c)
         w = c["windows"]
         iso = make_iso(run, case, w["account"], meta, c)
-        slot = boot(run, w, iso, rdp=True)
+        slot = boot(run, w, iso, rdp=rdp)
         login(slot, w, min(deadline, time.monotonic() + 180))
-        launch(run, w, benchmark=True)
+        if rdp:
+            launch(run, w, benchmark=True)
     owned = [run.active(slot.name)]
-    if platform == "windows":
+    if rdp:
         owned.append(run.active("viewer"))
     owned = {(Path("/proc") / str(pid) / "cgroup").read_text() for pid in owned}
     before = exclusive(owned)
@@ -364,12 +383,11 @@ def measure(req, run):
         else:
             row = None
         if row is None and (
-            run.active(slot.name) <= 0
-            or (platform == "windows" and run.active("viewer") <= 0)
+            run.active(slot.name) <= 0 or (rdp and run.active("viewer") <= 0)
         ):
             row = dict(result(case, "incomplete"), stage=stage)
         if row:
-            if platform == "windows" and row["reason"] != "ok":
+            if rdp and row["reason"] != "ok":
                 path = run.path / "viewer" / "viewer-exit"
                 if path.exists():
                     with os.fdopen(

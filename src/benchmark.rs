@@ -11,6 +11,7 @@ pub struct Sequence {
     pub ordinal: u64,
     pub received: Option<Instant>,
     pending: Option<Pending>,
+    pub trace: Option<Trace>,
 }
 struct Pending {
     tab: u64,
@@ -25,6 +26,9 @@ impl Sequence {
             return;
         }
         self.ordinal += 1;
+        if let Some(trace) = &mut self.trace {
+            trace.reset(self.received.unwrap_or_else(Instant::now), menu);
+        }
         self.pending = Some(Pending {
             tab,
             start: self.received.take().unwrap_or_else(Instant::now),
@@ -68,6 +72,73 @@ impl Sequence {
         }
         self.pending = None;
         Some(elapsed)
+    }
+}
+
+/// Fixed-size, opt-in diagnostics for a single outstanding foreground key.
+/// All times share the GUI clock. Queue and frame counts are process lifetime
+/// peaks and totals, never part of the latency acceptance protocol.
+#[derive(Default)]
+pub struct Trace {
+    start: Option<Instant>,
+    menu: bool,
+    pub dispatch: Option<Instant>,
+    pub consuming: Option<Instant>,
+    pub parsed: Option<Instant>,
+    pub requested: Option<Instant>,
+    pub painting: Option<Instant>,
+    pub painted: Option<Instant>,
+    pub acquired: Option<Instant>,
+    pub wakes: u64,
+    pub frames: u64,
+}
+
+impl Trace {
+    fn reset(&mut self, start: Instant, menu: bool) {
+        *self = Self {
+            start: Some(start),
+            menu,
+            wakes: self.wakes,
+            frames: self.frames,
+            dispatch: Some(Instant::now()),
+            ..Self::default()
+        };
+    }
+
+    pub fn record(&self, io: &aconsole::session::Session) -> String {
+        use std::fmt::Write;
+        let mut result = String::new();
+        let (queued, written) = io.input.timestamps();
+        let read = io.output.timestamps().0;
+        let start = self.start.unwrap();
+        for stamp in [
+            self.dispatch,
+            queued,
+            written,
+            read,
+            self.consuming,
+            self.parsed,
+            self.requested,
+            self.painting,
+            self.painted,
+            self.acquired,
+        ] {
+            let time = stamp
+                .and_then(|s| s.checked_duration_since(start))
+                .map_or(0, |t| t.as_micros());
+            write!(result, " {time}").unwrap();
+        }
+        write!(
+            result,
+            " {} {} {} {} {}",
+            self.wakes,
+            self.frames,
+            io.input.stats().1,
+            io.output.stats().1,
+            u8::from(self.menu)
+        )
+        .unwrap();
+        result
     }
 }
 

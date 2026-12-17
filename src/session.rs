@@ -152,12 +152,14 @@ impl Session {
         let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         drop(pair.slave);
+        let tracing = std::env::var("ACONSOLE_BENCH").as_deref() == Ok("verified")
+            && std::env::var_os("ACONSOLE_TRACE").is_some();
         let session = Self {
             pid: child.process_id(),
             #[cfg(target_os = "linux")]
             handle: child.process_id().map(target).map(Arc::new),
-            input: Arc::default(),
-            output: Arc::default(),
+            input: Arc::new(Pipe::new(tracing)),
+            output: Arc::new(Pipe::new(tracing)),
             state: Arc::default(),
             master: Arc::new(Mutex::new(Some(pair.master))),
             #[cfg(not(target_os = "linux"))]

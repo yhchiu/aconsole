@@ -43,3 +43,25 @@ class Background(TestCase):
         for wrong in (dict(row, metrics=[]), dict(row, reason="ok")):
             with self.assertRaisesRegex(LabError, "samples"):
                 public(wrong)
+
+
+class Timing(TestCase):
+    def test_only_complete_correlated_samples(self):
+        from probes import GROUPS, timing
+
+        # The 10 stage timestamps are offsets from one key, not percentiles.
+        parts = [950, 20000, *range(10), 32, 42, 1, 15, 80, 0, 10000, *range(11)]
+        lines = ["timing " + name + " " + " ".join(map(str, parts)) for name in GROUPS]
+        rows = timing(lines)
+        row = dict(result("benchmark", "samples", "done"), probe="timing", timing=rows)
+        self.assertEqual(public(row)["timing"][0][1:], parts)
+        for bad in (
+            lines[:-1],
+            lines + lines,
+            lines[::-1],
+            [lines[0].replace("20000", "4"), *lines[1:]],
+        ):
+            with self.assertRaisesRegex(LabError, "samples"):
+                timing(bad)
+        with self.assertRaisesRegex(LabError, "samples"):
+            public(dict(row, probe="other"))

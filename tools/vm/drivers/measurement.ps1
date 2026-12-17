@@ -2,7 +2,9 @@
 Add-Type -AssemblyName System.Windows.Forms
 $reason='environment'
 $limit=[DateTime]::UtcNow.AddMinutes(2)
-while ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height -ne 1200) {
+$height=1200
+if ((Test-Path D:\timing) -and (Get-Content D:\timing) -like 'console*') { $height=800 }
+while ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height -ne $height) {
     if ([DateTime]::UtcNow -gt $limit) { throw }
     Start-Sleep -Milliseconds 500
 }

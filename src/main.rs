@@ -830,7 +830,20 @@ impl App {
                 t.paste = None
             }
             let max = if i == self.index { 32768 } else { 8192 };
-            if io.output.consume(max, |bytes| t.screen.feed(bytes)) {
+            if io.output.consume(max, |bytes| {
+                let trace = self
+                    .sequence
+                    .as_mut()
+                    .and_then(|s| s.trace.as_mut())
+                    .filter(|_| i == self.index);
+                if let Some(trace) = trace {
+                    trace.consuming = Some(Instant::now());
+                    t.screen.feed(bytes);
+                    trace.parsed = Some(Instant::now());
+                } else {
+                    t.screen.feed(bytes)
+                }
+            }) {
                 if i == self.index
                     && let Some(f) = &mut self.find
                 {
@@ -1039,8 +1052,21 @@ impl App {
         let result = if self.settings.is_some() {
             self.paint_settings(&win, &g)
         } else {
+            if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
+                trace.painting = Some(Instant::now());
+            }
             self.paint(g.frame_mut());
-            g.render()
+            if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
+                trace.painted = Some(Instant::now());
+                g.render_with(|encoder, view, context| {
+                    // pixels acquires the surface and uploads the buffer before this callback.
+                    trace.acquired = Some(Instant::now());
+                    context.scaling_renderer.render(encoder, view);
+                    Ok(())
+                })
+            } else {
+                g.render()
+            }
         };
         self.gpu = Some(g);
         if let Some(fault) = self
@@ -1052,11 +1078,23 @@ impl App {
         } else {
             self.recovery = Recovery::Ready;
             if let Some(seq) = &mut self.sequence {
+                if let Some(trace) = &mut seq.trace {
+                    trace.frames += 1;
+                }
                 let tab = &self.tabs[self.index];
                 if self.settings.is_none()
                     && let Some(elapsed) = seq.submitted(tab.id, &tab.screen, self.menu.is_some())
                 {
-                    println!("verified_us {} {}", seq.ordinal, elapsed.as_micros());
+                    if let (Some(trace), Some(io)) = (&seq.trace, &tab.io) {
+                        println!(
+                            "verified_us {} {}{}",
+                            seq.ordinal,
+                            elapsed.as_micros(),
+                            trace.record(io)
+                        );
+                    } else {
+                        println!("verified_us {} {}", seq.ordinal, elapsed.as_micros());
+                    }
                 }
             }
             if let Some((start, true)) = self.timing {
@@ -1318,6 +1356,9 @@ impl ApplicationHandler<()> for App {
         self.dirty = true;
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
+        if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
+            trace.wakes += 1;
+        }
         self.queued.store(false, Ordering::Release);
         self.check_device();
         if !self.tabs.is_empty() {
@@ -1397,6 +1438,9 @@ impl ApplicationHandler<()> for App {
             && self.drawable()
             && let Some(w) = &self.window
         {
+            if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
+                trace.requested = Some(Instant::now());
+            }
             w.request_redraw()
         }
     }
@@ -1480,7 +1524,13 @@ impl App {
             bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
             sequence: (std::env::var_os("ACONSOLE_BENCH").as_deref()
                 == Some(std::ffi::OsStr::new("verified")))
-            .then(benchmark::Sequence::default),
+            .then(|| {
+                let mut sequence = benchmark::Sequence::default();
+                if std::env::var_os("ACONSOLE_TRACE").is_some() {
+                    sequence.trace = Some(benchmark::Trace::default());
+                }
+                sequence
+            }),
             timing: None,
             read: None,
             until: None,

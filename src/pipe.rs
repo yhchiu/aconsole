@@ -5,6 +5,7 @@ use std::{
         Condvar, Mutex,
         atomic::{AtomicU64, Ordering},
     },
+    time::Instant,
 };
 pub fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -16,13 +17,26 @@ struct State {
     reserved: usize,
     high: usize,
     closed: bool,
+    pushed: Option<Instant>,
+    written: Option<Instant>,
 }
 #[derive(Default)]
 pub struct Pipe {
     state: Mutex<State>,
     ready: Condvar,
+    tracing: bool,
 }
 impl Pipe {
+    pub(crate) fn new(tracing: bool) -> Self {
+        Self {
+            tracing,
+            ..Self::default()
+        }
+    }
+    pub fn timestamps(&self) -> (Option<Instant>, Option<Instant>) {
+        let state = self.state.lock().unwrap();
+        (state.pushed, state.written)
+    }
     pub fn stats(&self) -> (usize, usize) {
         let s = self.state.lock().unwrap();
         (s.data.len() + s.reserved, s.high)
@@ -37,6 +51,9 @@ impl Pipe {
             return false;
         }
         s.data.extend(data);
+        if self.tracing {
+            s.pushed = Some(Instant::now());
+        }
         s.high = s.high.max(s.data.len() + s.reserved);
         self.ready.notify_all();
         true
@@ -93,7 +110,11 @@ impl Pipe {
         let bytes: Vec<_> = s.data.drain(..n).collect();
         drop(s);
         let result = w.write_all(&bytes);
-        self.state.lock().unwrap().reserved = 0;
+        let mut state = self.state.lock().unwrap();
+        state.reserved = 0;
+        if self.tracing && result.is_ok() {
+            state.written = Some(Instant::now());
+        }
         result.map(|_| true)
     }
 }
@@ -159,4 +180,20 @@ fn output_pressure() {
         pipe.close();
         assert_eq!(worker.join().unwrap().unwrap(), 0);
     });
+}
+
+#[test]
+fn timing_is_opt_in_and_marks_both_sides_of_a_write() {
+    for enabled in [false, true] {
+        let pipe = Pipe::new(enabled);
+        assert_eq!(pipe.timestamps(), (None, None));
+        assert!(pipe.push(b"x"));
+        let (pushed, written) = pipe.timestamps();
+        assert_eq!(pushed.is_some(), enabled);
+        assert!(written.is_none());
+        assert!(pipe.write(&mut Vec::new()).unwrap());
+        let (_, written) = pipe.timestamps();
+        assert_eq!(written.is_some(), enabled);
+        assert!(written >= pushed);
+    }
 }

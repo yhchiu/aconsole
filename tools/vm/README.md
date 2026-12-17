@@ -136,3 +136,15 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 - single 及 idle 為一頁與十頁閒置。one、three、five、nine 分別為 1、3、5、9 個背景頁各每秒 20 行。total1 至 total9 把每秒 180 行均分。九頁兩組重複相同條件。
 - 穩態組先逐一確認子行程首次寫出，再等兩秒排除其他頁啟動期，才同步查速率。首行自子行程建立起不得超過五秒，連續三個一秒窗及其後各完整窗的行數均須落在目標 ±10%，停頓不得超過 500 ms。透過首頁獨有行程標記核對焦點，取樣後重查每頁。遲啟動、停輸、速率不符分別記 late、stopped、rate，排除該次結果。只核對產生端寫出，未逐行驗證 VT 解析。
 - immediate 用同樣的輸出程式，開九頁後立即測。legacy 沿用 A3 的每行休眠 50 ms，ordered 在此之前先跑 10D 短測的回顯、選單、分頁增量及兩次開關。三組均不等首行，只要求子行程已建立和前景回顯符合。unchecked 表示未驗速率，包含無持續輸出的對照。
+
+### Windows 分段計時
+
+~~~sh
+for mode in timing minimal console console-minimal; do
+    python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe "$mode"
+done
+~~~
+
+前兩種用 1600×1200 RDP，後兩種用 1280×800 本機桌面，後者會裁切。minimal 使用只讀鍵及寫入編號的 C# 主控台程式，其他用 PowerShell。兩者都走 ConPTY。僅追蹤時加設 ACONSOLE_TRACE。每組暖機一次後 1,000 筆，選單操作與等時閒置各自從新行程跑單頁後開始，九頁背景組另起行程，沿用舊輸出命令，切回後等八秒。速率核對請用 background 診斷。
+
+報告列出第 950 筆所屬的按鍵序號和自該鍵起累計的微秒數。取得及上傳欄止於 pixels 進入 render_with 回呼，涵蓋表面取得、建立編碼器與紋理上傳。P95 減此欄為縮放編碼、提交及呈現。喚醒計 user_event 次數，幀為成功提交數，兩者是行程累計。讀寫佇列為前景頁歷來峰值 bytes。CPU 為組內行程時間差 ms，宿主合計 conhost 與 OpenConsole，其他為前景及取樣器之外的 PowerShell 和回顯程式。超標按 >16.7 ms 計，分段計數可重疊。追蹤與正式驗收互斥。

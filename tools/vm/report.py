@@ -256,6 +256,18 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "timing" in raw:
+        from probes import TIMING, clean_timing
+
+        require(
+            case == "benchmark"
+            and "metrics" not in raw
+            and row["reason"] == "samples"
+            and raw.get("probe") in TIMING,
+            "samples",
+        )
+        row["probe"] = raw["probe"]
+        row["timing"] = clean_timing(raw["timing"])
     if "background" in raw:
         from probes import clean_background
 
@@ -276,6 +288,8 @@ def public(raw):
         row["cross"] = [{k: v[k] for k in ("phase", *keys)} for v in checks]
     if "environment" in raw:
         row["environment"] = environment(raw["environment"])
+        if row["environment"]["desktop"] == "console" and case == "benchmark":
+            row["roles"].pop("viewer", None)
     if "metrics" in raw:
         row["metrics"] = clean_metrics(raw["metrics"])
     if case in ("benchmark", "steady", "rotate") and (
@@ -310,7 +324,17 @@ def public(raw):
         step, position, source = raw["failure"]
         require(
             step
-            in ("echo", "after_menu", "background", "menu", "tabs", "cycles", "outputs")
+            in (
+                "echo",
+                "after_menu",
+                "background",
+                "menu",
+                "tabs",
+                "cycles",
+                "outputs",
+                "control",
+                "after_idle",
+            )
             and type(position) is int
             and 0 <= position <= 1000
             and type(source) is int
@@ -382,6 +406,18 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "timing" in r:
+            md.extend(
+                [
+                    "",
+                    r["probe"],
+                    "",
+                    "|組別|序號|P95 μs|派送|入列|寫完|可讀|消費|解析|請求|繪字前|繪字後|取得及上傳|喚醒|幀|寫峰|讀峰|超標|≥100ms|經過 ms|程式|取樣器|宿主|前景|其他|私有 KiB|HANDLE|讀回超標|取得及上傳超標|取得及上傳≥100ms|提交≥100ms|",
+                    "|" + "---|" * 31,
+                ]
+            )
+            for sample in r["timing"]:
+                md.append("|" + "|".join(map(str, sample)) + "|")
         if "background" in r:
             md.extend(
                 [

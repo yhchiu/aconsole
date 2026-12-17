@@ -250,6 +250,10 @@ def make_iso(run, case, account, meta, c):
         b"@powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\\run.ps1\r\n"
     )
     (folder / "case").write_text(case)
+    from probes import TIMING
+
+    if case == "benchmark" and c.get("probe") in TIMING:
+        (folder / "timing").write_text(c["probe"])
     if c.get("probe") == "background":
         (folder / "background").touch()
     if c.get("quick"):

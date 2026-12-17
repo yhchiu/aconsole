@@ -51,6 +51,11 @@ function Latency($Name) {
         if ($reply -cmatch '^sample_invalid (tab_change|overlap|redraw|timeout)$') {
             throw $Matches[1]
         }
+        if ($tracing) {
+            if ($reply -cnotmatch '^verified_us( [0-9]+){17}$') { throw 'missing' }
+            if ($j) { $records.Add($reply) }
+            $reply=($reply.Split(' ')[0..2] -join ' ')
+        }
         if ($reply -cnotmatch '^verified_us ([0-9]+) ([0-9]+)$') { throw 'missing' }
         if ([long]$Matches[1] -lt $script:ordinal) { throw 'duplicate' }
         if ([long]$Matches[1] -gt $script:ordinal) { throw 'missing' }
@@ -100,6 +105,12 @@ args=["-NoProfile","-Command","while (1) { [Console]::WriteLine('OUTPUT'); Start
 output="Ctrl+Shift+G"
 "@
 $reason='samples'
+if (Test-Path D:\timing) {
+    $diagnostic=$true
+    $tracing=$true
+    . D:\timing.ps1
+    return
+}
 if (Test-Path D:\background) {
     $diagnostic=$true
     . D:\background.ps1
