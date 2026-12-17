@@ -39,3 +39,23 @@
 
 - **V1**　[整組回歸](../20261216_vm_test_automation/verification.md#桌面檢查點及整組重測)通過 smoke、17 個桌面檢查點、SSH 與跨用戶端 RDP。整組結束碼 2 來自診斷短測。實體 GPU、跨 DPI、Wayland 和 MSVC 等仍待補驗。
 - **V2**　[階段 10 D3](../20261216_vm_test_automation/verification.md#d3)在獨占 Ubuntu 客體執行完整 30 分鐘持續輸出，每 100 ms 十行，確認 1,000 行回捲飽和後取 1,800 筆，無缺樣。六個五分鐘區間的私有記憶體中位數皆為 144.586 MiB，末段低於 154.586 MiB 上限。檔案描述符 21、執行緒 18。此環境的外部穩定性檢查通過，內部預算、Windows 完整長測及兩平台 72 小時輪替尚待驗證。
+
+## 9A A1　口徑與獨占交叉核對
+
+2026-12-17，`d719b75` 加本項測試，Rust 1.94.0，鎖定 release。依上表環境循序執行兩平台 `test benchmark --quick`，獨占開啟，更新率未知。Linux 產物前綴 `70b90f208c`，Windows GNU 重建後為 `ad5f8c3f64`。兩輪各 11 項、結束碼 2，均清理完成。此處的四秒對照不參與規格判定。
+
+| 平台與診斷面板 | 驅動中位數／獨立起點 MiB | 驅動／獨立 CPU % |
+|---|---:|---:|
+| Ubuntu 關閉 | 137.113／137.113 | 0／0 |
+| Ubuntu 開啟 | 143.563／143.367 | 3.499／3.268 |
+| Ubuntu 再關閉 | 143.883／143.883 | 0／0 |
+| Windows 關閉 | 406.246／406.246 | 0.390／0.384 |
+| Windows 開啟 | 407.381／407.043 | 7.026／6.861 |
+| Windows 再關閉 | 407.914／407.914 | 0／0 |
+
+Linux 比對 smaps_rollup 與逐映射 smaps、行程 tick 與行程 CPU 時鐘。Windows 比對 .NET Process 與 CIM 原始行程計數器。開啟中有重繪且讀取時點略有差異。再關閉的四秒窗未見持續 CPU 成本。另以真實 PTY 測試確認關閉後 measure 不再要求重繪或設定定時喚醒，其他期限不變。短窗的零值受計時解析度限制。
+
+- `bench.py` 與 `soak.py` 共用 Linux 私有 KiB 中位數與單核心 CPU 公式，Swap 只讀末筆。VM 用 MiB、Swap 中位數，並查遲到。診斷面板顯示當下 bytes，Linux 加總 Private_Clean 和 Private_Dirty，Windows 依鎖定的 memory-stats 讀 PagefileUsage。驗收仍採外部 Private Bytes，Working Set 另列。
+- 舊 bench 使用 cat、未核序號的 submit_us，最近秩算法相同但無逐組暖機。舊 soak 各頁獨立計時、同時輸出，無飽和核對。正式測程只用 VM 的逐筆 verified 及同步輪替。
+- 主機原有鎖外新增每約三秒檢查其他 VM、建置與行程 CPU，排除本輪服務，外部使用者空間用量超過單核心 10% 即回報 busy。無法排除取樣間隙內已退出的短工作。兩輪均未觸發。短測 Windows 背景回顯五筆 P95 為 272.839 ms，保留待分解。
+- `tools/build.sh check` 通過 83 項，預設略過 4 項。兩平台 release、VM 工具 40 項測試通過。

@@ -88,6 +88,34 @@ def sample(n):
     )
 
 
+def cross_check():
+    # Measure the same process through full mappings and the kernel's
+    # high-resolution process clock, independently of rollup and /proc/stat.
+    import ctypes
+
+    clock = ctypes.c_int()
+    check(ctypes.CDLL(None).clock_getcpuclockid(app.pid, ctypes.byref(clock)) == 0)
+    for phase in ("off", "on", "closed"):
+        if phase != "off":
+            key("ctrl+shift+i")
+            time.sleep(1.5)
+        private = (
+            sum(
+                int(row.split()[1])
+                for row in (proc / "smaps").read_text().splitlines()
+                if row.startswith(("Private_Clean:", "Private_Dirty:"))
+            )
+            / 1024
+        )
+        start = time.monotonic()
+        before = time.clock_gettime(clock.value)
+        size, cpu, _ = sample(4)
+        used = time.clock_gettime(clock.value) - before
+        print(
+            "cross", phase, size, private, cpu, 100 * used / (time.monotonic() - start)
+        )
+
+
 def echo(menu=False):
     key("ctrl+shift+m" if menu else "x")
     output = line().split()
@@ -178,6 +206,8 @@ output="Ctrl+Shift+G"
         print("stat", prefix + "private", seconds, size)
         print("stat", prefix + "cpu", seconds, cpu)
         if visible:
+            if quick:
+                cross_check()
             stop()
     print("stat swap", seconds, swap)
     latency("echo")

@@ -5,7 +5,7 @@ from unittest.mock import patch
 from artifacts import LINUX
 from common import LabError
 from lab import arguments, matrix
-from provision.measure import decode, exclusive
+from provision.measure import check_load, decode, exclusive
 from report import public, render
 
 
@@ -24,6 +24,32 @@ class Measure(TestCase):
         ):
             with self.assertRaisesRegex(LabError, "busy"):
                 exclusive()
+
+    @patch("os.sysconf", return_value=100)
+    def test_external_load(self, _):
+        check_load({1: 300}, {1: 330}, 3)
+        for end in ({1: 331}, {1: 305, 2: 26}):
+            with self.assertRaisesRegex(LabError, "busy"):
+                check_load({1: 300}, end, 3)
+
+    def test_cross_check(self):
+        checks = [
+            dict(
+                phase=phase,
+                private=50,
+                independent=51,
+                cpu=0,
+                independent_cpu=0,
+                unrelated="extra",
+            )
+            for phase in ("off", "on", "closed")
+        ]
+        row = dict(case="benchmark", reason="samples", cross=checks)
+        self.assertNotIn("extra", str(public(row)))
+        self.assertIn("closed", render([public(row)]))
+        for bad in (checks[:-1], checks[::-1], checks + checks):
+            with self.assertRaisesRegex(LabError, "samples"):
+                public(dict(row, cross=bad))
 
     def test_samples(self):
         lines = [

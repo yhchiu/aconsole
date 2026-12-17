@@ -234,6 +234,16 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "cross" in raw:
+        checks = raw["cross"]
+        keys = ("private", "independent", "cpu", "independent_cpu")
+        require(
+            case == "benchmark"
+            and [v["phase"] for v in checks] == ["off", "on", "closed"]
+            and all(finite(v[k]) and v[k] >= 0 for v in checks for k in keys),
+            "samples",
+        )
+        row["cross"] = [{k: v[k] for k in ("phase", *keys)} for v in checks]
     if "environment" in raw:
         row["environment"] = environment(raw["environment"])
     if "metrics" in raw:
@@ -307,6 +317,14 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "cross" in r:
+            md += [
+                "",
+                "|診斷面板|私有 MiB|獨立 MiB|CPU %|獨立 CPU %|",
+                "|---|---|---|---|---|",
+            ]
+            for sample in r["cross"]:
+                md.append("|" + "|".join(map(str, sample.values())) + "|")
         if not r.get("metrics"):
             continue
         md += [

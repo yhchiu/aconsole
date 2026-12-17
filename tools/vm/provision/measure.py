@@ -18,10 +18,13 @@ from provision.rdp import events
 from provision.viewer import dependencies, launch
 
 
-def exclusive():
+def exclusive(owned=()):
+    outside = {}
     # Also refuse competing jobs outside the lab registry.
     for item in Path("/proc").glob("[0-9]*/comm"):
         try:
+            if owned and (item.parent / "cgroup").read_text() in owned:
+                continue
             command = item.read_text().strip()
         except (FileNotFoundError, ProcessLookupError):
             continue
@@ -39,6 +42,22 @@ def exclusive():
             ),
             "busy",
         )
+        try:
+            # Account for other userspace jobs even if their names are unknown.
+            fields = (item.parent / "stat").read_text().rsplit(")", 1)[1].split()
+            if not int(fields[6]) & 0x200000:  # PF_KTHREAD
+                outside[(item.parent.name, fields[19])] = int(fields[11]) + int(
+                    fields[12]
+                )
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return outside
+
+
+def check_load(before, after, elapsed):
+    # Ignore small amounts of system service activity. 100% is one core.
+    ticks = sum(max(0, value - before.get(key, 0)) for key, value in after.items())
+    require(ticks <= 0.1 * elapsed * os.sysconf("SC_CLK_TCK"), "busy")
 
 
 def runtime(run, data):
@@ -227,6 +246,19 @@ def decode(lines, case, platform, quick, exclusive_run):
             )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
     extra = {}
+    if quick and case == "benchmark":
+        extra["cross"] = [
+            dict(
+                phase=phase,
+                private=float(size),
+                independent=float(other),
+                cpu=float(cpu),
+                independent_cpu=float(second),
+            )
+            for _, phase, size, other, cpu, second in (
+                line.split() for line in lines if line.startswith("cross ")
+            )
+        ]
     if case in ("steady", "rotate"):
         require(not metrics, "samples")
         item, extra["segments"] = soak_blocks(
@@ -244,7 +276,10 @@ def measure(req, run):
     if case in ("steady", "rotate"):
         blocks, length, _ = shape(case, quick)
         require(c["timeout"] >= blocks * length + (30 if quick else 180), "config")
-    exclusive()
+    before = exclusive()
+    start = time.monotonic()
+    time.sleep(3)
+    check_load(before, exclusive(), time.monotonic() - start)
     deadline = time.monotonic() + c["timeout"]
     if platform == "linux":
         from provision.guest import image
@@ -261,7 +296,18 @@ def measure(req, run):
         slot = boot(run, w, iso, rdp=True)
         login(slot, w, min(deadline, time.monotonic() + 180))
         launch(run, w, benchmark=True)
+    owned = [run.active(slot.name)]
+    if platform == "windows":
+        owned.append(run.active("viewer"))
+    owned = {(Path("/proc") / str(pid) / "cgroup").read_text() for pid in owned}
+    before = exclusive(owned)
+    start = time.monotonic()
     while time.monotonic() < deadline:
+        now = time.monotonic()
+        if now - start >= 3:
+            after = exclusive(owned)
+            check_load(before, after, now - start)
+            before, start = after, now
         lines = events(slot)
         for line in lines:
             if line.startswith(run.run + " "):

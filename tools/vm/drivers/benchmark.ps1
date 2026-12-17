@@ -17,6 +17,21 @@ function Stat($Name,$N,$Value) {
     $text=([double]$Value).ToString('R',[Globalization.CultureInfo]::InvariantCulture)
     $port.WriteLine("stat $Name $N $text")
 }
+function Cross-Check {
+    foreach ($phase in 'off','on','closed') {
+        if ($phase -ne 'off') { Send-Key 17,16,73; Start-Sleep -Milliseconds 1500 }
+        $filter="IDProcess=$($app.Id)"
+        $before=Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter $filter
+        $stats=Sample 4
+        $after=Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter $filter
+        if (!$before -or !$after) { throw }
+        $cpu=100.0*($after.PercentProcessorTime-$before.PercentProcessorTime)/($after.Timestamp_Sys100NS-$before.Timestamp_Sys100NS)
+        $values=@($stats[0],($before.PrivateBytes/1MB),$stats[2],$cpu) | ForEach-Object {
+            ([double]$_).ToString('R',[Globalization.CultureInfo]::InvariantCulture)
+        }
+        $port.WriteLine("cross $phase $($values -join ' ')")
+    }
+}
 function Latency($Name) {
     $values=@()
     foreach ($j in 0..$count) {
@@ -76,6 +91,7 @@ foreach ($visible in 'true','false') {
     $sample=Sample $seconds
     Stat ($prefix+'private') $seconds $sample[0]
     Stat ($prefix+'cpu') $seconds $sample[2]
+    if ($quick -and $visible -eq 'true') { Cross-Check }
     if ($visible -eq 'true') { Stop-Terminal; Remove-Item open-* }
 }
 Stat working_set $seconds $sample[1]

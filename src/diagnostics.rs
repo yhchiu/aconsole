@@ -108,3 +108,24 @@ fn disabled() {
     assert!(Report::default().next.is_none());
     assert!(private().is_some_and(|n| n > 0))
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn closing_panel_removes_its_wakeup() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    app.act("diagnostics");
+    let mut next = None;
+    app.measure(&mut next);
+    assert!(next.is_some());
+    assert!(!app.stats.lines.is_empty());
+    app.act("diagnostics");
+    app.dirty = false;
+    for other in [None, Some(Instant::now() + Duration::from_secs(30))] {
+        let mut next = other;
+        app.measure(&mut next);
+        assert_eq!(next, other);
+        assert!(!app.dirty);
+        assert!(app.stats.lines.is_empty());
+    }
+}
