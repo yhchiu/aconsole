@@ -162,3 +162,35 @@ def clean_footprint(rows):
                 "samples",
             )
     return rows
+
+
+STARTUP = ("pixels", "legacy", "native", "native", "legacy", "pixels", "gl", "vulkan")
+
+
+def startup(lines):
+    return clean_startup(
+        [
+            [mode, backend, *map(int, values)]
+            for _, mode, backend, *values in (
+                line.split() for line in lines if line.startswith("startup ")
+            )
+        ]
+    )
+
+
+def clean_startup(rows):
+    require([r[0] for r in rows] == list(STARTUP), "samples")
+    for row in rows:
+        mode, backend = row[:2]
+        require(
+            len(row) == 7 and all(type(x) is int and 0 <= x < 2**32 for x in row[2:]),
+            "samples",
+        )
+        if backend == "unavailable":
+            require(mode in ("gl", "vulkan") and not any(row[2:]), "samples")
+        else:
+            expected = {"pixels": "Dx12", "gl": "Gl", "vulkan": "Vulkan"}.get(
+                mode, "Gdi"
+            )
+            require(backend == expected and all(row[2:]), "samples")
+    return rows

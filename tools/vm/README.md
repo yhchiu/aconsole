@@ -158,3 +158,13 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 自動執行 `tools/build.sh probe-windows`。使用與 release 相同的最佳化和鎖定版本，另放在 diagnostic 目錄。只有啟用 perf-probes 才會編入與取樣器逐步同步的程式。每個變因冷啟一個行程，base、repeat 使用 1460×1006 和 14 點，larger 改用 1510×1100，font 在原尺寸改為 12 點。固定邏輯終端 120×40，不接收自動調欄列事件。
 
 分別觀察空行程、視窗、獨立 Dx12 裝置、釋放、空白 pixels、載字、終端、第一個 ConPTY、設定開關和全部釋放。欄位保留與提交按 VirtualQueryEx 區域狀態加總，提交包含映射。私有駐留按 QueryWorkingSet 非共用頁計，另列 Private Bytes、Working Set、HANDLE、執行緒及 GDI、USER 物件。裝置和 PTY 欄只表示測程持有的物件，不含驅動內部。報告僅接受完整有序的 44 列，無正式門檻判定，結束碼 2。
+
+### Windows 首幀與復原診斷
+
+~~~sh
+python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe startup
+~~~
+
+沿用 diagnostic 建置與相同 120×40 的前景 PowerShell，視窗及第一個 PTY 就緒後，從選擇裝置開始計到第一次繪製返回。依序跑 pixels、legacy、native 再倒序跑一次，每次另開行程。pixels 直接用 Dx12，legacy 建好 pixels 才切 GDI，native 使用目前的選擇路徑。另限定 Gl、Vulkan 嘗試啟動。無可用裝置時檢查 F5 重試後仍保留 shell，表內 unavailable 的零代表沒有樣本。
+
+成功啟動者核對連續縮放、設定中裝置重建、關閉設定、模擬初始化失敗後 F5 及相同子行程。分頁峰值為 Windows PeakPagedMemorySize64，另列首幀後 150 ms、開啟及關閉設定的私有 KiB。此指令不量按鍵 P95，正式延遲及閒置值用未加探針的 benchmark 另測。

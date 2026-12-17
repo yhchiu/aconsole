@@ -262,6 +262,13 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
             result(case, "samples"), environment=env, probe=probe, timing=timing(lines)
         )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
+    if probe == "startup":
+        from probes import startup
+
+        require(
+            case == "benchmark" and platform == "windows" and not metrics, "samples"
+        )
+        return dict(result(case, "samples"), environment=env, startup=startup(lines))
     if probe == "footprint":
         from probes import footprint
 

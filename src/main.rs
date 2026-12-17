@@ -1038,6 +1038,17 @@ impl App {
         }
         if self.gpu.is_none() {
             self.reset_settings_gpu();
+            #[cfg(windows)]
+            if self.settings.is_none()
+                && matches!(self.software, gdi::Software::Unknown)
+                && gdi::uses_cpu(&win)
+            {
+                if self.bench {
+                    println!("adapter Gdi Cpu");
+                }
+                self.software = gdi::Software::Canvas(Vec::new());
+                return self.software_frame(&win);
+            }
             match Pixels::new(
                 ext.width,
                 ext.height,
@@ -1045,18 +1056,8 @@ impl App {
             ) {
                 Ok(mut g) => {
                     #[cfg(windows)]
-                    if self.settings.is_none() && matches!(self.software, gdi::Software::Unknown) {
-                        let info = g.adapter().get_info();
-                        if info.backend == pixels::wgpu::Backend::Dx12
-                            && info.device_type == pixels::wgpu::DeviceType::Cpu
-                        {
-                            drop(g);
-                            if self.bench {
-                                println!("adapter Gdi Cpu");
-                            }
-                            self.software = gdi::Software::Canvas(Vec::new());
-                            return self.software_frame(&win);
-                        }
+                    {
+                        self.software = gdi::Software::Pixels;
                     }
                     g.enable_vsync(false);
                     if self.bench {

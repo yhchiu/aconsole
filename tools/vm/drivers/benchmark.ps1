@@ -1,4 +1,8 @@
 . D:\measurement.ps1
+if (Test-Path D:\startup) {
+    . D:\startup.ps1
+    return
+}
 if (Test-Path D:\footprint) {
     . D:\footprint.ps1
     return

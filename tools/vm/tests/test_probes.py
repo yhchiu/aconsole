@@ -98,3 +98,29 @@ class Footprint(TestCase):
                 public(dict(row, footprint=other))
         with self.assertRaisesRegex(LabError, "samples"):
             public(dict(row, metrics=[]))
+
+
+class Startup(TestCase):
+    def test_missing_renderer_is_distinct_from_success(self):
+        from probes import STARTUP, startup
+        from provision.measure import decode
+
+        lines = ["env Dx12 Cpu 1600 1200 26100"]
+        for mode in STARTUP:
+            backend = {"pixels": "Dx12", "gl": "Gl"}.get(mode, "Gdi")
+            lines.append(
+                "startup vulkan unavailable 0 0 0 0 0"
+                if mode == "vulkan"
+                else f"startup {mode} {backend} 30 10 12 15 12"
+            )
+        row = public(decode(lines, "benchmark", "windows", False, True, "startup"))
+        self.assertEqual(row["spec"], "無法判定")
+        for bad in (
+            lines[:-1],
+            lines[::-1],
+            [s.replace("Gdi", "Dx12") for s in lines],
+            [s.replace("unavailable 0", "unavailable 1") for s in lines],
+            [s.replace("Dx12 30 10 12 15 12", "unavailable 0 0 0 0 0") for s in lines],
+        ):
+            with self.assertRaisesRegex(LabError, "samples"):
+                startup(bad)

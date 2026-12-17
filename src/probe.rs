@@ -9,6 +9,10 @@ pub fn run(mode: &str) {
         extent: PhysicalSize::new(1460, 1006),
     };
     match mode {
+        #[cfg(windows)]
+        "native" | "legacy" | "pixels" | "gl" | "vulkan" => {
+            return EventLoop::new().unwrap().run_app(&mut probe).unwrap();
+        }
         "base" | "repeat" | "font" => {}
         "larger" => probe.extent = PhysicalSize::new(1510, 1100),
         _ => panic!("unknown probe"),
@@ -64,6 +68,15 @@ impl ApplicationHandler for Footprint {
         );
         assert_eq!(window.inner_size(), size);
         assert_eq!(window.scale_factor(), 1.0);
+        #[cfg(windows)]
+        if matches!(
+            self.mode.as_str(),
+            "native" | "legacy" | "pixels" | "gl" | "vulkan"
+        ) {
+            startup(&self.mode, size, window);
+            el.exit();
+            return;
+        }
         checkpoint("window", 0, 0, 0, 0);
         device();
         checkpoint("dropped", 0, 0, 0, 0);
@@ -109,35 +122,9 @@ impl ApplicationHandler for Footprint {
         );
         checkpoint("terminal", bytes, fonts.used, 1, 0);
         drop(screen);
-        let wake: Wake = Arc::new(|| {});
-        let mut command = portable_pty::CommandBuilder::new("powershell.exe");
-        command.args([
-            "-NoProfile",
-            "-Command",
-            "[Console]::Write('READY'); [Console]::ReadLine()",
-        ]);
-        let first = Tab::spawn(&c, logical, wake.clone(), String::new(), command);
-        assert!(first.io.is_some());
-        let mut app = App::new(
-            c,
-            "probe.toml".into(),
-            Lang(false),
-            first,
-            wake,
-            Arc::default(),
-        );
-        app.bench = false;
-        app.sequence = None;
+        let mut app = session(c, size, window.clone());
         app.fonts = fonts;
-        app.extent = size;
         app.gpu = Some(g);
-        app.window = Some(window.clone());
-        let start = Instant::now();
-        while app.active().io.as_ref().unwrap().output.stats().0 == 0 {
-            assert!(start.elapsed() < Duration::from_secs(10));
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        app.pump();
         for stage in ["pty", "settings", "closed"] {
             match stage {
                 "settings" => app.open_settings(),
@@ -163,4 +150,114 @@ impl ApplicationHandler for Footprint {
         checkpoint("released", 0, 0, 0, 0);
         el.exit();
     }
+}
+
+fn session(c: Config, size: PhysicalSize<u32>, window: Arc<Window>) -> App {
+    let logical = Size(c.window.initial_columns, c.window.initial_rows);
+    let wake: Wake = Arc::new(|| {});
+    let mut command = portable_pty::CommandBuilder::new("powershell.exe");
+    command.args([
+        "-NoProfile",
+        "-Command",
+        "[Console]::Write('READY'); [Console]::ReadLine()",
+    ]);
+    let first = Tab::spawn(&c, logical, wake.clone(), String::new(), command);
+    assert!(first.io.is_some());
+    let mut app = App::new(
+        c,
+        "probe.toml".into(),
+        Lang(false),
+        first,
+        wake,
+        Arc::default(),
+    );
+    app.bench = false;
+    app.sequence = None;
+    app.extent = size;
+    app.window = Some(window);
+    let start = Instant::now();
+    while app.active().io.as_ref().unwrap().output.stats().0 == 0 {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.pump();
+    app
+}
+
+#[cfg(windows)]
+fn startup(mode: &str, size: PhysicalSize<u32>, window: Arc<Window>) {
+    let mut c = Config::safe();
+    c.window.initial_columns = 120;
+    c.window.initial_rows = 40;
+    let mut app = session(c, size, window.clone());
+    let pid = app.active().io.as_ref().unwrap().pid.unwrap();
+    let start = Instant::now();
+    if mode == "legacy" {
+        let g = Pixels::new(
+            size.width,
+            size.height,
+            SurfaceTexture::new(size.width, size.height, window.clone()),
+        )
+        .unwrap();
+        let info = g.adapter().get_info();
+        assert_eq!(info.backend, wgpu::Backend::Dx12);
+        assert_eq!(info.device_type, wgpu::DeviceType::Cpu);
+        drop(g);
+        app.software = gdi::Software::Canvas(Vec::new());
+    } else if mode != "native" {
+        app.software = gdi::Software::Pixels;
+    }
+    app.redraw();
+    let first = start.elapsed().as_micros();
+    let retry = |app: &mut App| {
+        let key = winit::keyboard::KeyCode::F5.into();
+        app.accept_key(key, true, true);
+        assert_eq!(app.recovery, Recovery::Manual);
+        app.accept_key(key, true, false);
+        assert_eq!(app.recovery, Recovery::Retrying);
+        app.redraw();
+    };
+    if app.recovery == Recovery::Manual {
+        assert!(matches!(mode, "gl" | "vulkan"));
+        retry(&mut app);
+        assert_eq!(app.recovery, Recovery::Manual);
+        assert_eq!(app.active().io.as_ref().unwrap().pid, Some(pid));
+        println!("unavailable");
+        return;
+    }
+    assert_eq!(app.recovery, Recovery::Ready);
+    if let Some(g) = &app.gpu {
+        let info = g.adapter().get_info();
+        println!("adapter {:?} {:?}", info.backend, info.device_type);
+    } else {
+        assert!(matches!(app.software, gdi::Software::Canvas(_)));
+        println!("adapter Gdi Cpu");
+    }
+    println!("first {first}");
+    checkpoint("initial", 0, 0, 0, 1);
+    for _ in 0..4 {
+        for action in ["zoom_in", "zoom_out", "zoom_reset"] {
+            app.act(action);
+            app.redraw();
+            assert_eq!(app.recovery, Recovery::Ready);
+        }
+    }
+    app.open_settings();
+    app.redraw();
+    assert!(app.gpu.is_some());
+    checkpoint("open", 0, 0, 1, 1);
+    let old = app.signal.clone();
+    app.display_fault(Fault::Device);
+    app.redraw();
+    assert!(!Arc::ptr_eq(&app.signal, &old));
+    assert!(app.settings.is_some());
+    assert_eq!(app.recovery, Recovery::Ready);
+    assert!(app.settings_event(&WindowEvent::CloseRequested));
+    app.redraw();
+    assert_eq!(app.recovery, Recovery::Ready);
+    checkpoint("close", 0, 0, 1, 1);
+    app.display_fault(Fault::Init);
+    retry(&mut app);
+    assert_eq!(app.recovery, Recovery::Ready);
+    assert_eq!(app.active().io.as_ref().unwrap().pid, Some(pid));
 }

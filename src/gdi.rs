@@ -1,5 +1,6 @@
 //! Present the existing top-down BGRA canvas directly on Windows CPU adapters.
 use super::*;
+use pixels::wgpu;
 use windows_sys::Win32::{
     Foundation::RECT,
     Graphics::Gdi::{
@@ -15,6 +16,30 @@ pub enum Software {
     Unknown,
     Canvas(Vec<u8>),
     Pixels,
+}
+
+/// Match pixels 0.16 adapter selection, stopping before device creation.
+/// A failed probe must still go through the normal renderer and F5 path.
+pub fn uses_cpu(window: &Window) -> bool {
+    let backends = wgpu::Backends::from_env().unwrap_or_else(wgpu::Backends::all);
+    if !backends.contains(wgpu::Backends::DX12) {
+        return false;
+    }
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends,
+        ..Default::default()
+    });
+    let Ok(surface) = instance.create_surface(window) else {
+        return false;
+    };
+    pollster::block_on(wgpu::util::initialize_adapter_from_env_or_default(
+        &instance,
+        Some(&surface),
+    ))
+    .is_ok_and(|adapter| {
+        let info = adapter.get_info();
+        info.backend == wgpu::Backend::Dx12 && info.device_type == wgpu::DeviceType::Cpu
+    })
 }
 
 fn header(size: PhysicalSize<u32>) -> Option<BITMAPINFOHEADER> {
