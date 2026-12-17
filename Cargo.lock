@@ -34,6 +34,7 @@ dependencies = [
  "notify",
  "open",
  "pixels",
+ "pollster",
  "portable-pty",
  "regex",
  "serde",

@@ -65,3 +65,36 @@ class Timing(TestCase):
                 timing(bad)
         with self.assertRaisesRegex(LabError, "samples"):
             public(dict(row, probe="other"))
+
+
+class Footprint(TestCase):
+    def test_complete_ordered_and_checked_snapshots_only(self):
+        from probes import FOOTPRINT, POINTS, footprint
+        from provision.measure import decode
+        from report import render
+
+        lines = ["env Dx12 Cpu 1600 1200 26100"]
+        for mode, (width, height) in FOOTPRINT.items():
+            for stage, devices, sessions, frame in POINTS:
+                size = width * height * 4 if frame else 0
+                lines.append(
+                    f"footprint {mode} {stage} {size} 0 {devices} {sessions} 10 12 4 0 1 9 8 20 3"
+                )
+        row = public(decode(lines, "benchmark", "windows", False, True, "footprint"))
+        self.assertEqual(row["spec"], "無法判定")
+        self.assertIn("私有駐留", render([row]))
+        for bad in (
+            lines[:-1],
+            lines[::-1],
+            lines + lines,
+            [s.replace("base", "other") for s in lines],
+        ):
+            with self.assertRaisesRegex(LabError, "samples"):
+                footprint(bad)
+        for column in (2, 4, 5, 8, 12):
+            other = footprint(lines)
+            other[0][column] = 1 if column < 6 else 0
+            with self.assertRaisesRegex(LabError, "samples"):
+                public(dict(row, footprint=other))
+        with self.assertRaisesRegex(LabError, "samples"):
+            public(dict(row, metrics=[]))

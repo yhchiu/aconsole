@@ -33,3 +33,13 @@ memory-stats = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }
+
+[features]
+perf-probes = ["dep:pollster"]
+
+[dependencies.pollster]
+version = "0.4"
+optional = true
+
+[profile.diagnostic]
+inherits = "release"

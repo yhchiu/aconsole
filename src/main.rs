@@ -1476,7 +1476,14 @@ impl ApplicationHandler<()> for App {
         }
     }
 }
+#[cfg(feature = "perf-probes")]
+mod probe;
+
 fn main() {
+    #[cfg(feature = "perf-probes")]
+    if let Ok(mode) = std::env::var("ACONSOLE_PROBE") {
+        return probe::run(&mode);
+    }
     let cli = cli::Cli::parse(std::env::args_os().skip(1)).unwrap_or_else(|e| cli::invalid(e));
     let path = cli.file.clone().unwrap_or_else(config::path);
     let result = Config::load(&path);

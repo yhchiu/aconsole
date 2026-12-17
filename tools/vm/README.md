@@ -148,3 +148,13 @@ done
 前兩種用 1600×1200 RDP，後兩種用 1280×800 本機桌面，後者會裁切。minimal 使用只讀鍵及寫入編號的 C# 主控台程式，其他用 PowerShell。兩者都走 ConPTY。僅追蹤時加設 ACONSOLE_TRACE。每組暖機一次後 1,000 筆，選單操作與等時閒置各自從新行程跑單頁後開始，九頁背景組另起行程，沿用舊輸出命令，切回後等八秒。速率核對請用 background 診斷。
 
 報告列出第 950 筆所屬的按鍵序號和自該鍵起累計的微秒數。取得及上傳欄止於 pixels 進入 render_with 回呼，涵蓋表面取得、建立編碼器與紋理上傳。Dx12 的 P95 減此欄為縮放編碼、提交及呈現。Gdi 沒有表面取得與上傳，此欄等於繪字後時點，剩餘時間含取得 DC 和直接傳送像素。喚醒計 user_event 次數，幀為成功提交數，兩者是行程累計。讀寫佇列為前景頁歷來峰值 bytes。CPU 為組內行程時間差 ms，宿主合計 conhost 與 OpenConsole，其他為前景及取樣器之外的 PowerShell 和回顯程式。超標按 >16.7 ms 計，分段計數可重疊。追蹤與正式驗收互斥。
+
+### Windows 逐階段記憶體診斷
+
+~~~sh
+python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe footprint
+~~~
+
+自動執行 `tools/build.sh probe-windows`。使用與 release 相同的最佳化和鎖定版本，另放在 diagnostic 目錄。只有啟用 perf-probes 才會編入與取樣器逐步同步的程式。每個變因冷啟一個行程，base、repeat 使用 1460×1006 和 14 點，larger 改用 1510×1100，font 在原尺寸改為 12 點。固定邏輯終端 120×40，不接收自動調欄列事件。
+
+分別觀察空行程、視窗、獨立 Dx12 裝置、釋放、空白 pixels、載字、終端、第一個 ConPTY、設定開關和全部釋放。欄位保留與提交按 VirtualQueryEx 區域狀態加總，提交包含映射。私有駐留按 QueryWorkingSet 非共用頁計，另列 Private Bytes、Working Set、HANDLE、執行緒及 GDI、USER 物件。裝置和 PTY 欄只表示測程持有的物件，不含驅動內部。報告僅接受完整有序的 44 列，無正式門檻判定，結束碼 2。

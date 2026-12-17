@@ -19,6 +19,7 @@ cd "$work"
 test "$("$build")" = '1 0 build --locked --release'
 test "$("$build" dev)" = '1 0 build --locked'
 test "$("$build" windows)" = '1 0 build --locked --release --target x86_64-pc-windows-gnu'
+test "$("$build" probe-windows)" = '1 0 build --locked --profile diagnostic --features perf-probes --target x86_64-pc-windows-gnu'
 test "$(CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=1 "$build" release)" = '2 1 build --locked --release'
 test "$("$build" check)" = '1 0 fmt --check
 1 0 clippy --locked --all-targets -- -D warnings

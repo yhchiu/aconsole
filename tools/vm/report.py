@@ -256,6 +256,16 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "footprint" in raw:
+        from probes import clean_footprint
+
+        require(
+            case == "benchmark"
+            and row["reason"] == "samples"
+            and not {"metrics", "background", "timing"}.intersection(raw),
+            "samples",
+        )
+        row["footprint"] = clean_footprint(raw["footprint"])
     if "timing" in raw:
         from probes import TIMING, clean_timing
 
@@ -434,6 +444,16 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "footprint" in r:
+            md.extend(
+                [
+                    "",
+                    "|組別|階段|畫面 B|字形 B|裝置|PTY|保留 KiB|提交 KiB|私有駐留 KiB|GDI|USER|私有 KiB|工作集 KiB|HANDLE|執行緒|",
+                    "|" + "---|" * 15,
+                ]
+            )
+            for sample in r["footprint"]:
+                md.append("|" + "|".join(map(str, sample)) + "|")
         if "timing" in r:
             md.extend(
                 [

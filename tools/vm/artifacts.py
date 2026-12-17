@@ -37,7 +37,7 @@ def validate(files, meta):
             machine(path)
 
 
-def build(repo):
+def build(repo, diagnostic=False):
     env = dict(os.environ)
     env.setdefault("CARGO_BUILD_JOBS", "1")
     env.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
@@ -55,7 +55,7 @@ def build(repo):
 
     try:
         revision = command("git", "rev-parse", "HEAD").strip()
-        command("sh", "tools/build.sh", "windows")
+        command("sh", "tools/build.sh", "probe-windows" if diagnostic else "windows")
         messages = command(
             "cargo",
             "test",
@@ -73,7 +73,9 @@ def build(repo):
             if m.get("executable") and m["target"]["name"] == "conpty"
         ]
         files = {
-            "aconsole.exe": test.parents[2] / "release/aconsole.exe",
+            "aconsole.exe": test.parents[2]
+            / ("diagnostic" if diagnostic else "release")
+            / "aconsole.exe",
             "conpty.exe": test,
             "aconsole.toml": repo / "examples/aconsole.toml",
             "windows-copy.ps1": repo / "tools/windows-copy.ps1",

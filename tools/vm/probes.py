@@ -111,3 +111,54 @@ def clean_timing(rows):
             "samples",
         )
     return rows
+
+
+FOOTPRINT = {
+    "base": (1460, 1006),
+    "repeat": (1460, 1006),
+    "larger": (1510, 1100),
+    "font": (1460, 1006),
+}
+# Stage, live device count, live PTY count, CPU frame present.
+POINTS = (
+    ("empty", 0, 0, False),
+    ("window", 0, 0, False),
+    ("device", 1, 0, False),
+    ("dropped", 0, 0, False),
+    ("blank", 1, 0, True),
+    ("font", 1, 0, True),
+    ("terminal", 1, 0, True),
+    ("pty", 1, 1, True),
+    ("settings", 1, 1, True),
+    ("closed", 1, 1, True),
+    ("released", 0, 0, False),
+)
+
+
+def footprint(lines):
+    return clean_footprint(
+        [
+            [mode, stage, *map(int, values)]
+            for _, mode, stage, *values in (
+                line.split() for line in lines if line.startswith("footprint ")
+            )
+        ]
+    )
+
+
+def clean_footprint(rows):
+    require(len(rows) == len(FOOTPRINT) * len(POINTS), "samples")
+    it = iter(rows)
+    for mode, (w, h) in FOOTPRINT.items():
+        for stage, devices, sessions, frame in POINTS:
+            row = next(it)
+            require(
+                len(row) == 15
+                and row[:2] == [mode, stage]
+                and all(type(x) is int and 0 <= x < 2**38 for x in row[2:])
+                and row[2] == (4 * w * h if frame else 0)
+                and row[4:6] == [devices, sessions]
+                and all(row[k] > 0 for k in (7, 8, 11, 12, 13, 14)),
+                "samples",
+            )
+    return rows

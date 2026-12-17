@@ -47,7 +47,7 @@ def arguments(argv):
     p.add_argument("--baseline", type=Path, action="append", default=[])
     p.add_argument("--run")
     p.add_argument("--platform", choices=("windows", "linux"), default="linux")
-    p.add_argument("--probe", choices=("background", *TIMING))
+    p.add_argument("--probe", choices=("background", "footprint", *TIMING))
     p.add_argument("--quick", action="store_true")
     p.add_argument("--duration", choices=["30m", "72h"])
     p.add_argument("action", choices=["prepare", "test", "cleanup"])
@@ -202,7 +202,10 @@ def execute(a, c, case, run, version):
     attr = "linux_bundle" if linux else "bundle"
     try:
         if not hasattr(a, attr):
-            setattr(a, attr, (build_linux if linux else build)(REPO))
+            if c.get("probe") == "footprint":
+                a.bundle = build(REPO, diagnostic=True)
+            else:
+                setattr(a, attr, (build_linux if linux else build)(REPO))
         bundle = getattr(a, attr)
         if version in ("repeat", "reference"):
             bundle = reference(bundle, c["reference"])

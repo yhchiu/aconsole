@@ -1,4 +1,8 @@
 . D:\measurement.ps1
+if (Test-Path D:\footprint) {
+    . D:\footprint.ps1
+    return
+}
 [IO.File]::WriteAllText("$pwd\echo.ps1",@'
 $n=0
 [IO.File]::WriteAllText("$env:LAB_DIR\open-$PID",'')
