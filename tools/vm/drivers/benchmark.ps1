@@ -33,34 +33,41 @@ function Cross-Check {
     }
 }
 $script:ordinal=0
-function Invalid-Sample($Why) {
-    $script:reason=$Why
-    throw 'invalid sample'
-}
 function Latency($Name) {
     $values=@()
     foreach ($j in 0..$count) {
+        $script:step=$Name
+        $script:position=$j
         $keys=if ($Name -eq 'menu') { 17,16,77 } else { 88 }
         [LabInput]::Keys((Window),[int[]]$keys)
         $script:ordinal++
         $timer=[Diagnostics.Stopwatch]::StartNew()
         do {
             $reply=$reader.ReadLine()
-            if ($timer.Elapsed.TotalSeconds -ge 5) { Invalid-Sample timeout }
-            if ($app.HasExited) { Invalid-Sample missing }
+            if ($timer.Elapsed.TotalSeconds -ge 5) { throw 'timeout' }
+            if ($app.HasExited) { throw 'missing' }
             if ($null -eq $reply) { Start-Sleep -Milliseconds 5 }
         } while ($null -eq $reply)
         if ($reply -cmatch '^sample_invalid (tab_change|overlap|redraw|timeout)$') {
-            Invalid-Sample $Matches[1]
+            throw $Matches[1]
         }
-        if ($reply -cnotmatch '^verified_us ([0-9]+) ([0-9]+)$') { Invalid-Sample missing }
-        if ([long]$Matches[1] -lt $script:ordinal) { Invalid-Sample duplicate }
-        if ([long]$Matches[1] -gt $script:ordinal) { Invalid-Sample missing }
-        if ([long]$Matches[2] -ge 5000000) { Invalid-Sample timeout }
+        if ($reply -cnotmatch '^verified_us ([0-9]+) ([0-9]+)$') { throw 'missing' }
+        if ([long]$Matches[1] -lt $script:ordinal) { throw 'duplicate' }
+        if ([long]$Matches[1] -gt $script:ordinal) { throw 'missing' }
+        if ([long]$Matches[2] -ge 5000000) { throw 'timeout' }
         if ($j) { $values+=([int]$Matches[2]/1000) }
         if ($Name -eq 'menu') { Send-Key 27 }
     }
+    $script:step='tabs'
+    $script:position=0
     Stat $Name $count (@($values | Sort-Object)[[Math]::Ceiling(.95*$count)-1])
+}
+function Batch-Sample($Index) {
+    $size=(Sample $window)[0]
+    $value=([double]$size).ToString('R',[Globalization.CultureInfo]::InvariantCulture)
+    $app.Refresh()
+    $port.WriteLine("cycle $Index $value $($app.HandleCount) $($app.Threads.Count)")
+    return $size
 }
 function Open-Extra {
     $before=@(Get-ChildItem open-*)
@@ -69,8 +76,9 @@ function Open-Extra {
     $after=Get-ChildItem open-* | Where-Object { $before.Name -notcontains $_.Name }
     return Get-Process -Id ([int]$after.Name.Substring(5))
 }
-function Close-Extra($Child) {
-    Send-Key 81
+function Close-Extra($Child,[bool]$Cycle=$false) {
+    if ($Cycle) { [LabInput]::Keys((Window),[int[]]@(81)) }
+    else { Send-Key 81 }
     if (!$Child.WaitForExit(10000)) { throw }
     Remove-Item ("open-"+$Child.Id)
     $Child.Dispose()
@@ -120,26 +128,42 @@ try {
     $children=@(1..9 | ForEach-Object { Open-Extra })
     Stat tab_delta $window (((Sample $window)[0]-$one)/9)
     for ($idx=8;$idx -ge 0;$idx--) { Close-Extra $children[$idx] }
-    $base=(Sample $window)[0]
+    $base=Batch-Sample 0
     $high=0
     $increasing=$true; $previous=$null
+    $script:step='cycles'
     foreach ($j in 1..$batches) {
         foreach ($k in 1..$batch) {
+            $script:position=($j-1)*$batch+$k
             $child=Open-Extra
-            Send-Key 89
-            Wait-Condition { Test-Path produced }
+            # Only one extra tab. Synchronize on output and child exit instead
+            # of adding two fixed delays per iteration.
+            [LabInput]::Keys((Window),[int[]]@(89))
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            while (!(Test-Path produced)) {
+                if ($child.HasExited -or $timer.Elapsed.TotalSeconds -ge 10) { throw }
+                Start-Sleep -Milliseconds 10
+            }
             Remove-Item produced
-            Close-Extra $child
+            Close-Extra $child $true
         }
-        $high=[Math]::Max([double]$high,((Sample $window)[0]-$base))
+        $high=[Math]::Max([double]$high,((Batch-Sample $j)-$base))
         $app.Refresh()
         if ($null -ne $previous -and $app.HandleCount -le $previous) { $increasing=$false }
         $previous=$app.HandleCount
     }
     if (!$quick -and $increasing) { $reason='failed'; throw }
     Stat cycles $batches $high
+    $script:step='outputs'
+    $script:position=0
     foreach ($j in 1..9) { Send-Key 17,16,71 }
     Wait-Condition { @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='powershell.exe'").Count -eq 10 } 40
     Send-Key 18,49
     Latency background
+} catch {
+    if ($_.Exception.Message -in 'tab_change','overlap','redraw','missing','duplicate','timeout','focus') {
+        $reason=$_.Exception.Message
+    }
+    if ($script:step) { $port.WriteLine("failure $script:step $script:position $($_.InvocationInfo.ScriptLineNumber)") }
+    throw
 } finally { $reader.Dispose(); Stop-Terminal }

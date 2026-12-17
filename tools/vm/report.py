@@ -197,6 +197,28 @@ def assessment(case, platform, metrics, segments=None):
     )
 
 
+def cycle_samples(samples, cycles):
+    n = cycles["n"]
+    require(n in (1, 10) and len(samples) == n + 1, "samples")
+    clean = []
+    for i, batch in enumerate(samples):
+        require(
+            type(batch["index"]) is int
+            and batch["index"] == i
+            and finite(batch["private"])
+            and batch["private"] > 0
+            and all(
+                type(batch[k]) is int and 0 < batch[k] <= 1000000
+                for k in ("handles", "threads")
+            ),
+            "samples",
+        )
+        clean.append({k: batch[k] for k in ("index", "private", "handles", "threads")})
+    delta = max(batch["private"] for batch in clean) - clean[0]["private"]
+    require(math.isclose(cycles["value"], delta, abs_tol=1e-9), "samples")
+    return clean
+
+
 def public(raw):
     require(isinstance(raw, dict), "incomplete")
     case = raw.get("case")
@@ -267,6 +289,36 @@ def public(raw):
         reason = assessment(case, env["system"], row["metrics"], row.get("segments"))
         if row["reason"] in ("ok", "failed", "samples"):
             row.update(result(case, reason, row["cleanup"]))
+    if "viewer_exit" in raw:
+        code = raw["viewer_exit"]
+        require(
+            case in ("benchmark", "steady", "rotate")
+            and type(code) is int
+            and -127 <= code <= 255,
+            "samples",
+        )
+        row["viewer_exit"] = code
+    if case == "benchmark" and "failure" in raw:
+        step, position, source = raw["failure"]
+        require(
+            step
+            in ("echo", "after_menu", "background", "menu", "tabs", "cycles", "outputs")
+            and type(position) is int
+            and 0 <= position <= 1000
+            and type(source) is int
+            and 0 < source < 1000,
+            "samples",
+        )
+        row["failure"] = [step, position, source]
+    if case == "benchmark" and raw.get("stage") in (
+        "boot",
+        *RULES,
+        *(f"batch{i}" for i in range(11)),
+    ):
+        row["stage"] = raw["stage"]
+    if case == "benchmark" and "metrics" in row and "batches" in raw:
+        cycles = next(m for m in row["metrics"] if m["name"] == "cycles")
+        row["batches"] = cycle_samples(raw.get("batches", []), cycles)
     if case == "rdp" and raw.get("stage") in (
         "boot",
         "running",
@@ -313,6 +365,11 @@ def render(rows):
             md.append(" · ".join(f"{k} {v} MiB" for k, v in r["roles"].items()))
         if "stage" in r:
             md.append("最後階段 " + r["stage"])
+        if "viewer_exit" in r:
+            md.append(f"檢視端結束碼 {r['viewer_exit']}")
+        if "failure" in r:
+            step, position, source = r["failure"]
+            md.append(f"中止於 {step} 第 {position} 次，腳本第 {source} 行")
         if "grids" in r:
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
@@ -351,6 +408,16 @@ def render(rows):
                 )
                 + "|"
             )
+        if "batches" in r:
+            md.extend(
+                [
+                    "",
+                    "|批次（0 為基準）|私有 MiB|控制代碼或 FD|執行緒|",
+                    "|---|---|---|---|",
+                ]
+            )
+            for batch in r["batches"]:
+                md.append("|" + "|".join(map(str, batch.values())) + "|")
         if "segments" in r:
             md.extend(
                 [

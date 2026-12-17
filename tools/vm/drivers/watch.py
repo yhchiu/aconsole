@@ -8,15 +8,6 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-home = Path.cwd()
-lib = home / "deps/usr/lib/x86_64-linux-gnu"
-os.environ.update(
-    HOME=str(home),
-    DISPLAY=":81",
-    LD_LIBRARY_PATH=f"{lib}:{lib}/pulseaudio",
-    PATH="/usr/bin",
-)
-
 
 def wait(check, timeout=120):
     end = time.monotonic() + timeout
@@ -36,6 +27,26 @@ def read():
         ).decode()
     except (subprocess.SubprocessError, UnicodeError):
         return ""
+
+
+def measure_session(proc):
+    # Guest-side injected keys are invisible to the RDP client. Keep the
+    # pointer in the unused margin of the 1600x1200 measurement desktop.
+    deadline = time.monotonic() + 360000
+    x = 1580
+    interval = 10
+    while time.monotonic() < deadline:
+        try:
+            code = proc.wait(timeout=interval)
+            Path("viewer-exit").write_text(str(code))
+            return
+        except subprocess.TimeoutExpired:
+            subprocess.run(
+                ["xdotool", "mousemove", str(x), "1170"], check=True, timeout=5
+            )
+            interval = 300
+            x = 3161 - x
+    raise TimeoutError()
 
 
 def phase(i, size, password):
@@ -64,7 +75,7 @@ def phase(i, size, password):
         proc.stdin.close()
         Path("connecting" + i).touch()
         if sys.argv[3] == "measure":
-            proc.wait(timeout=360000)
+            measure_session(proc)
             return
         marker = sys.argv[2] + i
         wait(lambda: proc.poll() is not None or read() == "server" + marker)
@@ -86,6 +97,14 @@ def phase(i, size, password):
 
 
 def main():
+    home = Path.cwd()
+    lib = home / "deps/usr/lib/x86_64-linux-gnu"
+    os.environ.update(
+        HOME=str(home),
+        DISPLAY=":81",
+        LD_LIBRARY_PATH=f"{lib}:{lib}/pulseaudio",
+        PATH="/usr/bin",
+    )
     password = Path("login").read_bytes().rstrip(b"\r\n")
     Path("login").unlink()
     x = subprocess.Popen(

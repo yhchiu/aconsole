@@ -221,10 +221,18 @@ output="Ctrl+Shift+G"
     print("stat tab_delta", window, (ten - one) / 9)
     for n in range(9, 0, -1):
         extra("ctrl+shift+w", n)
-    baseline = sample(window)[0]
+
+    def batch_sample(index):
+        size = sample(window)[0]
+        check(len(children()) == 1)
+        fds = len(list((proc / "fd").iterdir()))
+        print("cycle", index, size, fds, len(list((proc / "task").iterdir())))
+        return size, fds
+
+    baseline, _ = batch_sample(0)
     high = 0
     descriptors = []
-    for _ in range(batches):
+    for index in range(1, batches + 1):
         for _ in range(batch):
             before = children()
             extra("ctrl+shift+t", 2)
@@ -237,8 +245,9 @@ output="Ctrl+Shift+G"
             wait(lambda: (Path("produced")).exists())
             Path("produced").unlink()
             extra("ctrl+shift+w", 1)
-        high = max(high, sample(window)[0] - baseline)
-        descriptors.append(len(list((proc / "fd").iterdir())))
+        size, fds = batch_sample(index)
+        high = max(high, size - baseline)
+        descriptors.append(fds)
     check(quick or not all(a < b for a, b in zip(descriptors, descriptors[1:])))
     print("stat cycles", batches, high)
     for n in range(2, 11):

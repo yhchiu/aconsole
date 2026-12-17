@@ -51,6 +51,47 @@ class Measure(TestCase):
             with self.assertRaisesRegex(LabError, "samples"):
                 public(dict(row, cross=bad))
 
+    def test_viewer_motion_is_outside_the_terminal(self):
+        from drivers.watch import measure_session
+        from subprocess import TimeoutExpired
+        from unittest.mock import Mock, call
+
+        viewer = Mock()
+        viewer.wait.side_effect = [
+            TimeoutExpired("test", 10),
+            TimeoutExpired("test", 300),
+            17,
+        ]
+        with patch("subprocess.run") as move, patch.object(Path, "write_text") as write:
+            measure_session(viewer)
+            self.assertEqual(
+                viewer.wait.call_args_list,
+                [call(timeout=10), call(timeout=300), call(timeout=300)],
+            )
+            self.assertEqual(
+                [c.args[0] for c in move.call_args_list],
+                [["xdotool", "mousemove", x, "1170"] for x in ("1580", "1581")],
+            )
+            write.assert_called_once_with("17")
+
+    def test_viewer_exit(self):
+        row = {"case": "benchmark", "reason": "incomplete", "viewer_exit": 32}
+        self.assertIn("結束碼 32", render([public(row)]))
+        with self.assertRaisesRegex(LabError, "samples"):
+            public(dict(row, viewer_exit="sensitive"))
+
+    def test_failed_step(self):
+        row = {
+            "case": "benchmark",
+            "reason": "timeout",
+            "stage": "menu",
+            "failure": ["after_menu", 532, 56],
+        }
+        self.assertIn("532", render([public(row)]))
+        for bad in (["unknown", 2, 3], ["menu", 1001, 3], ["tabs", 2, "other"]):
+            with self.assertRaisesRegex(LabError, "samples"):
+                public(dict(row, failure=bad))
+
     def test_samples(self):
         lines = [
             "env Vulkan Cpu 1600 1200 2404",
@@ -65,6 +106,7 @@ class Measure(TestCase):
             "stat background 1000 10",
             "stat tab_delta 60 3",
             "stat cycles 10 0",
+            *(f"cycle {i} 120 21 18" for i in range(11)),
         ]
         row = decode(lines, "benchmark", "linux", False, True)
         self.assertEqual(row["spec"], "失敗")
@@ -73,6 +115,16 @@ class Measure(TestCase):
         )
         self.assertIn("b" * 64, render([public(row)]))
         self.assertEqual(public(dict(row, reason="ok"))["spec"], "失敗")
+        batches = row["batches"]
+        self.assertEqual(len(public(row)["batches"]), 11)
+        for bad in (
+            batches[:-1],
+            batches[::-1],
+            batches + batches,
+            batches[:10] + [dict(batches[-1], private=131)],
+        ):
+            with self.assertRaisesRegex(LabError, "samples"):
+                public(dict(row, batches=bad))
         with self.assertRaisesRegex(LabError, "samples"):
             public(dict(row, reason="ok", metrics=[]))
         for quick, alone in ((True, True), (False, False)):

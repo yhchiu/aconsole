@@ -10,7 +10,7 @@ from pathlib import Path
 from common import RAM, LabError, require, result
 from drivers.series import shape
 from lifecycle import call
-from report import RULES, assessment, finite, metric, summarize
+from report import RULES, assessment, cycle_samples, finite, metric, summarize
 
 from provision.guest import HERE, boot, login, make_iso, overlay
 from provision.media import verify
@@ -246,6 +246,18 @@ def decode(lines, case, platform, quick, exclusive_run):
             )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
     extra = {}
+    if case == "benchmark":
+        extra["batches"] = [
+            {
+                "index": int(i),
+                "private": float(size),
+                "handles": int(h),
+                "threads": int(t),
+            }
+            for _, i, size, h, t in (
+                line.split() for line in lines if line.startswith("cycle ")
+            )
+        ]
     if quick and case == "benchmark":
         extra["cross"] = [
             dict(
@@ -266,6 +278,10 @@ def decode(lines, case, platform, quick, exclusive_run):
         )
         metrics.append(item)
     reason = assessment(case, platform, metrics, extra.get("segments"))
+    if case == "benchmark":
+        cycle_samples(
+            extra["batches"], next(m for m in metrics if m["name"] == "cycles")
+        )
     return dict(result(case, reason), metrics=metrics, environment=env, **extra)
 
 
@@ -302,6 +318,7 @@ def measure(req, run):
     owned = {(Path("/proc") / str(pid) / "cgroup").read_text() for pid in owned}
     before = exclusive(owned)
     start = time.monotonic()
+    stage = "boot"
     while time.monotonic() < deadline:
         now = time.monotonic()
         if now - start >= 3:
@@ -310,15 +327,43 @@ def measure(req, run):
             before, start = after, now
         lines = events(slot)
         for line in lines:
+            if case == "benchmark" and line.startswith(("stat ", "cycle ")):
+                stage = (
+                    line.split()[1]
+                    if line.startswith("stat ")
+                    else "batch" + line.split()[1]
+                )
             if line.startswith(run.run + " "):
-                require(line[33:] == "ok", LabError(line[33:]).reason)
-                return decode(
+                if line[33:] != "ok":
+                    row = dict(result(case, LabError(line[33:]).reason), stage=stage)
+                    for event in lines:
+                        if case == "benchmark" and re.fullmatch(
+                            r"failure [a-z_]+ [0-9]{1,4} [0-9]{1,3}", event
+                        ):
+                            _, step, position, source = event.split()
+                            row["failure"] = [step, int(position), int(source)]
+                    break
+                row = decode(
                     lines, case, platform, quick, c.get("exclusive", False) is True
                 )
-        require(
-            run.active(slot.name) > 0
-            and (platform == "linux" or run.active("viewer") > 0),
-            "incomplete",
-        )
+                break
+        else:
+            row = None
+        if row is None and (
+            run.active(slot.name) <= 0
+            or (platform == "windows" and run.active("viewer") <= 0)
+        ):
+            row = dict(result(case, "incomplete"), stage=stage)
+        if row:
+            if platform == "windows" and row["reason"] != "ok":
+                path = run.path / "viewer" / "viewer-exit"
+                if path.exists():
+                    with os.fdopen(
+                        os.open(path, os.O_NOFOLLOW | os.O_RDONLY), "rb"
+                    ) as f:
+                        code = f.read(5)
+                    if re.fullmatch(rb"-?[0-9]{1,3}", code):
+                        row["viewer_exit"] = int(code)
+            return row
         time.sleep(3)
-    raise LabError("timeout")
+    return dict(result(case, "timeout"), stage=stage)
