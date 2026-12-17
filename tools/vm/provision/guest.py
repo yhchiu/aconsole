@@ -250,6 +250,8 @@ def make_iso(run, case, account, meta, c):
         b"@powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\\run.ps1\r\n"
     )
     (folder / "case").write_text(case)
+    if c.get("probe") == "background":
+        (folder / "background").touch()
     if c.get("quick"):
         (folder / "quick").touch()
     (folder / "nonce").write_text(run.run)

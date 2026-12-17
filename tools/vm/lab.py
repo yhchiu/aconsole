@@ -46,6 +46,7 @@ def arguments(argv):
     p.add_argument("--baseline", type=Path, action="append", default=[])
     p.add_argument("--run")
     p.add_argument("--platform", choices=("windows", "linux"), default="linux")
+    p.add_argument("--probe", choices=("background",))
     p.add_argument("--quick", action="store_true")
     p.add_argument("--duration", choices=["30m", "72h"])
     p.add_argument("action", choices=["prepare", "test", "cleanup"])
@@ -63,6 +64,12 @@ def arguments(argv):
         and not RUN.fullmatch(a.run)
     ):
         p.error("cleanup requires --run followed by 32 lowercase hexadecimal digits")
+    if a.probe and (
+        a.suite != "benchmark" or a.platform != "windows" or a.baseline or a.quick
+    ):
+        p.error(
+            "--probe requires test benchmark --platform windows without --quick or --baseline"
+        )
     if not a.dry_run and not a.config:
         p.error("--config is required")
     return a
@@ -214,7 +221,8 @@ def main(argv=None):
     directory = a.output / group
     try:
         c = load(a.config, a.dry_run)
-        c.update(platform=a.platform, quick=a.quick)
+        c.update(platform=a.platform, quick=a.quick, probe=a.probe)
+        require(not a.probe or not c.get("reference"), "config")
         reference = [
             public(r) for path in a.baseline for r in json.loads(path.read_text())
         ]

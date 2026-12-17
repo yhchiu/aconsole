@@ -9,7 +9,7 @@ while ($true) {
         [Console]::Write(([string][char]13)+([string][char]10)+('LAB{0:D8}!' -f $n))
     } elseif ($k.KeyChar -ceq 'y') {
         [Console]::Write('Y')
-        [IO.File]::WriteAllText("$env:LAB_DIR\produced",'')
+        [IO.File]::WriteAllText("$env:LAB_DIR\produced",[string]$PID)
     } elseif ($k.KeyChar -ceq 'q') { break }
 }
 '@)
@@ -60,6 +60,7 @@ function Latency($Name) {
     }
     $script:step='tabs'
     $script:position=0
+    if ($diagnostic) { return $values }
     Stat $Name $count (@($values | Sort-Object)[[Math]::Ceiling(.95*$count)-1])
 }
 function Batch-Sample($Index) {
@@ -99,6 +100,11 @@ args=["-NoProfile","-Command","while (1) { [Console]::WriteLine('OUTPUT'); Start
 output="Ctrl+Shift+G"
 "@
 $reason='samples'
+if (Test-Path D:\background) {
+    $diagnostic=$true
+    . D:\background.ps1
+    return
+}
 foreach ($visible in 'true','false') {
     $prefix=if ($visible -eq 'true') { 'visible_' } else { '' }
     [IO.File]::WriteAllText("$pwd\bench.toml","[ui]\nshow_menu_bar=$visible\n".Replace('\n',([string][char]10))+$config)

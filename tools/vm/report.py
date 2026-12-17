@@ -256,6 +256,14 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "background" in raw:
+        from probes import clean_background
+
+        require(
+            case == "benchmark" and "metrics" not in raw and row["reason"] == "samples",
+            "samples",
+        )
+        row["background"] = clean_background(raw["background"])
     if "cross" in raw:
         checks = raw["cross"]
         keys = ("private", "independent", "cpu", "independent_cpu")
@@ -374,6 +382,16 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "background" in r:
+            md.extend(
+                [
+                    "",
+                    "|診斷|速率檢查|前五筆最大 μs|100 筆 P95 μs|每秒最少行|每秒最多行|",
+                    "|---|---|---|---|---|---|",
+                ]
+            )
+            for sample in r["background"]:
+                md.append("|" + "|".join(map(str, sample)) + "|")
         if "cross" in r:
             md += [
                 "",

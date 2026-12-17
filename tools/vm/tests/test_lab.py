@@ -22,6 +22,9 @@ class Controller(unittest.TestCase):
     def test_invalid(self):
         for cmd in (
             "test soak",
+            "test benchmark --probe background",
+            "test benchmark --platform windows --probe background --quick",
+            "test desktop --platform windows --probe background",
             "cleanup --run ../",
             "test all --duration 72h",
             "prepare smoke",

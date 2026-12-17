@@ -1,0 +1,45 @@
+from unittest import TestCase
+
+from common import LabError, result
+from probes import BACKGROUND, background, readiness
+from report import public
+
+
+class Background(TestCase):
+    def test_each_producer_must_span_the_sample(self):
+        good = [5000, 55, 48, 4, 18, 22]
+        self.assertEqual(readiness(2, 20, [good, good]), "ready")
+        self.assertEqual(readiness(2, 20, [good]), "late")
+        for field, value, status in (
+            (0, 5001, "late"),
+            (1, 501, "stopped"),
+            (2, 501, "stopped"),
+            (3, 2, "stopped"),
+            (4, 17, "rate"),
+            (5, 23, "rate"),
+        ):
+            bad = good.copy()
+            bad[field] = value
+            self.assertEqual(readiness(2, 20, [good, bad]), status)
+
+    def test_incomplete_or_unordered_matrix(self):
+        lines = []
+        for name, (pages, hz) in BACKGROUND.items():
+            if hz and name != "immediate":
+                for i in range(1, pages + 1):
+                    lines.append(f"rate {i} 1000 120 20 4 {hz} {hz}")
+            lines.append(f"probe {name} 9000 8000")
+        matrix = background(lines)
+        row = dict(result("benchmark", "samples", "done"), background=matrix)
+        self.assertEqual(public(row)["spec"], "無法判定")
+        for bad in (
+            lines[:-1],
+            lines[::-1],
+            lines + lines,
+            lines + ["rate 2 0 0 0 0 0 0"],
+        ):
+            with self.assertRaisesRegex(LabError, "samples"):
+                background(bad)
+        for wrong in (dict(row, metrics=[]), dict(row, reason="ok")):
+            with self.assertRaisesRegex(LabError, "samples"):
+                public(wrong)

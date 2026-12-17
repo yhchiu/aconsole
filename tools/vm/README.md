@@ -124,3 +124,15 @@ python3 tools/vm/lab.py --config "$LAB" test all --quick
 tools/build.sh release
 xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 -B tools/vm/tests/verified_x11.py
 ~~~
+
+### Windows 背景回顯診斷
+
+~~~sh
+python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe background
+~~~
+
+沿用 A3 的 Dx12 / Cpu、RDP 和逐筆 verified。每列重啟應用程式，暖機一鍵，列前五筆最大值及 100 筆 P95。此選項不搭配 quick、reference 或 baseline。報告不產生正式指標，完整診斷的結束碼為 2。
+
+- single 及 idle 為一頁與十頁閒置。one、three、five、nine 分別為 1、3、5、9 個背景頁各每秒 20 行。total1 至 total9 把每秒 180 行均分。九頁兩組重複相同條件。
+- 穩態組先逐一確認子行程首次寫出，再等兩秒排除其他頁啟動期，才同步查速率。首行自子行程建立起不得超過五秒，連續三個一秒窗及其後各完整窗的行數均須落在目標 ±10%，停頓不得超過 500 ms。透過首頁獨有行程標記核對焦點，取樣後重查每頁。遲啟動、停輸、速率不符分別記 late、stopped、rate，排除該次結果。只核對產生端寫出，未逐行驗證 VT 解析。
+- immediate 用同樣的輸出程式，開九頁後立即測。legacy 沿用 A3 的每行休眠 50 ms，ordered 在此之前先跑 10D 短測的回顯、選單、分頁增量及兩次開關。三組均不等首行，只要求子行程已建立和前景回顯符合。unchecked 表示未驗速率，包含無持續輸出的對照。

@@ -57,6 +57,9 @@ REASONS = {
     "overlap",
     "redraw",
     "tab_change",
+    "late",
+    "stopped",
+    "rate",
     "environment",
     "internal",
 }

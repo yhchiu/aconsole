@@ -206,7 +206,7 @@ def soak_blocks(lines, case, quick, eligible):
     return metric(case, duration, last, eligible, first), segments
 
 
-def decode(lines, case, platform, quick, exclusive_run):
+def decode(lines, case, platform, quick, exclusive_run, probe=None):
     lines = list(lines)
     metrics = []
     env = None
@@ -245,6 +245,15 @@ def decode(lines, case, platform, quick, exclusive_run):
                 )
             )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
+    if probe == "background":
+        from probes import background
+
+        require(
+            case == "benchmark" and platform == "windows" and not metrics, "samples"
+        )
+        return dict(
+            result(case, "samples"), environment=env, background=background(lines)
+        )
     extra = {}
     if case == "benchmark":
         extra["batches"] = [
@@ -344,7 +353,12 @@ def measure(req, run):
                             row["failure"] = [step, int(position), int(source)]
                     break
                 row = decode(
-                    lines, case, platform, quick, c.get("exclusive", False) is True
+                    lines,
+                    case,
+                    platform,
+                    quick,
+                    c.get("exclusive", False) is True,
+                    c.get("probe"),
                 )
                 break
         else:
