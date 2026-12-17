@@ -256,6 +256,17 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "cost" in raw:
+        from probes import clean_cost
+
+        require(
+            case == "benchmark"
+            and row["reason"] == "samples"
+            and "metrics" not in raw
+            and raw.get("environment", {}).get("exclusive") is True,
+            "samples",
+        )
+        row["cost"] = clean_cost(raw["cost"])
     if "menu_cycles" in raw:
         from probes import clean_cycles
 
@@ -413,6 +424,13 @@ def public(raw):
                 "tabs",
                 "cycles",
                 "outputs",
+                "idle",
+                "slow",
+                "full",
+                "minimized",
+                "parse",
+                "static",
+                "short",
                 "panel",
                 "bar",
                 "terminal",
@@ -494,6 +512,18 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "cost" in r:
+            from probes import cost_summary
+
+            md.extend(
+                [
+                    "",
+                    "|組別|產生|解析|幀|喚醒|CPU %|CPU 秒／千行|輸出峰值 B|回顯 P95 μs|",
+                    "|" + "---|" * 9,
+                ]
+            )
+            for sample in cost_summary(r["cost"]):
+                md.append("|" + "|".join(map(str, sample)) + "|")
         if "menu_cycles" in r:
             md.extend(
                 [

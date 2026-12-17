@@ -200,3 +200,34 @@ class MenuCycles(TestCase):
                 parse(bad)
         with self.assertRaises(LabError):
             parse(lines, False)
+
+
+class Cost(TestCase):
+    def test_require_independent_line_counts_and_one_window_per_second(self):
+        from probes import COST, cost_summary
+        from provision.measure import decode
+
+        lines = ["env Gdi Cpu 1600 1200 26100"]
+        for mode in COST:
+            n = 0 if mode == "idle" else 20 if mode == "slow" else 100
+            history = 0 if mode == "idle" else 1 if mode == "short" else 1000
+            echo = 9000 if mode == "background" else 0
+            for i in range(1, 16):
+                lines.append(
+                    f"cost {mode} {i} 1000 {n} {n} 50 100 2000000 0 0 0 0 256 {history} 100 {echo}"
+                )
+
+        def parse(records):
+            return public(decode(records, "benchmark", "windows", False, True, "cost"))
+
+        rows = parse(lines)["cost"]
+        self.assertEqual(list(cost_summary(rows))[2][5:7], [20.0, 2.0])
+        for bad in (
+            lines[:-1],
+            lines + [lines[-1]],
+            [s.replace(" 100 100 50", " 100 0 50") for s in lines],
+            [s.replace(" 256 ", " 1048577 ") for s in lines],
+            [s.replace(" 9000", " 0") for s in lines],
+        ):
+            with self.assertRaises(LabError):
+                parse(bad)

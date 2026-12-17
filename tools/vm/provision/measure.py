@@ -269,6 +269,18 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
             result(case, "samples"), environment=env, probe=probe, timing=timing(lines)
         )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
+    if probe == "cost":
+        from probes import output_cost
+
+        require(
+            case == "benchmark"
+            and not metrics
+            and not quick
+            and exclusive_run
+            and platform == "windows",
+            "samples",
+        )
+        return dict(result(case, "samples"), environment=env, cost=output_cost(lines))
     if probe == "menu-cycles":
         from probes import menu_cycles
 

@@ -53,6 +53,7 @@ def arguments(argv):
             "background",
             "footprint",
             "startup",
+            "cost",
             "menus",
             "menu-idle",
             "menu-cycles",
@@ -220,7 +221,7 @@ def execute(a, c, case, run, version):
     attr = "linux_bundle" if linux else "bundle"
     try:
         if not hasattr(a, attr):
-            if c.get("probe") in ("footprint", "startup"):
+            if c.get("probe") in ("footprint", "startup", "cost"):
                 a.bundle = build(REPO, diagnostic=True)
             else:
                 setattr(a, attr, (build_linux if linux else build)(REPO))

@@ -282,3 +282,56 @@ def clean_cycles(rows):
                 "samples",
             )
     return rows
+
+
+COST = ("idle", "slow", "full", "background", "minimized", "parse", "static", "short")
+
+
+def output_cost(lines):
+    return clean_cost(
+        [
+            [mode, *map(int, values)]
+            for _, mode, *values in (
+                line.split() for line in lines if line.startswith("cost ")
+            )
+        ]
+    )
+
+
+def clean_cost(rows):
+    require(len(rows) == 15 * len(COST), "samples")
+    for i, row in enumerate(rows):
+        mode = COST[i // 15]
+        require(
+            len(row) == 16
+            and row[0] == mode
+            and row[1] == 1 + i % 15
+            and all(type(v) is int and 0 <= v < 2**32 for v in row[1:])
+            and 750 <= row[2] <= 1250
+            and 0 <= row[11] <= row[12] <= 1048576
+            and row[13] == (0 if mode == "idle" else 1 if mode == "short" else 1000)
+            and (0 < row[15] < 5000000 if mode == "background" else row[15] == 0),
+            "samples",
+        )
+        rate = 0 if mode == "idle" else 20 if mode == "slow" else 100
+        require(all(abs(v - rate) <= max(rate // 5, 1) for v in row[3:5]), "samples")
+    return rows
+
+
+def cost_summary(rows):
+    for mode in COST:
+        data = [r for r in rows if r[0] == mode]
+        ms, produced, parsed, frames, wakes, ticks = (
+            sum(r[k] for r in data) for k in range(2, 8)
+        )
+        yield [
+            mode,
+            produced,
+            parsed,
+            frames,
+            wakes,
+            round(ticks / 100 / ms, 3),
+            round(ticks / 10000 / parsed, 3) if parsed else "—",
+            max(r[12] for r in data),
+            max(r[15] for r in data) or "—",
+        ]

@@ -256,7 +256,7 @@ def make_iso(run, case, account, meta, c):
         (folder / "timing").write_text(c["probe"])
     if c.get("probe") == "menu-cycles":
         (folder / "menus").write_text("cycles")
-    if c.get("probe") in ("background", "footprint", "startup", "menus"):
+    if c.get("probe") in ("background", "footprint", "startup", "menus", "cost"):
         (folder / c["probe"]).touch()
     if c.get("quick"):
         (folder / "quick").touch()

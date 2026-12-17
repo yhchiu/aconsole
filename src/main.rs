@@ -2,6 +2,8 @@ mod benchmark;
 mod cli;
 mod clipboard;
 mod copy;
+#[cfg(feature = "perf-probes")]
+mod cost;
 mod diagnostics;
 mod dialog;
 mod find;
@@ -138,6 +140,8 @@ struct App {
     blink: Instant,
     cursor_on: bool,
     stats: diagnostics::Report,
+    #[cfg(feature = "perf-probes")]
+    cost: Option<cost::Cost>,
     watch: Option<reload::Watch>,
     hover: Option<String>,
     hover_hit: Option<bar::Hit>,
@@ -1012,6 +1016,10 @@ impl App {
         }
         self.dirty = false;
         self.resize();
+        #[cfg(feature = "perf-probes")]
+        if self.cost.as_ref().is_some_and(cost::Cost::parse_only) {
+            return;
+        }
         if self.recovery == Recovery::Manual {
             return;
         }
@@ -1108,6 +1116,10 @@ impl App {
         }
     }
     fn submitted(&mut self) {
+        #[cfg(feature = "perf-probes")]
+        if let Some(c) = &mut self.cost {
+            c.submitted();
+        }
         self.recovery = Recovery::Ready;
         if let Some(seq) = &mut self.sequence {
             if let Some(trace) = &mut seq.trace {
@@ -1138,6 +1150,10 @@ impl App {
         }
     }
     fn paint(&mut self, frame: &mut [u8], bgra: bool) {
+        #[cfg(feature = "perf-probes")]
+        if self.cost.as_ref().is_some_and(cost::Cost::frozen) {
+            return;
+        }
         let (cw, ch) = self.cell;
         let mut fonts = std::mem::take(&mut self.fonts);
         let mut canvas = Canvas {
@@ -1398,6 +1414,8 @@ impl ApplicationHandler<()> for App {
         self.check_device();
         if !self.tabs.is_empty() {
             self.pump();
+            #[cfg(feature = "perf-probes")]
+            self.observe_cost();
             self.receive();
             if self.find.as_ref().is_some_and(find::Find::pending) {
                 self.find_more()
@@ -1425,6 +1443,8 @@ impl ApplicationHandler<()> for App {
         self.scroll_tick(&mut next);
         self.reload(&mut next);
         self.measure(&mut next);
+        #[cfg(feature = "perf-probes")]
+        self.report_cost(&mut next);
         if let Recovery::Timeout(due) = self.recovery
             && self.drawable()
             && due > Instant::now()
@@ -1563,6 +1583,8 @@ impl App {
             blink: Instant::now(),
             cursor_on: true,
             stats: Default::default(),
+            #[cfg(feature = "perf-probes")]
+            cost: cost::Cost::new(),
             watch: None,
             hover: None,
             hover_hit: None,
