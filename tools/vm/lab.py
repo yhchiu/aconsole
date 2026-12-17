@@ -47,7 +47,10 @@ def arguments(argv):
     p.add_argument("--baseline", type=Path, action="append", default=[])
     p.add_argument("--run")
     p.add_argument("--platform", choices=("windows", "linux"), default="linux")
-    p.add_argument("--probe", choices=("background", "footprint", "startup", *TIMING))
+    p.add_argument(
+        "--probe",
+        choices=("background", "footprint", "startup", "menus", "menu-idle", *TIMING),
+    )
     p.add_argument("--quick", action="store_true")
     p.add_argument("--duration", choices=["30m", "72h"])
     p.add_argument("action", choices=["prepare", "test", "cleanup"])
@@ -66,10 +69,14 @@ def arguments(argv):
     ):
         p.error("cleanup requires --run followed by 32 lowercase hexadecimal digits")
     if a.probe and (
-        a.suite != "benchmark" or a.platform != "windows" or a.baseline or a.quick
+        a.suite != "benchmark"
+        or a.baseline
+        or a.quick
+        or (a.probe == "menu-idle" and a.platform != "linux")
+        or (a.probe not in ("menus", "menu-idle") and a.platform != "windows")
     ):
         p.error(
-            "--probe requires test benchmark --platform windows without --quick or --baseline"
+            "--probe requires a supported benchmark platform without --quick or --baseline"
         )
     if not a.dry_run and not a.config:
         p.error("--config is required")

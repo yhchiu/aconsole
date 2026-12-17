@@ -157,6 +157,100 @@ def extra(k, n):
     wait(lambda: len(children()) == n)
 
 
+def menu_state(root):
+    label, *fields = read_line(app.stdout).split()
+    check(label == "menu_state" and len(fields) == 12)
+    state = list(map(int, fields))
+    check(state[1] == root)
+    return state
+
+
+def menu_start(config, visible):
+    for flag in Path(".").glob("ready-*"):
+        flag.unlink()
+    os.environ["ACONSOLE_MENUS"] = "1"
+    adapter = start("[ui]\nshow_menu_bar=" + str(visible).lower() + "\n" + config)
+    import platform
+
+    version = platform.freedesktop_os_release()
+    check(version["ID"] == "ubuntu")
+    print("env", *adapter, 1600, 1200, int(version["VERSION_ID"].replace(".", "")))
+    state = menu_state(99)
+    check(state[2:4] == [120, 40])
+    wait(lambda: any(Path(".").glob("ready-*")))
+    return state
+
+
+def menu_idle(config):
+    target = None
+    for mode in ("hidden", "visible", "fixedbar", "fixed"):
+        state = menu_start(config, mode in ("visible", "fixedbar"))
+        if target is None:
+            target = state[4:6]
+        if mode.startswith("fixed") and target != state[4:6]:
+            xdo("windowsize", handle, *map(str, target))
+            state = menu_state(99)
+            check(state[4:6] == target)
+        time.sleep(warm)
+        private, cpu, swap = sample(seconds)
+        print(
+            "idle",
+            mode,
+            *state[2:8],
+            seconds,
+            round(private * 1024),
+            round(cpu * 10000),
+            round(swap * 1024),
+        )
+        stop()
+
+
+def menus(config):
+    global ordinal
+    for mode, root in (
+        ("panel", 11),
+        ("bar", 0),
+        ("terminal", 9),
+        ("tab", 8),
+        ("profile", 6),
+    ):
+        state = menu_start(config, mode == "bar")
+        time.sleep(3)
+        if root in (9, 8, 6):
+            x, y = {9: [420, 300], 8: state[10:12], 6: state[8:10]}[root]
+            check(x and y)
+            xdo("mousemove", "--window", handle, str(x), str(y))
+            time.sleep(0.4)
+        values = []
+        for i in range(101):
+            if root in (9, 8, 6):
+                check(xdo("getwindowfocus") == handle)
+                xdo("mousedown", "3", "mouseup", "3")
+            else:
+                key("ctrl+shift+m")
+            ordinal += 1
+            values.append(round(1000 * verified(read_line(app.stdout), ordinal)))
+            opened = menu_state(root)
+            if i == 0:
+                time.sleep(3)
+            key("Escape")
+            closed = menu_state(99)
+            if i == 0:
+                idle = closed[0] - opened[0] - 1
+            check(closed[2:6] == state[2:6] == opened[2:6])
+        print(
+            "menus",
+            mode,
+            *state[2:8],
+            opened[7],
+            values[0],
+            values[1],
+            sorted(values[1:])[94],
+            idle,
+        )
+        stop()
+
+
 def benchmark():
     code = """import os,tty
 tty.setraw(0)
@@ -188,6 +282,10 @@ args=["-u","-c","import time;exec('while True: print(12345); time.sleep(.05)')"]
 output="Ctrl+Shift+G"
 """
     )
+    if sys.argv[2] == "menu-idle":
+        return menu_idle(config)
+    if sys.argv[2] == "menus":
+        return menus(config)
     for visible in (True, False):
         adapter = start("[ui]\nshow_menu_bar=" + str(visible).lower() + "\n" + config)
         if not visible:

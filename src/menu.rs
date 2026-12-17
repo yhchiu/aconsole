@@ -212,6 +212,9 @@ impl App {
         self.open(n, x, y, false, false)
     }
     fn open(&mut self, n: usize, x: u32, y: u32, up: bool, left: bool) {
+        if matches!(n, 6 | 8 | 9) && self.sequence.as_ref().is_some_and(|s| s.menus.is_some()) {
+            self.start_timing(true);
+        }
         let l = self.level(n, x, y, up, left);
         self.menu = Some(Menu {
             id: self.active().id,

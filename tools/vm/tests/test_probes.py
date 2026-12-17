@@ -124,3 +124,46 @@ class Startup(TestCase):
         ):
             with self.assertRaisesRegex(LabError, "samples"):
                 startup(bad)
+
+
+class MenuProbes(TestCase):
+    def test_menu_matrix_requires_all_real_grids_and_one_backend(self):
+        from probes import MENUS
+        from provision.measure import decode
+
+        lines = []
+        for kind in MENUS:
+            lines += [
+                "env Gdi Cpu 1600 1200 26100",
+                f"menus {kind} 120 40 1460 1006 5875040 1 2 30000 12000 13500 0",
+            ]
+        row = decode(lines, "benchmark", "windows", False, True, "menus")
+        self.assertEqual(public(row)["spec"], "無法判定")
+        for bad in (
+            lines[:-1],
+            lines[::-1],
+            [lines[0].replace("Gdi", "Dx12"), *lines[1:]],
+            [s.replace("120 40", "120 39") for s in lines],
+            [s.replace("5875040", "50000") for s in lines],
+        ):
+            with self.assertRaises(LabError):
+                decode(bad, "benchmark", "windows", False, True, "menus")
+
+    def test_fixed_pixels_require_same_height_and_complete_window(self):
+        from probes import IDLE, menu_samples
+
+        lines = []
+        for kind in IDLE:
+            rows = 39 if kind == "fixedbar" else 40
+            lines += [
+                "env Vulkan Cpu 1600 1200 2404",
+                f"idle {kind} 120 {rows} 1460 1006 5875040 24688 300 130000 15 0",
+            ]
+        self.assertEqual(len(menu_samples(lines, "menu-idle")), 4)
+        for bad in (
+            lines[:-2],
+            [s.replace("300 ", "299 ") for s in lines],
+            [*lines[:-1], lines[-1].replace("1006", "1005")],
+        ):
+            with self.assertRaises(LabError):
+                menu_samples(bad, "menu-idle")

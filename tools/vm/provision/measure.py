@@ -142,7 +142,14 @@ def linux(run, c, case, quick):
     cfg = dict(
         users=[],
         write_files=[dict(path="/opt/start", permissions="0755", content=script)],
-        runcmd=[["/opt/start", case, "quick" if quick else "full", run.run]],
+        runcmd=[
+            [
+                "/opt/start",
+                case,
+                c.get("probe") or ("quick" if quick else "full"),
+                run.run,
+            ]
+        ],
     )
     (run.path / "seed").write_text("#cloud-config\n" + json.dumps(cfg))
     call("cloud-localds", run.path / "seed.iso", run.path / "seed")
@@ -262,6 +269,16 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
             result(case, "samples"), environment=env, probe=probe, timing=timing(lines)
         )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
+    if probe in ("menus", "menu-idle"):
+        from probes import menu_samples
+
+        require(case == "benchmark" and not metrics and not quick, "samples")
+        return dict(
+            result(case, "samples"),
+            environment=env,
+            probe=probe,
+            menus=menu_samples(lines, probe),
+        )
     if probe == "startup":
         from probes import startup
 
@@ -355,7 +372,7 @@ def measure(req, run):
         slot = boot(run, w, iso, rdp=rdp)
         login(slot, w, min(deadline, time.monotonic() + 180))
         if rdp:
-            launch(run, w, benchmark=True)
+            launch(run, w, benchmark=True, pointer=c.get("probe") != "menus")
     owned = [run.active(slot.name)]
     if rdp:
         owned.append(run.active("viewer"))

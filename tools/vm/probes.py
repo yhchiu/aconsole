@@ -194,3 +194,49 @@ def clean_startup(rows):
             )
             require(backend == expected and all(row[2:]), "samples")
     return rows
+
+
+MENUS = ("panel", "bar", "terminal", "tab", "profile")
+IDLE = ("hidden", "visible", "fixedbar", "fixed")
+
+
+def menu_samples(lines, probe):
+    prefix = "idle " if probe == "menu-idle" else "menus "
+    adapters = [line for line in lines if line.startswith("env ")]
+    require(
+        len(set(adapters)) == 1 and len(adapters) == (4 if probe == "menu-idle" else 5),
+        "environment",
+    )
+    return clean_menus(
+        [
+            [mode, *map(int, values)]
+            for _, mode, *values in (
+                line.split() for line in lines if line.startswith(prefix)
+            )
+        ],
+        probe,
+    )
+
+
+def clean_menus(rows, probe):
+    require(probe in ("menu-idle", "menus"), "samples")
+    idle = probe == "menu-idle"
+    require([r[0] for r in rows] == list(IDLE if idle else MENUS), "samples")
+    for row in rows:
+        require(
+            len(row) == (11 if idle else 12)
+            and all(type(x) is int and 0 <= x < 2**32 for x in row[1:])
+            and row[5] >= row[3] * row[4] * 4 > 0
+            and (
+                row[1:3] == [120, 40]
+                or (row[0] == "fixedbar" and row[1] == 120 and 0 < row[2] < 40)
+            ),
+            "samples",
+        )
+        if idle:
+            require(row[7] == 300 and row[8] > 0, "samples")
+            if row[0].startswith("fixed"):
+                require(row[3:5] == rows[0][3:5], "samples")
+        else:
+            require(all(0 < x < 5000000 for x in row[8:11]), "samples")
+    return rows

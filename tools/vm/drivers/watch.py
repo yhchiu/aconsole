@@ -30,9 +30,13 @@ def read():
         return ""
 
 
-def measure_session(proc):
+def measure_session(proc, pointer=True):
     # Guest-side injected keys are invisible to the RDP client. Keep the
     # pointer in the unused margin of the 1600x1200 measurement desktop.
+    if not pointer:
+        # Do not move the guest cursor between positioning and a menu click.
+        Path("viewer-exit").write_text(str(proc.wait(timeout=360000)))
+        return
     deadline = time.monotonic() + 360000
     x = 1580
     interval = 10
@@ -103,7 +107,7 @@ def phase(i, size, password):
                 target=disconnect, args=(proc.stdout,), daemon=True
             )
             observer.start()
-            measure_session(proc)
+            measure_session(proc, sys.argv[4] == "move")
             observer.join(2)
             return
         marker = sys.argv[2] + i

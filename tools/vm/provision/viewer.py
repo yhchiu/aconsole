@@ -56,7 +56,7 @@ def prepare(cache):
         return list(pool.map(download, dependencies()))
 
 
-def launch(run, w, benchmark=False):
+def launch(run, w, benchmark=False, pointer=True):
     import shutil
 
     from provision.media import verify
@@ -100,6 +100,7 @@ def launch(run, w, benchmark=False):
             w["account"],
             run.run,
             "measure" if benchmark else "test",
+            "move" if pointer else "still",
         ],
         "windows" if benchmark else "linux",
     )

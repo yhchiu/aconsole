@@ -12,6 +12,7 @@ pub struct Sequence {
     pub received: Option<Instant>,
     pending: Option<Pending>,
     pub trace: Option<Trace>,
+    pub menus: Option<MenuFrames>,
 }
 struct Pending {
     tab: u64,
@@ -197,4 +198,62 @@ mod tests {
         assert!(seq.pending.is_none());
         assert!(seq.submitted(tab.id, &tab.screen, false).is_none());
     }
+}
+
+/// Count actual submissions, emitting only changes in menu or client size.
+#[derive(Default)]
+pub struct MenuFrames {
+    frames: u64,
+    last: Option<(usize, u32, u32)>,
+}
+
+impl MenuFrames {
+    fn changed(&mut self, state: (usize, u32, u32)) -> bool {
+        self.frames += 1;
+        self.last.replace(state) != Some(state)
+    }
+}
+
+impl super::App {
+    pub fn menu_frame(&mut self) {
+        let root = self.menu.as_ref().map_or(99, |m| m.root);
+        let size = self.extent;
+        let Some(counter) = self.sequence.as_mut().and_then(|s| s.menus.as_mut()) else {
+            return;
+        };
+        if !counter.changed((root, size.width, size.height)) {
+            return;
+        }
+        let frame = counter.frames;
+        let bar = self.bar();
+        let center = |hit| {
+            bar.slots
+                .iter()
+                .find(|(h, _)| *h == hit)
+                .map_or((0, 0), |(_, r)| (r.0 + r.2 / 2, r.1 + r.3 / 2))
+        };
+        let (x, y) = center(super::bar::Hit::New);
+        let (a, b) = center(super::bar::Hit::Tab(0));
+        let bytes = self.gpu.as_ref().map_or(0, |g| g.frame().len());
+        #[cfg(windows)]
+        let bytes = match &self.software {
+            super::gdi::Software::Canvas(buf) => buf.capacity(),
+            _ => bytes,
+        };
+        println!(
+            "menu_state {frame} {root} {} {} {} {} {bytes} {} {x} {y} {a} {b}",
+            self.size.0, self.size.1, size.width, size.height, self.fonts.used
+        );
+    }
+}
+
+#[test]
+fn idle_menu_frames_are_counted_without_repeating_reports() {
+    let mut trace = MenuFrames::default();
+    assert!(trace.changed((99, 120, 40)));
+    assert!(trace.changed((11, 120, 40)));
+    assert!(!trace.changed((11, 120, 40)));
+    assert!(trace.changed((99, 120, 40)));
+    assert_eq!(trace.frames, 4);
+    assert!(trace.changed((99, 120, 42)));
 }

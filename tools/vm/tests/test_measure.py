@@ -74,6 +74,17 @@ class Measure(TestCase):
             )
             write.assert_called_once_with("17")
 
+    def test_menu_viewer_never_moves_the_guest_pointer(self):
+        from drivers.watch import measure_session
+        from unittest.mock import Mock
+
+        viewer = Mock()
+        viewer.wait.return_value = 0
+        with patch("subprocess.run") as move, patch.object(Path, "write_text") as write:
+            measure_session(viewer, pointer=False)
+            move.assert_not_called()
+            write.assert_called_once_with("0")
+
     def test_viewer_exit(self):
         row = {"case": "benchmark", "reason": "incomplete", "viewer_exit": 32}
         self.assertIn("結束碼 32", render([public(row)]))

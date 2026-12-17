@@ -256,6 +256,23 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "menus" in raw:
+        from probes import clean_menus
+
+        require(
+            case == "benchmark"
+            and row["reason"] == "samples"
+            and not {
+                "metrics",
+                "startup",
+                "footprint",
+                "background",
+                "timing",
+            }.intersection(raw),
+            "samples",
+        )
+        row["probe"] = raw.get("probe")
+        row["menus"] = clean_menus(raw["menus"], row["probe"])
     if "startup" in raw:
         from probes import clean_startup
 
@@ -378,6 +395,11 @@ def public(raw):
                 "tabs",
                 "cycles",
                 "outputs",
+                "panel",
+                "bar",
+                "terminal",
+                "tab",
+                "profile",
                 "control",
                 "after_idle",
             )
@@ -454,6 +476,17 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "menus" in r:
+            idle = r["probe"] == "menu-idle"
+            header = "|組別|欄|列|寬|高|畫面 B|字形 B|"
+            header += (
+                "秒|私有 KiB|CPU 萬分之一 %|Swap KiB|"
+                if idle
+                else "開啟字形 B|首次 μs|第二次 μs|百次 P95 μs|靜止多餘幀|"
+            )
+            md.extend(["", header, "|" + "---|" * (header.count("|") - 1)])
+            for sample in r["menus"]:
+                md.append("|" + "|".join(map(str, sample)) + "|")
         if "startup" in r:
             md.extend(
                 [

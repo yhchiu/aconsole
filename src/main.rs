@@ -1129,6 +1129,9 @@ impl App {
                 }
             }
         }
+        if self.sequence.is_some() {
+            self.menu_frame();
+        }
         if let Some((start, true)) = self.timing {
             println!("submit_us {}", start.elapsed().as_micros());
             self.timing = None;
@@ -1407,7 +1410,10 @@ impl ApplicationHandler<()> for App {
             return;
         }
         if let Some(seq) = &mut self.sequence
-            && matches!(e, WindowEvent::KeyboardInput { .. })
+            && matches!(
+                e,
+                WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. }
+            )
         {
             seq.received = Some(Instant::now());
         }
@@ -1565,6 +1571,9 @@ impl App {
                 == Some(std::ffi::OsStr::new("verified")))
             .then(|| {
                 let mut sequence = benchmark::Sequence::default();
+                if std::env::var_os("ACONSOLE_MENUS").is_some() {
+                    sequence.menus = Some(Default::default());
+                }
                 if std::env::var_os("ACONSOLE_TRACE").is_some() {
                     sequence.trace = Some(benchmark::Trace::default());
                 }

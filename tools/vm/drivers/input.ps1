@@ -49,12 +49,15 @@ public static class LabInput {
     }
     public static void Shift(bool up) { Key(16,up); }
     public static void Click(IntPtr h,int x,int y,int button) {
+        Click(h,x,y,button,100,70);
+    }
+    public static void Click(IntPtr h,int x,int y,int button,int before,int after) {
         long point=0;
         if (!ClientToScreen(h,ref point) || !SetCursorPos((int)point+x,(int)(point>>32)+y)) throw new Exception("cursor");
-        Thread.Sleep(100);
+        Thread.Sleep(before);
         if (GetForegroundWindow()!=h) throw new Exception("focus");
         mouse_event(button,0,0,0,UIntPtr.Zero);
-        Thread.Sleep(70);
+        Thread.Sleep(after);
         mouse_event(button*2,0,0,0,UIntPtr.Zero);
     }
 }

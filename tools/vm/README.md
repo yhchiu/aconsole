@@ -168,3 +168,16 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 沿用 diagnostic 建置與相同 120×40 的前景 PowerShell，視窗及第一個 PTY 就緒後，從選擇裝置開始計到第一次繪製返回。依序跑 pixels、legacy、native 再倒序跑一次，每次另開行程。pixels 直接用 Dx12，legacy 建好 pixels 才切 GDI，native 使用目前的選擇路徑。另限定 Gl、Vulkan 嘗試啟動。無可用裝置時檢查 F5 重試後仍保留 shell，表內 unavailable 的零代表沒有樣本。
 
 成功啟動者核對連續縮放、設定中裝置重建、關閉設定、模擬初始化失敗後 F5 及相同子行程。分頁峰值為 Windows PeakPagedMemorySize64，另列首幀後 150 ms、開啟及關閉設定的私有 KiB。此指令不量按鍵 P95，正式延遲及閒置值用未加探針的 benchmark 另測。
+
+### 選單診斷
+
+~~~sh
+python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform linux --probe menu-idle
+for platform in windows linux; do
+    python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform "$platform" --probe menus
+done
+~~~
+
+menu-idle 用全新行程先隱藏再常駐，各做 60 秒暖機和 300 秒記憶體取樣。再反序測兩次，將常駐行程的視窗調成隱藏時的像素數，記錄實際欄列。固定像素只供歸因。
+
+menus 以 release、verified 及 ACONSOLE_MENUS 分別啟動五個新行程。以 Ctrl+Shift+M 開主面板與常駐檔案選單，用右鍵開終端、首個分頁和新增按鈕的 Profile 選單。滑鼠測試期間 RDP 檢視端不會移動游標。逐次核對選單種類、首次提交、Esc 後關閉提交及欄列。第一輪展開三秒，列出其間多餘提交，再測 100 次開關。畫面為 pixels 可寫長度或 GDI 配置容量，字形為快取估計用量，單位 bytes。結束碼 2，兩者都不填正式驗收欄。

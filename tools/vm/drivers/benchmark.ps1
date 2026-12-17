@@ -113,6 +113,10 @@ args=["-NoProfile","-Command","while (1) { [Console]::WriteLine('OUTPUT'); Start
 output="Ctrl+Shift+G"
 "@
 $reason='samples'
+if (Test-Path D:\menus) {
+    . D:\menus.ps1
+    return
+}
 if (Test-Path D:\timing) {
     $diagnostic=$true
     $tracing=$true
