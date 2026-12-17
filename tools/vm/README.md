@@ -80,7 +80,7 @@ python3 tools/vm/lab.py --config "$LAB" test benchmark --quick
 python3 tools/vm/lab.py --config "$LAB" test benchmark --platform windows
 ~~~
 
-量測平台預設 Linux。選擇 Windows 時使用 GNU release 和 RDP。量測用的 RDP 檢視端在連線後十秒將游標移到終端外，每五分鐘移動一像素。驅動仍逐鍵確認焦點，斷線不續接。兩者使用 4 個虛擬核心、1600×1200 桌面和 120×40 終端，分列繪圖後端與裝置類別。虛擬桌面更新率未知時 refresh 為 0。Linux 需要 Debian 13 主機上已安裝的 Mesa Vulkan 軟體繪圖、XKB 及 DejaVu 字型。變更套件後先跑 prepare。
+量測平台預設 Linux。選擇 Windows 時使用 GNU release 和 RDP。量測用的 RDP 檢視端在連線後十秒將游標移到終端外，每分鐘移動一像素，避開工作列。驅動仍逐鍵確認焦點，斷線不續接。兩者使用 4 個虛擬核心、1600×1200 桌面和 120×40 終端，分列繪圖後端與裝置類別。虛擬桌面更新率未知時 refresh 為 0。Linux 需要 Debian 13 主機上已安裝的 Mesa Vulkan 軟體繪圖、XKB 及 DejaVu 字型。變更套件後先跑 prepare。
 
 請預留整輪時間並確保主機沒有其他工作，始可將設定檔頂層 exclusive 改為 true。工具取主機鎖，在啟動前及測程中約每三秒檢查其他 QEMU 和常見編譯程序。排除本輪客體與檢視端的 systemd 控制群組後，其他使用者空間行程合計用掉超過單核心 10% 的取樣區間即作廢，回報 busy。這是主機干擾檢查，不改動產品門檻。無法阻止其他人啟動工作或完整捕捉兩次檢查間已結束的行程。預設為診斷模式。--quick 只驗證流程，縮短暖機、取樣及開關次數。兩種診斷皆預期結束碼 2。
 
@@ -131,7 +131,7 @@ xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' python3 -B tools/vm/tests/
 python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe background
 ~~~
 
-沿用 A3 的 Dx12 / Cpu、RDP 和逐筆 verified。每列重啟應用程式，暖機一鍵，列前五筆最大值及 100 筆 P95。此選項不搭配 quick、reference 或 baseline。報告不產生正式指標，完整診斷的結束碼為 2。
+使用 RDP、軟體裝置及逐筆 verified。保留 A3 的 Dx12 / Cpu，另辨識 Gdi / Cpu。不同後端分列。每列重啟應用程式，暖機一鍵，列前五筆最大值及 100 筆 P95。此選項不搭配 quick、reference 或 baseline。報告不產生正式指標，完整診斷的結束碼為 2。
 
 - single 及 idle 為一頁與十頁閒置。one、three、five、nine 分別為 1、3、5、9 個背景頁各每秒 20 行。total1 至 total9 把每秒 180 行均分。九頁兩組重複相同條件。
 - 穩態組先逐一確認子行程首次寫出，再等兩秒排除其他頁啟動期，才同步查速率。首行自子行程建立起不得超過五秒，連續三個一秒窗及其後各完整窗的行數均須落在目標 ±10%，停頓不得超過 500 ms。透過首頁獨有行程標記核對焦點，取樣後重查每頁。遲啟動、停輸、速率不符分別記 late、stopped、rate，排除該次結果。只核對產生端寫出，未逐行驗證 VT 解析。
@@ -147,4 +147,4 @@ done
 
 前兩種用 1600×1200 RDP，後兩種用 1280×800 本機桌面，後者會裁切。minimal 使用只讀鍵及寫入編號的 C# 主控台程式，其他用 PowerShell。兩者都走 ConPTY。僅追蹤時加設 ACONSOLE_TRACE。每組暖機一次後 1,000 筆，選單操作與等時閒置各自從新行程跑單頁後開始，九頁背景組另起行程，沿用舊輸出命令，切回後等八秒。速率核對請用 background 診斷。
 
-報告列出第 950 筆所屬的按鍵序號和自該鍵起累計的微秒數。取得及上傳欄止於 pixels 進入 render_with 回呼，涵蓋表面取得、建立編碼器與紋理上傳。P95 減此欄為縮放編碼、提交及呈現。喚醒計 user_event 次數，幀為成功提交數，兩者是行程累計。讀寫佇列為前景頁歷來峰值 bytes。CPU 為組內行程時間差 ms，宿主合計 conhost 與 OpenConsole，其他為前景及取樣器之外的 PowerShell 和回顯程式。超標按 >16.7 ms 計，分段計數可重疊。追蹤與正式驗收互斥。
+報告列出第 950 筆所屬的按鍵序號和自該鍵起累計的微秒數。取得及上傳欄止於 pixels 進入 render_with 回呼，涵蓋表面取得、建立編碼器與紋理上傳。Dx12 的 P95 減此欄為縮放編碼、提交及呈現。Gdi 沒有表面取得與上傳，此欄等於繪字後時點，剩餘時間含取得 DC 和直接傳送像素。喚醒計 user_event 次數，幀為成功提交數，兩者是行程累計。讀寫佇列為前景頁歷來峰值 bytes。CPU 為組內行程時間差 ms，宿主合計 conhost 與 OpenConsole，其他為前景及取樣器之外的 PowerShell 和回顯程式。超標按 >16.7 ms 計，分段計數可重疊。追蹤與正式驗收互斥。

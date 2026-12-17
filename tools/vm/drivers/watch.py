@@ -4,6 +4,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from contextlib import closing
 from pathlib import Path
@@ -42,11 +43,34 @@ def measure_session(proc):
             return
         except subprocess.TimeoutExpired:
             subprocess.run(
-                ["xdotool", "mousemove", str(x), "1170"], check=True, timeout=5
+                ["xdotool", "mousemove", str(x), "900"], check=True, timeout=5
             )
-            interval = 300
+            interval = 60
             x = 3161 - x
     raise TimeoutError()
+
+
+def disconnect(stream):
+    # No client logs or arbitrary strings leave the viewer.
+    reason = "unknown"
+    for line in iter(lambda: stream.readline(1024), b""):
+        for marker, category in (
+            (b"ERRINFO_IDLE_TIMEOUT", "idle"),
+            (b"ERRINFO_LOGON_TIMEOUT", "logon"),
+            (b"ERRINFO_RPC_INITIATED_DISCONNECT", "server"),
+            (b"ERRINFO_RPC_INITIATED_LOGOFF", "logoff"),
+            (b"ERRINFO_DISCONNECTED_BY_OTHERCONNECTION", "replaced"),
+            (b"ERRINFO_SERVER_DENIED_CONNECTION", "denied"),
+            (b"ERRINFO_SERVER_SHUTDOWN", "shutdown"),
+            (b"ERRINFO_GRAPHICS", "graphics"),
+            (b"ERRCONNECT_CONNECT_TRANSPORT_FAILED", "transport"),
+            (b"BIO_read", "read"),
+            (b"BIO_write", "write"),
+            (b"ERRINFO_", "other"),
+        ):
+            if marker in line and reason == "unknown":
+                reason = category
+    Path("viewer-status").write_text(reason)
 
 
 def phase(i, size, password):
@@ -64,18 +88,23 @@ def phase(i, size, password):
             "/sec:nla",
             "/size:" + size,
             "/clipboard:files-to:off",
-            "/log-level:ERROR",
+            "/log-level:INFO" if sys.argv[3] == "measure" else "/log-level:ERROR",
         ],
         stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if sys.argv[3] == "measure" else subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
     )
     try:
         proc.stdin.write(password + b"\n")
         proc.stdin.close()
         Path("connecting" + i).touch()
         if sys.argv[3] == "measure":
+            observer = threading.Thread(
+                target=disconnect, args=(proc.stdout,), daemon=True
+            )
+            observer.start()
             measure_session(proc)
+            observer.join(2)
             return
         marker = sys.argv[2] + i
         wait(lambda: proc.poll() is not None or read() == "server" + marker)

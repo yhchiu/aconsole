@@ -77,10 +77,10 @@ function Run-Timing($Mode) {
         if ($size[2] -ne 1460 -or $size[3] -lt 1006) { throw }
         $helper=[int](Get-ChildItem open-*).Name.Substring(5)
         $reader=[IO.StreamReader]::new([IO.File]::Open($out,'Open','Read','ReadWrite'))
-        if ($reader.ReadLine() -notmatch '^adapter Dx12 Cpu$') { throw }
+        if ($reader.ReadLine() -notmatch '^adapter (Dx12|Gdi) Cpu$') { throw }
         if ($Mode -eq 'menu') {
             $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $port.WriteLine("env Dx12 Cpu $($bounds.Width) $($bounds.Height) $([Environment]::OSVersion.Version.Build)")
+            $port.WriteLine("env $($Matches[1]) Cpu $($bounds.Width) $($bounds.Height) $([Environment]::OSVersion.Version.Build)")
         }
         Start-Sleep -Seconds 5
         if ($Mode -eq 'menu') {

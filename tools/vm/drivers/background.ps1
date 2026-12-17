@@ -67,8 +67,8 @@ output="Ctrl+Shift+G"
         if ($size[2] -ne 1460 -or $size[3] -lt 1006) { throw }
         Start-Sleep -Seconds 3
         $reader=[IO.StreamReader]::new([IO.File]::Open($out,'Open','Read','ReadWrite'))
-        if ($reader.ReadLine() -notmatch '^adapter (Dx12) (Cpu)$') { throw }
-        if ($Name -eq 'single') { $port.WriteLine("env Dx12 Cpu 1600 1200 $([Environment]::OSVersion.Version.Build)") }
+        if ($reader.ReadLine() -notmatch '^adapter (Dx12|Gdi) Cpu$') { throw }
+        if ($Name -eq 'single') { $port.WriteLine("env $($Matches[1]) Cpu 1600 1200 $([Environment]::OSVersion.Version.Build)") }
         if ($Name -eq 'ordered') {
             $count=5
             $null=Latency echo

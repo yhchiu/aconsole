@@ -6,6 +6,8 @@ foreach ($language in 'en','zh-TW') {
 # hand edited
 [ui]
 language="$language"
+[colors]
+background=[21,36,55]
 [shell]
 program="powershell.exe"
 args=["-NoProfile","-Command","[Console]::Write('READY'); [Console]::ReadLine()"]
@@ -20,6 +22,8 @@ copy_tab="Ctrl+Shift+D"
     $app = Start-Terminal custom.toml
     try {
         Wait-Page '^READY$'
+        Wait-Condition { [LabInput]::Background((Window)) }
+        $port.WriteLine('terminal-pixel')
         Send-Key 17,16,77
         Send-Key 39
         Send-Key 27
@@ -36,10 +40,14 @@ copy_tab="Ctrl+Shift+D"
         Send-Key 37
         Send-Key 13
         Wait-Settings $true
+        Wait-Condition { ![LabInput]::Background((Window)) }
+        $port.WriteLine('settings-pixel')
         $size = [LabInput]::Size((Window))
         Click-Point 185 187
         Send-Key 27
         Wait-Settings $false
+        Wait-Condition { [LabInput]::Background((Window)) }
+        $port.WriteLine('restored-pixel')
         Check-File $source
 
         Send-Key 120

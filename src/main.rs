@@ -5,6 +5,8 @@ mod copy;
 mod diagnostics;
 mod dialog;
 mod find;
+#[cfg(windows)]
+mod gdi;
 mod geometry;
 mod link;
 #[cfg(target_os = "linux")]
@@ -174,6 +176,8 @@ struct App {
     size: Size,
     cell: (u32, u32),
     window: Option<Arc<Window>>,
+    #[cfg(windows)]
+    software: gdi::Software,
     gpu: Option<Pixels<'static>>,
     extent: PhysicalSize<u32>,
     pending: Option<PhysicalSize<u32>>,
@@ -1023,6 +1027,15 @@ impl App {
             self.active().label().into()
         };
         win.set_title(&format!("aconsole — {label}"));
+        #[cfg(windows)]
+        if matches!(self.software, gdi::Software::Canvas(_)) {
+            if self.settings.is_none() {
+                return self.software_frame(&win);
+            }
+            // Flip-model presentation can obscure later GDI paints on the
+            // same HWND. Keep using pixels once settings have been shown.
+            self.software = gdi::Software::Pixels;
+        }
         if self.gpu.is_none() {
             self.reset_settings_gpu();
             match Pixels::new(
@@ -1031,6 +1044,20 @@ impl App {
                 SurfaceTexture::new(ext.width, ext.height, win.clone()),
             ) {
                 Ok(mut g) => {
+                    #[cfg(windows)]
+                    if self.settings.is_none() && matches!(self.software, gdi::Software::Unknown) {
+                        let info = g.adapter().get_info();
+                        if info.backend == pixels::wgpu::Backend::Dx12
+                            && info.device_type == pixels::wgpu::DeviceType::Cpu
+                        {
+                            drop(g);
+                            if self.bench {
+                                println!("adapter Gdi Cpu");
+                            }
+                            self.software = gdi::Software::Canvas(Vec::new());
+                            return self.software_frame(&win);
+                        }
+                    }
                     g.enable_vsync(false);
                     if self.bench {
                         println!(
@@ -1055,7 +1082,7 @@ impl App {
             if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
                 trace.painting = Some(Instant::now());
             }
-            self.paint(g.frame_mut());
+            self.paint(g.frame_mut(), false);
             if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
                 trace.painted = Some(Instant::now());
                 g.render_with(|encoder, view, context| {
@@ -1076,38 +1103,42 @@ impl App {
         {
             self.display_fault(fault);
         } else {
-            self.recovery = Recovery::Ready;
-            if let Some(seq) = &mut self.sequence {
-                if let Some(trace) = &mut seq.trace {
-                    trace.frames += 1;
-                }
-                let tab = &self.tabs[self.index];
-                if self.settings.is_none()
-                    && let Some(elapsed) = seq.submitted(tab.id, &tab.screen, self.menu.is_some())
-                {
-                    if let (Some(trace), Some(io)) = (&seq.trace, &tab.io) {
-                        println!(
-                            "verified_us {} {}{}",
-                            seq.ordinal,
-                            elapsed.as_micros(),
-                            trace.record(io)
-                        );
-                    } else {
-                        println!("verified_us {} {}", seq.ordinal, elapsed.as_micros());
-                    }
-                }
-            }
-            if let Some((start, true)) = self.timing {
-                println!("submit_us {}", start.elapsed().as_micros());
-                self.timing = None;
-            }
+            self.submitted();
         }
     }
-    fn paint(&mut self, frame: &mut [u8]) {
+    fn submitted(&mut self) {
+        self.recovery = Recovery::Ready;
+        if let Some(seq) = &mut self.sequence {
+            if let Some(trace) = &mut seq.trace {
+                trace.frames += 1;
+            }
+            let tab = &self.tabs[self.index];
+            if self.settings.is_none()
+                && let Some(elapsed) = seq.submitted(tab.id, &tab.screen, self.menu.is_some())
+            {
+                if let (Some(trace), Some(io)) = (&seq.trace, &tab.io) {
+                    println!(
+                        "verified_us {} {}{}",
+                        seq.ordinal,
+                        elapsed.as_micros(),
+                        trace.record(io)
+                    );
+                } else {
+                    println!("verified_us {} {}", seq.ordinal, elapsed.as_micros());
+                }
+            }
+        }
+        if let Some((start, true)) = self.timing {
+            println!("submit_us {}", start.elapsed().as_micros());
+            self.timing = None;
+        }
+    }
+    fn paint(&mut self, frame: &mut [u8], bgra: bool) {
         let (cw, ch) = self.cell;
         let mut fonts = std::mem::take(&mut self.fonts);
         let mut canvas = Canvas {
             buf: frame,
+            bgra,
             width: self.extent.width,
             height: self.extent.height,
             cw,
@@ -1565,6 +1596,8 @@ impl App {
             size,
 
             window: None,
+            #[cfg(windows)]
+            software: gdi::Software::Unknown,
             gpu: None,
             extent: PhysicalSize::default(),
             pending: None,
@@ -1881,6 +1914,28 @@ mod input_tests {
         request(&mut app).send(Ok("old".into())).unwrap();
         app.receive();
         assert!(app.read.is_none() && app.active().paste.is_none());
+    }
+
+    #[test]
+    fn stopped_reader_allows_menu_and_resumes_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::fixture(
+            dir.path().join("test.toml"),
+            "stty raw -echo; printf '\\033]2;ready\\007'; while [ ! -f resume ]; do sleep 0.01; done; exec cat > bytes",
+        );
+        app.pump_until(|a| a.active().title == "ready");
+        let text = "abcdefgh".repeat(MIB / 4);
+        app.deliver(app.active().id, text.clone());
+        app.pump();
+        assert!(app.active().paste.is_some());
+        app.heading(0);
+        assert!(app.menu.is_some());
+        app.menu = None;
+        assert!(app.active().io.as_ref().unwrap().input.stats().1 <= MIB);
+        std::fs::write(dir.path().join("resume"), []).unwrap();
+        app.pump_until(|a| a.active().paste.is_none());
+        app.send("!");
+        received(&dir, (text + "!").as_bytes());
     }
 
     #[test]

@@ -13,6 +13,23 @@ public static class LabInput {
     [DllImport("user32")] static extern void keybd_event(byte key,byte scan,int flags,UIntPtr extra);
     [DllImport("user32")] static extern uint MapVirtualKey(uint key,uint kind);
     [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
+    public static int Owner() {
+        int pid;
+        GetWindowThreadProcessId(GetForegroundWindow(),out pid);
+        return pid;
+    }
+    [DllImport("user32")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32")] static extern int ReleaseDC(IntPtr h,IntPtr dc);
+    [DllImport("gdi32")] static extern uint GetPixel(IntPtr dc,int x,int y);
+    public static bool Background(IntPtr h) {
+        long xy=0;
+        if (!ClientToScreen(h,ref xy)) return false;
+        IntPtr dc=GetDC(IntPtr.Zero);
+        try {
+            return GetPixel(dc,(int)xy+400,(int)(xy>>32)+300)==0x00372415;
+        } finally { ReleaseDC(IntPtr.Zero,dc); }
+    }
     public static int[] Size(IntPtr h) {
         var rect=new int[4];
         if (!GetClientRect(h,rect)) throw new Exception("bounds");

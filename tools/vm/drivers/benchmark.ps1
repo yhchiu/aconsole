@@ -181,6 +181,17 @@ try {
     if ($_.Exception.Message -in 'tab_change','overlap','redraw','missing','duplicate','timeout','focus') {
         $reason=$_.Exception.Message
     }
+    if ($reason -eq 'focus') {
+        $other=Get-Process -Id ([LabInput]::Owner()) -ErrorAction SilentlyContinue
+        $state=if ($app.HasExited) { 'exited' }
+            elseif (!$other -or !$other.Id) { 'none' }
+            elseif ($other.Id -eq $app.Id) { 'self' }
+            elseif ($other.Name -in 'explorer','ShellExperienceHost','SearchHost') { 'desktop' }
+            elseif ($other.Name -in 'conhost','powershell','WindowsTerminal') { 'console' }
+            elseif ($other.Name -in 'sppuinotify','slui','wlms') { 'activation' }
+            else { 'other' }
+        $port.WriteLine("foreground $state")
+    }
     if ($script:step) { $port.WriteLine("failure $script:step $script:position $($_.InvocationInfo.ScriptLineNumber)") }
     throw
 } finally { $reader.Dispose(); Stop-Terminal }

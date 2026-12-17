@@ -365,6 +365,8 @@ def measure(req, run):
                 if line[33:] != "ok":
                     row = dict(result(case, LabError(line[33:]).reason), stage=stage)
                     for event in lines:
+                        if event.startswith("foreground "):
+                            row["foreground"] = event[11:]
                         if case == "benchmark" and re.fullmatch(
                             r"failure [a-z_]+ [0-9]{1,4} [0-9]{1,3}", event
                         ):
@@ -396,6 +398,12 @@ def measure(req, run):
                         code = f.read(5)
                     if re.fullmatch(rb"-?[0-9]{1,3}", code):
                         row["viewer_exit"] = int(code)
+                path = path.with_name("viewer-status")
+                if path.exists():
+                    with os.fdopen(
+                        os.open(path, os.O_NOFOLLOW | os.O_RDONLY), "rb"
+                    ) as f:
+                        row["viewer_status"] = f.read(16).decode("ascii", "replace")
             return row
         time.sleep(3)
     return dict(result(case, "timeout"), stage=stage)

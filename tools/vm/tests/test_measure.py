@@ -59,18 +59,18 @@ class Measure(TestCase):
         viewer = Mock()
         viewer.wait.side_effect = [
             TimeoutExpired("test", 10),
-            TimeoutExpired("test", 300),
+            TimeoutExpired("test", 60),
             17,
         ]
         with patch("subprocess.run") as move, patch.object(Path, "write_text") as write:
             measure_session(viewer)
             self.assertEqual(
                 viewer.wait.call_args_list,
-                [call(timeout=10), call(timeout=300), call(timeout=300)],
+                [call(timeout=10), call(timeout=60), call(timeout=60)],
             )
             self.assertEqual(
                 [c.args[0] for c in move.call_args_list],
-                [["xdotool", "mousemove", x, "1170"] for x in ("1580", "1581")],
+                [["xdotool", "mousemove", x, "900"] for x in ("1580", "1581")],
             )
             write.assert_called_once_with("17")
 
@@ -79,6 +79,23 @@ class Measure(TestCase):
         self.assertIn("結束碼 32", render([public(row)]))
         with self.assertRaisesRegex(LabError, "samples"):
             public(dict(row, viewer_exit="sensitive"))
+        self.assertNotIn("viewer_status", public(dict(row, viewer_status="arbitrary")))
+        self.assertIn("idle", render([public(dict(row, viewer_status="idle"))]))
+        self.assertNotIn("foreground", public(dict(row, foreground="untrusted")))
+        self.assertEqual(public(dict(row, foreground="exited"))["foreground"], "exited")
+
+    def test_viewer_reports_only_disconnect_category(self):
+        from drivers.watch import disconnect
+        from io import BytesIO
+
+        for message, category in [
+            (b"text ERRINFO_IDLE_TIMEOUT extra\nBIO_read", "idle"),
+            (b"extended ERRINFO_RPC_INITIATED_DISCONNECT suffix", "server"),
+            (b"unclassified\n" * 4000, "unknown"),
+        ]:
+            with patch.object(Path, "write_text") as write:
+                disconnect(BytesIO(message))
+                write.assert_called_once_with(category)
 
     def test_failed_step(self):
         row = {

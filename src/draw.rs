@@ -142,6 +142,7 @@ impl Fonts {
 }
 pub struct Canvas<'a> {
     pub buf: &'a mut [u8],
+    pub bgra: bool,
     pub width: u32,
     pub height: u32,
     pub cw: u32,
@@ -151,11 +152,16 @@ pub struct Canvas<'a> {
     pub font: &'a Font,
 }
 impl Canvas<'_> {
+    fn channels(&self, [r, g, b]: Rgb) -> Rgb {
+        if self.bgra { [b, g, r] } else { [r, g, b] }
+    }
+
     pub fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb) {
         let end = x.saturating_add(w).min(self.width);
         if x >= end {
             return;
         }
+        let c = self.channels(c);
         for row in y..y.saturating_add(h).min(self.height) {
             let start = ((row * self.width + x) * 4) as usize;
             for p in self.buf[start..start + ((end - x) * 4) as usize].chunks_exact_mut(4) {
@@ -170,6 +176,7 @@ impl Canvas<'_> {
             return;
         }
         let a = a as u16;
+        let c = self.channels(c);
         for row in y..y.saturating_add(h).min(self.height) {
             let start = ((row * self.width + x) * 4) as usize;
             for p in self.buf[start..start + ((end - x) * 4) as usize].chunks_exact_mut(4) {
@@ -339,6 +346,7 @@ impl Canvas<'_> {
             self.fonts.high = self.fonts.high.max(self.fonts.used);
             self.fonts.cache.insert(key.clone(), dots);
         }
+        let c = self.channels(c);
         for &(dx, dy, a) in &self.fonts.cache[&key] {
             let (xx, yy) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
             if xx >= self.width || yy >= self.height {
@@ -411,4 +419,31 @@ impl Fonts {
         }
         None
     }
+}
+
+#[test]
+fn dib_and_texture_colors_agree_after_blending() {
+    let config = config::Config::safe();
+    let mut fonts = Fonts::default();
+    let mut frames = [[0u8; 8]; 2];
+    for (i, buf) in frames.iter_mut().enumerate() {
+        let mut canvas = Canvas {
+            buf,
+            bgra: i == 1,
+            width: 2,
+            height: 1,
+            cw: 1,
+            ch: 1,
+            dpi: 1.0,
+            font: &config.font,
+            fonts: &mut fonts,
+        };
+        canvas.rect(0, 0, 2, 1, [21, 36, 55]);
+        canvas.blend(1, 0, 1, 1, [240, 110, 90], 100);
+    }
+    assert_eq!(&frames[0][..4], &[21, 36, 55, 255]);
+    for pixel in frames[1].chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    assert_eq!(frames[0], frames[1]);
 }

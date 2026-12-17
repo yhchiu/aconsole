@@ -83,7 +83,7 @@ def environment(data):
     for k, options in {
         "system": ("windows", "linux"),
         "desktop": ("console", "rdp", "x11", "wayland"),
-        "backend": ("Dx12", "Vulkan", "Gl", "unknown"),
+        "backend": ("Dx12", "Vulkan", "Gl", "Gdi", "unknown"),
         "device": ("Cpu", "DiscreteGpu", "IntegratedGpu", "VirtualGpu", "unknown"),
         "target": (TARGET, "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"),
     }.items():
@@ -320,6 +320,32 @@ def public(raw):
             "samples",
         )
         row["viewer_exit"] = code
+        if raw.get("viewer_status") in (
+            "idle",
+            "logon",
+            "server",
+            "logoff",
+            "replaced",
+            "denied",
+            "shutdown",
+            "graphics",
+            "transport",
+            "read",
+            "write",
+            "other",
+            "unknown",
+        ):
+            row["viewer_status"] = raw["viewer_status"]
+    if case == "benchmark" and raw.get("foreground") in (
+        "exited",
+        "none",
+        "self",
+        "desktop",
+        "console",
+        "activation",
+        "other",
+    ):
+        row["foreground"] = raw["foreground"]
     if case == "benchmark" and "failure" in raw:
         step, position, source = raw["failure"]
         require(
@@ -398,7 +424,9 @@ def render(rows):
         if "stage" in r:
             md.append("最後階段 " + r["stage"])
         if "viewer_exit" in r:
-            md.append(f"檢視端結束碼 {r['viewer_exit']}")
+            md.append(f"檢視端結束碼 {r['viewer_exit']} " + r.get("viewer_status", ""))
+        if "foreground" in r:
+            md.append(f"前景分類 {r['foreground']}")
         if "failure" in r:
             step, position, source = r["failure"]
             md.append(f"中止於 {step} 第 {position} 次，腳本第 {source} 行")
