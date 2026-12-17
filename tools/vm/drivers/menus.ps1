@@ -1,4 +1,6 @@
 $env:ACONSOLE_MENUS='1'
+$cycles=(Get-Content D:\menus) -eq 'cycles'
+$rounds=if ($cycles) { 1000 } else { 100 }
 function Next-Record {
     $timer=[Diagnostics.Stopwatch]::StartNew()
     do {
@@ -32,7 +34,7 @@ foreach ($mode in $roots.Keys) {
         $state=Menu-State 99
         Start-Sleep -Seconds 3
         $values=@()
-        foreach ($i in 0..100) {
+        foreach ($i in 0..$rounds) {
             switch ($mode) {
                 'terminal' { [LabInput]::Click((Window),420,300,8,15,15) }
                 'profile' { [LabInput]::Click((Window),$state[8],$state[9],8,15,15) }
@@ -47,6 +49,19 @@ foreach ($mode in $roots.Keys) {
             [LabInput]::Keys((Window),[int[]]@(27))
             $closed=Menu-State 99
             if (!$i) { $idle=$closed[0]-$opened[0]-1 }
+            if ($cycles -and $i%100 -eq 0) {
+                $app.Refresh()
+                $port.WriteLine("menu_point $mode $i $($closed[7]) $([long]($app.PrivateMemorySize64/1KB)) $($app.HandleCount) $($app.Threads.Count)")
+            }
+        }
+        if ($cycles) {
+            $script:ordinal=$rounds+1
+            $diagnostic=$true
+            $replies=Latency after_menu
+            $p95=($values | Sort-Object)[949]
+            $echo=[int](1000*($replies | Sort-Object)[949])
+            $port.WriteLine("menu_check $mode $($values.Count) $p95 $($replies.Count) $echo $idle")
+            continue
         }
         $p95=($values | Sort-Object)[94]
         $port.WriteLine("menus $mode $($state[2..7] -join ' ') $($opened[7]) $cold $($values[0]) $p95 $idle")

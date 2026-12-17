@@ -269,6 +269,16 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
             result(case, "samples"), environment=env, probe=probe, timing=timing(lines)
         )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
+    if probe == "menu-cycles":
+        from probes import menu_cycles
+
+        require(
+            case == "benchmark" and not metrics and not quick and exclusive_run,
+            "samples",
+        )
+        return dict(
+            result(case, "samples"), environment=env, menu_cycles=menu_cycles(lines)
+        )
     if probe in ("menus", "menu-idle"):
         from probes import menu_samples
 
@@ -372,7 +382,12 @@ def measure(req, run):
         slot = boot(run, w, iso, rdp=rdp)
         login(slot, w, min(deadline, time.monotonic() + 180))
         if rdp:
-            launch(run, w, benchmark=True, pointer=c.get("probe") != "menus")
+            launch(
+                run,
+                w,
+                benchmark=True,
+                pointer=c.get("probe") not in ("menus", "menu-cycles"),
+            )
     owned = [run.active(slot.name)]
     if rdp:
         owned.append(run.active("viewer"))

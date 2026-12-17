@@ -167,3 +167,36 @@ class MenuProbes(TestCase):
         ):
             with self.assertRaises(LabError):
                 menu_samples(bad, "menu-idle")
+
+
+class MenuCycles(TestCase):
+    def test_every_closed_batch_and_echo_must_be_present(self):
+        from probes import MENUS
+        from provision.measure import decode
+        from report import render
+
+        lines = []
+        for mode in MENUS:
+            lines.append("env Vulkan Cpu 1600 1200 2404")
+            lines.extend(
+                f"menu_point {mode} {i * 100} 24000 65000 20 13" for i in range(11)
+            )
+            lines.append(f"menu_check {mode} 1000 13000 1000 17000 0")
+
+        def parse(records, exclusive=True):
+            return public(
+                decode(records, "benchmark", "linux", False, exclusive, "menu-cycles")
+            )
+
+        self.assertIn("17000", render([parse(lines)]))
+        for bad in (
+            lines[:-1],
+            lines[:-2] + [lines[-1]],
+            [line.replace(" 900 ", " 800 ") for line in lines],
+            [line.replace("1000 17000", "999 17000") for line in lines],
+            [line.replace("1000 13000", "999 13000") for line in lines],
+        ):
+            with self.assertRaises(LabError):
+                parse(bad)
+        with self.assertRaises(LabError):
+            parse(lines, False)

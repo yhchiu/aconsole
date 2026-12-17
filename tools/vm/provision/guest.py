@@ -254,6 +254,8 @@ def make_iso(run, case, account, meta, c):
 
     if case == "benchmark" and c.get("probe") in TIMING:
         (folder / "timing").write_text(c["probe"])
+    if c.get("probe") == "menu-cycles":
+        (folder / "menus").write_text("cycles")
     if c.get("probe") in ("background", "footprint", "startup", "menus"):
         (folder / c["probe"]).touch()
     if c.get("quick"):

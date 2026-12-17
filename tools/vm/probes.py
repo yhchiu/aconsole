@@ -240,3 +240,45 @@ def clean_menus(rows, probe):
         else:
             require(all(0 < x < 5000000 for x in row[8:11]), "samples")
     return rows
+
+
+def menu_cycles(lines):
+    adapters = [line for line in lines if line.startswith("env ")]
+    require(len(set(adapters)) == 1 and len(adapters) == len(MENUS), "environment")
+    rows = []
+    points = []
+    for line in lines:
+        if line.startswith("menu_point "):
+            _, mode, *values = line.split()
+            require(len(rows) < len(MENUS) and mode == MENUS[len(rows)], "samples")
+            points.append(list(map(int, values)))
+        elif line.startswith("menu_check "):
+            _, mode, *values = line.split()
+            rows.append([mode, *map(int, values), points])
+            points = []
+    require(not points, "samples")
+    return clean_cycles(rows)
+
+
+def clean_cycles(rows):
+    require([r[0] for r in rows] == list(MENUS), "samples")
+    for row in rows:
+        require(
+            len(row) == 7
+            and all(type(v) is int for v in row[1:6])
+            and row[1] == row[3] == 1000
+            and 0 < row[2] < 5000000
+            and 0 < row[4] < 5000000
+            and 0 <= row[5] < 100000
+            and len(row[6]) == 11,
+            "samples",
+        )
+        for i, point in enumerate(row[6]):
+            require(
+                len(point) == 5
+                and all(type(v) is int for v in point)
+                and point[0] == i * 100
+                and all(0 < v < 2**32 for v in point[1:]),
+                "samples",
+            )
+    return rows

@@ -205,7 +205,7 @@ def menu_idle(config):
         stop()
 
 
-def menus(config):
+def menus(config, cycles=False):
     global ordinal
     for mode, root in (
         ("panel", 11),
@@ -222,7 +222,7 @@ def menus(config):
             xdo("mousemove", "--window", handle, str(x), str(y))
             time.sleep(0.4)
         values = []
-        for i in range(101):
+        for i in range(1001 if cycles else 101):
             if root in (9, 8, 6):
                 check(xdo("getwindowfocus") == handle)
                 xdo("mousedown", "3", "mouseup", "3")
@@ -238,6 +238,30 @@ def menus(config):
             if i == 0:
                 idle = closed[0] - opened[0] - 1
             check(closed[2:6] == state[2:6] == opened[2:6])
+            if cycles and i % 100 == 0:
+                print(
+                    "menu_point",
+                    mode,
+                    i,
+                    closed[7],
+                    round(memory()[0] * 1024),
+                    len(list((proc / "fd").iterdir())),
+                    len(list((proc / "task").iterdir())),
+                )
+        if cycles:
+            echo()
+            replies = sorted(round(1000 * echo()) for _ in range(1000))
+            print(
+                "menu_check",
+                mode,
+                len(values) - 1,
+                sorted(values[1:])[949],
+                len(replies),
+                replies[949],
+                idle,
+            )
+            stop()
+            continue
         print(
             "menus",
             mode,
@@ -284,8 +308,8 @@ output="Ctrl+Shift+G"
     )
     if sys.argv[2] == "menu-idle":
         return menu_idle(config)
-    if sys.argv[2] == "menus":
-        return menus(config)
+    if sys.argv[2] in ("menus", "menu-cycles"):
+        return menus(config, sys.argv[2] == "menu-cycles")
     for visible in (True, False):
         adapter = start("[ui]\nshow_menu_bar=" + str(visible).lower() + "\n" + config)
         if not visible:

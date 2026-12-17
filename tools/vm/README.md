@@ -181,3 +181,13 @@ done
 menu-idle 用全新行程先隱藏再常駐，各做 60 秒暖機和 300 秒記憶體取樣。再反序測兩次，將常駐行程的視窗調成隱藏時的像素數，記錄實際欄列。固定像素只供歸因。
 
 menus 以 release、verified 及 ACONSOLE_MENUS 分別啟動五個新行程。以 Ctrl+Shift+M 開主面板與常駐檔案選單，用右鍵開終端、首個分頁和新增按鈕的 Profile 選單。滑鼠測試期間 RDP 檢視端不會移動游標。逐次核對選單種類、首次提交、Esc 後關閉提交及欄列。第一輪展開三秒，列出其間多餘提交，再測 100 次開關。畫面為 pixels 可寫長度或 GDI 配置容量，字形為快取估計用量，單位 bytes。結束碼 2，兩者都不填正式驗收欄。
+
+### 各類選單完整回歸
+
+~~~sh
+for platform in windows linux; do
+    python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform "$platform" --probe menu-cycles
+done
+~~~
+
+獨占執行，各類另起一個行程，暖機展開三秒，收起後各驗證 1,000 次打開與關閉提交，關閉後重新暖機並量 1,000 次有序回顯。第 0 次及每 100 次關閉後讀字形用量、Private Bytes 或 Linux 私有頁、HANDLE 或 FD、執行緒數。兩項 P95 都取第 950 筆並分別比對 16,700 μs。只有完整的五組及 55 個檢查點才會列出結果。本項未涵蓋一般 benchmark 其他項目，整體仍回傳 2。

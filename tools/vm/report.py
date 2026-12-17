@@ -256,6 +256,24 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "menu_cycles" in raw:
+        from probes import clean_cycles
+
+        require(
+            case == "benchmark"
+            and row["reason"] == "samples"
+            and not {
+                "metrics",
+                "menus",
+                "startup",
+                "footprint",
+                "background",
+                "timing",
+            }.intersection(raw)
+            and raw.get("environment", {}).get("exclusive") is True,
+            "samples",
+        )
+        row["menu_cycles"] = clean_cycles(raw["menu_cycles"])
     if "menus" in raw:
         from probes import clean_menus
 
@@ -476,6 +494,26 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "menu_cycles" in r:
+            md.extend(
+                [
+                    "",
+                    "|選單|次數|P95 μs|回顯筆數|回顯 P95 μs|靜止多餘幀|",
+                    "|" + "---|" * 6,
+                ]
+            )
+            for sample in r["menu_cycles"]:
+                md.append("|" + "|".join(map(str, sample[:6])) + "|")
+            md.extend(
+                [
+                    "",
+                    "|選單|次數|字形 B|私有 KiB|HANDLE 或 FD|執行緒|",
+                    "|" + "---|" * 6,
+                ]
+            )
+            for sample in r["menu_cycles"]:
+                for point in sample[6]:
+                    md.append("|" + sample[0] + "|" + "|".join(map(str, point)) + "|")
         if "menus" in r:
             idle = r["probe"] == "menu-idle"
             header = "|組別|欄|列|寬|高|畫面 B|字形 B|"

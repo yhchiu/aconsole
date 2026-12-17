@@ -49,7 +49,15 @@ def arguments(argv):
     p.add_argument("--platform", choices=("windows", "linux"), default="linux")
     p.add_argument(
         "--probe",
-        choices=("background", "footprint", "startup", "menus", "menu-idle", *TIMING),
+        choices=(
+            "background",
+            "footprint",
+            "startup",
+            "menus",
+            "menu-idle",
+            "menu-cycles",
+            *TIMING,
+        ),
     )
     p.add_argument("--quick", action="store_true")
     p.add_argument("--duration", choices=["30m", "72h"])
@@ -73,7 +81,10 @@ def arguments(argv):
         or a.baseline
         or a.quick
         or (a.probe == "menu-idle" and a.platform != "linux")
-        or (a.probe not in ("menus", "menu-idle") and a.platform != "windows")
+        or (
+            a.probe not in ("menus", "menu-idle", "menu-cycles")
+            and a.platform != "windows"
+        )
     ):
         p.error(
             "--probe requires a supported benchmark platform without --quick or --baseline"
