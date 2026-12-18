@@ -256,6 +256,17 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "rebuild" in raw:
+        from probes import clean_rebuild
+
+        require(
+            case == "benchmark"
+            and row["reason"] == "samples"
+            and "metrics" not in raw
+            and raw.get("environment", {}).get("exclusive") is True,
+            "samples",
+        )
+        row["rebuild"] = clean_rebuild(raw["rebuild"])
     if "reclaim" in raw:
         from probes import clean_reclaim
 
@@ -524,6 +535,16 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "rebuild" in r:
+            md.extend(
+                [
+                    "",
+                    "",
+                    "|組別|次|舊回呼|重試|PTY|視窗強參照|裝置報告|配置|裝置 B|堆已用 B|堆提交 B|保留欄|私有 KiB|私有執行 KiB|工作集 KiB|HANDLE|執行緒|",
+                    "|" + "---|" * 17,
+                ]
+            )
+            md.extend("|" + "|".join(map(str, s)) + "|" for s in r["rebuild"])
         if "reclaim" in r:
             md.extend(
                 [

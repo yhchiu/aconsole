@@ -58,9 +58,45 @@ def mappings(lines):
     return anonymous + files, anonymous, files, graphics, executable, swap
 
 
+def test_display(args, display, authority):
+    # Only exempt the dedicated Xvfb started by our xvfb-run parent.
+    return (
+        bool(display and authority)
+        and len(args) >= 4
+        and Path(args[0]).name == "Xvfb"
+        and args[1] == display
+        and args[-2:] == ["-auth", authority]
+    )
+
+
+def helpers(processes):
+    parent = os.getppid()
+    siblings = Path(f"/proc/{parent}/task/{parent}/children").read_text().split()
+    owned = set()
+    for key in processes:
+        pid = key[0]
+        if pid == str(os.getpid()):
+            owned.add(key)
+        elif pid in siblings:
+            try:
+                args = (
+                    Path(f"/proc/{pid}/cmdline")
+                    .read_bytes()
+                    .decode(errors="replace")
+                    .rstrip("\0")
+                    .split("\0")
+                )
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            if test_display(args, os.getenv("DISPLAY"), os.getenv("XAUTHORITY")):
+                owned.add(key)
+    return owned
+
+
 class Guard:
     def __init__(self):
         self.last = exclusive()
+        self.owned = helpers(self.last)
         self.time = time.monotonic()
         time.sleep(3)
         self.check()
@@ -69,11 +105,8 @@ class Guard:
         now = time.monotonic()
         if now - self.time >= 3:
             current = exclusive(local_pid=pid)
-            # Reading smaps is work of the sampler itself. Its CPU is
-            # counted separately, and all unrelated jobs stay in the guard.
-            outside = {
-                key: v for key, v in current.items() if key[0] != str(os.getpid())
-            }
+            # The sampler and its private display are part of the workload.
+            outside = {key: v for key, v in current.items() if key not in self.owned}
             check_load(self.last, outside, now - self.time)
             self.time, self.last = now, current
 
@@ -152,9 +185,48 @@ def stages(app, guard):
     require(app.wait(timeout=15) == 0, "samples")
 
 
+def rebuild(app, guard, mode):
+    adapter = read_line(app.stdout, 45).split()
+    require(
+        adapter in (["adapter", "Vulkan", "Cpu"], ["adapter", "Gl", "Cpu"]), "samples"
+    )
+    print(mode, *adapter)
+    proc = Path(f"/proc/{app.pid}")
+    for cycle in range(10, 501, 10):
+        data = read_line(app.stdout, 45).split()
+        heap = read_line(app.stdout).split()
+        require(
+            data[:1] == ["rebuild"]
+            and len(data) == 9
+            and len(heap) == 4
+            and heap[0] == "heap",
+            "samples",
+        )
+        row = list(map(int, data[1:]))
+        require(
+            row[:4] == [cycle, 0, 0, int(mode == "rebuild-app")]
+            and row[4] > 0
+            and row[5] in (0, 1),
+            "samples",
+        )
+        guard.check(app.pid)
+        print(
+            *row,
+            *map(int, heap[1:]),
+            *snapshot(app),
+            len(list((proc / "fd").iterdir())),
+            len(list((proc / "task").iterdir())),
+            flush=True,
+        )
+        app.stdin.write(b"next\n")
+    require(app.wait(timeout=30) == 0, "samples")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("idle", "stages"))
+    parser.add_argument(
+        "mode", choices=("idle", "stages", "rebuild-minimal", "rebuild-app")
+    )
     parser.add_argument("binaries", type=Path, nargs="+")
     args = parser.parse_args()
     guard = Guard()
@@ -173,6 +245,8 @@ def main():
             )
             if args.mode == "stages":
                 env["ACONSOLE_PROBE"] = "base"
+            if args.mode.startswith("rebuild-"):
+                env["ACONSOLE_PROBE"] = args.mode
             name = digest(binary)[:12]
             with subprocess.Popen(
                 cmd,
@@ -185,6 +259,8 @@ def main():
                 try:
                     if args.mode == "idle":
                         idle(app, guard, name)
+                    elif args.mode.startswith("rebuild-"):
+                        rebuild(app, guard, args.mode)
                     else:
                         stages(app, guard)
                 finally:

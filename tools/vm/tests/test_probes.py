@@ -271,3 +271,30 @@ class Reclaim(TestCase):
                     parse(bad)
             with self.assertRaises(LabError):
                 public(dict(row, metrics=[]))
+
+
+class Rebuild(TestCase):
+    def test_require_both_variants_and_every_checkpoint(self):
+        from provision.measure import decode
+
+        lines = ["env Dx12 Cpu 1600 1200 26100"]
+        for mode in ("minimal", "app"):
+            lines.extend(
+                f"rebuild {mode} {i} 0 0 {int(mode == 'app')} 2 0 0 0 42 43 0 123 4 235 28 8"
+                for i in range(10, 501, 10)
+            )
+
+        def parse(samples):
+            return public(
+                decode(samples, "benchmark", "windows", False, True, "rebuild")
+            )
+
+        self.assertEqual(len(parse(lines)["rebuild"]), 100)
+        for bad in (
+            lines[:-1],
+            lines[::-1],
+            lines[1:],
+            lines[:-1] + [lines[-1].replace("500 0 0", "500 1 0")],
+        ):
+            with self.assertRaises(LabError):
+                parse(bad)

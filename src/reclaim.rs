@@ -218,7 +218,7 @@ pub fn run(mode: &str, window: Option<Arc<Window>>) {
     }
 }
 
-fn heap(compact: bool) -> (usize, usize) {
+pub(super) fn heap(compact: bool) -> (usize, usize) {
     use windows_sys::Win32::System::Memory::{
         GetProcessHeap, HEAP_SUMMARY, HeapCompact, HeapSummary,
     };

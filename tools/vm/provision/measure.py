@@ -254,6 +254,28 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
                     float(other[0]) if other else None,
                 )
             )
+    if probe == "rebuild":
+        from probes import clean_rebuild
+
+        require(
+            case == "benchmark"
+            and platform == "windows"
+            and exclusive_run
+            and not quick
+            and not metrics
+            and env
+            and (env["backend"], env["device"]) == ("Dx12", "Cpu"),
+            "samples",
+        )
+        samples = [
+            [mode, *map(int, values)]
+            for _, mode, *values in (
+                line.split() for line in lines if line.startswith("rebuild ")
+            )
+        ]
+        return dict(
+            result(case, "samples"), environment=env, rebuild=clean_rebuild(samples)
+        )
     if probe in RECLAIM:
         from probes import clean_reclaim
 

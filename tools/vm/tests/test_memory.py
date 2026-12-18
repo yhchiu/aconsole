@@ -25,6 +25,15 @@ Private_Clean: 32 kB"""
             with self.assertRaises(LabError):
                 mappings(bad)
 
+    def test_display_must_match_both_private_arguments(self):
+        from linux_memory import test_display
+
+        args = ["Xvfb", ":80", "-auth", "sample"]
+        self.assertTrue(test_display(args, ":80", "sample"))
+        self.assertFalse(test_display(args, ":81", "sample"))
+        self.assertFalse(test_display(args, ":80", "other"))
+        self.assertFalse(test_display(["other", *args[1:]], ":80", "sample"))
+
     def test_local_exemption_is_one_process_only(self):
         with (
             patch.object(Path, "glob", return_value=[Path("10/comm")]),

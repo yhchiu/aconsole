@@ -368,3 +368,22 @@ def clean_reclaim(rows, probe):
             "samples",
         )
     return rows
+
+
+def clean_rebuild(rows):
+    require(len(rows) == 100, "samples")
+    for i, row in enumerate(rows):
+        mode = "minimal" if i < 50 else "app"
+        require(
+            len(row) == 17
+            and row[0] == mode
+            and all(type(n) is int and 0 <= n < 2**48 for n in row[1:])
+            and row[1:5] == [(i % 50 + 1) * 10, 0, 0, int(mode == "app")]
+            and row[5] > 0
+            and row[6] in (0, 1)
+            and (row[6] or (row[7] == row[8] == 0))
+            and row[12] > 0
+            and min(row[14:]) > 0,
+            "samples",
+        )
+    return rows

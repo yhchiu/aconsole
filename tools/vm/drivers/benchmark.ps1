@@ -1,4 +1,8 @@
 . D:\measurement.ps1
+if (Test-Path D:\rebuild) {
+    . D:\rebuild.ps1
+    return
+}
 if (Test-Path D:\reclaim) {
     . D:\reclaim.ps1
     return

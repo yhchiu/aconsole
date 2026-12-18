@@ -14,6 +14,10 @@ pub fn run(mode: &str) {
         return reclaim::run(mode, None);
     }
     match mode {
+        "rebuild-app" | "rebuild-minimal" => {
+            probe.extent = PhysicalSize::new(800, 600);
+            return EventLoop::new().unwrap().run_app(&mut probe).unwrap();
+        }
         #[cfg(all(windows, feature = "heap-probes"))]
         "reclaim-blank" | "reclaim-shell" | "reclaim-grid" | "reclaim-paint" | "reclaim-long"
         | "reclaim-ime" | "reclaim-noime" => {
@@ -86,6 +90,11 @@ impl ApplicationHandler for Footprint {
         );
         assert_eq!(window.inner_size(), size);
         assert_eq!(window.scale_factor(), 1.0);
+        if self.mode.starts_with("rebuild-") {
+            self.rebuild(window);
+            el.exit();
+            return;
+        }
         #[cfg(all(windows, feature = "heap-probes"))]
         if self.mode.starts_with("reclaim-") {
             reclaim::run(&self.mode, Some(window));
@@ -302,4 +311,104 @@ fn startup(mode: &str, size: PhysicalSize<u32>, window: Arc<Window>) {
     retry(&mut app);
     assert_eq!(app.recovery, Recovery::Ready);
     assert_eq!(app.active().io.as_ref().unwrap().pid, Some(pid));
+}
+
+impl Footprint {
+    fn rebuild(&self, window: Arc<Window>) {
+        let size = self.extent;
+        let mut app = (self.mode == "rebuild-app").then(|| {
+            let mut app = session(Config::safe(), size, window.clone());
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                app.software = software::Software::Pixels;
+            }
+            app.pending = Some(size);
+            app.redraw();
+            app.open_settings();
+            app.redraw();
+            assert!(app.settings_event(&WindowEvent::CloseRequested));
+            app.redraw();
+            assert_eq!(app.recovery, Recovery::Ready);
+            app
+        });
+        let mut old = Vec::with_capacity(10);
+        let mut adapter = None;
+        for cycle in 1..=500 {
+            let mut minimal;
+            let g = if let Some(app) = &mut app {
+                old.push(Arc::downgrade(&app.signal));
+                app.signal.notify(false, &app.wake);
+                app.dispatch(WindowEvent::RedrawRequested);
+                assert_eq!(app.recovery, Recovery::Ready);
+                app.gpu.as_ref().unwrap()
+            } else {
+                minimal = Pixels::new(
+                    size.width,
+                    size.height,
+                    SurfaceTexture::new(size.width, size.height, window.clone()),
+                )
+                .unwrap();
+                minimal.enable_vsync(false);
+                minimal.render().unwrap();
+                &minimal
+            };
+            let info = g.adapter().get_info();
+            if let Some(previous) = adapter {
+                assert_eq!(previous, (info.backend, info.device_type));
+            } else {
+                println!("adapter {:?} {:?}", info.backend, info.device_type);
+                adapter = Some((info.backend, info.device_type));
+            }
+            if cycle % 10 == 0 {
+                let live = old.iter().filter(|s| s.strong_count() > 0).count();
+                let allocations = g
+                    .device()
+                    .generate_allocator_report()
+                    .map(|report| (report.allocations.len(), report.total_allocated_bytes));
+                let (count, bytes) = allocations.unwrap_or_default();
+                let retries = app.as_ref().map_or(0, |a| {
+                    usize::from(a.recovery != Recovery::Ready || a.signal.pending().is_some())
+                });
+                let sessions = app.as_ref().map_or(0, |a| {
+                    a.tabs
+                        .iter()
+                        .filter(|t| t.io.as_ref().is_some_and(|s| s.status().is_none()))
+                        .count()
+                });
+                println!(
+                    "rebuild {cycle} {live} {retries} {sessions} {} {} {count} {bytes}",
+                    Arc::strong_count(&window),
+                    usize::from(allocations.is_some())
+                );
+                #[cfg(not(any(
+                    all(windows, feature = "heap-probes"),
+                    all(target_os = "linux", target_env = "gnu")
+                )))]
+                let heap = (0usize, 0usize, 0usize);
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                let heap = {
+                    // SAFETY: a read-only snapshot of glibc counters.
+                    let counters = unsafe { libc::mallinfo2() };
+                    (counters.uordblks, counters.fordblks, counters.hblkhd)
+                };
+                #[cfg(all(windows, feature = "heap-probes"))]
+                let heap = {
+                    let (used, committed) = reclaim::heap(false);
+                    (used, committed, 0)
+                };
+                println!("heap {} {} {}", heap.0, heap.1, heap.2);
+                stdout().flush().unwrap();
+                let mut reply = String::new();
+                stdin().read_line(&mut reply).unwrap();
+                assert_eq!(reply.trim(), "next");
+                assert_eq!(
+                    (live, retries, sessions),
+                    (0, 0, usize::from(app.is_some()))
+                );
+                old.clear();
+            }
+        }
+        drop(app);
+        assert_eq!(Arc::strong_count(&window), 1);
+    }
 }

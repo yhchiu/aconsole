@@ -204,7 +204,7 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 
 ### Debian X11 私有頁面分解
 
-用獨立的 Xvfb 重查階段 8，先停止建置與其他桌面工作。沿用 VM 的行程獨占檢查，僅另外排除受測行程和取樣器本身。放在同一顯示器的其他應用程式會改變共享頁面歸屬。可在 idle 後列多個鎖定的 release 產物，按參數順序逐一啟動。
+用獨立的 Xvfb 重查階段 8，先停止建置與其他桌面工作。沿用 VM 的行程獨占檢查，僅另外排除受測行程、取樣器本身及同一 xvfb-run 啟動且顯示編號與授權檔都相符的 Xvfb。放在同一顯示器的其他應用程式會改變共享頁面歸屬。可在 idle 後列多個鎖定的 release 產物，按參數順序逐一啟動。
 
 ```sh
 tools/build.sh release
@@ -230,3 +230,18 @@ done
 使用 tools/build.sh probe-heap，只有此建置會統計 Rust 配置。各組單獨啟動，保留一頁 cmd.exe，暖機十次後逐秒取 60 筆，每批 100 次，重複十批。每次確認 READY、回到底頁、檢查已關閉頁面的事件與雙向管道弱參照。pty 無視窗，blank 額外頁面只有合成格線，shell 額外啟動 cmd.exe，grid 略過繪圖，noime 再略過切頁時的視窗呼叫。paint 和 ime 僅執行每輪的兩次重畫或輸入法重設，不開頁。long 接續 blank 到 5,000 次，另取靜置及診斷性 HeapCompact 後的中位數，再做 1,000 次。預設堆查詢不可用時，以兩欄零表示缺值。
 
 工作集與私有記憶體列中位數。其餘為批次終點，子行程只計直接啟動的 cmd.exe。程式在停點等待外部取樣器確認，這些資料只用於定位成長。正式 release 仍用 GUI 操作及 PowerShell 測程。
+
+### 軟體裝置重建
+
+```sh
+tools/build.sh probe-linux
+for backend in vulkan gl; do
+    WGPU_BACKEND="$backend" ACONSOLE_BENCH=1 xvfb-run -a cargo test --locked --bin aconsole rebuild_with_live_sessions -- --ignored --nocapture
+    for mode in minimal app; do
+        WGPU_BACKEND="$backend" xvfb-run -a python3 -B tools/vm/linux_memory.py "rebuild-$mode" target/diagnostic/aconsole
+    done
+done
+python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe rebuild
+```
+
+隔離測試保持 shell，注入失效訊號，重建 100 次。診斷建置每組重建 500 次，最小組只保留 winit 視窗和 pixels，完整組先開關一次設定頁，再保留一個 PTY 重建。每十次等外部取樣，當下各有一個裝置。Linux 數值依序為輪次、仍存活的過期回呼、待重試、PTY、視窗強參照、裝置配置報告可用性、配置數和位元組、glibc 三欄、上述六欄映射、FD、執行緒。配置報告不可用時後兩欄零不代表沒有配置。Windows 統計預設堆與行程私有執行頁面，另列工作集。僅傳回彙總數字。

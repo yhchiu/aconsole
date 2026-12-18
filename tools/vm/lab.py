@@ -57,6 +57,7 @@ def arguments(argv):
             "menus",
             "menu-idle",
             "menu-cycles",
+            "rebuild",
             *RECLAIM,
             *TIMING,
         ),
@@ -222,7 +223,7 @@ def execute(a, c, case, run, version):
     attr = "linux_bundle" if linux else "bundle"
     try:
         if not hasattr(a, attr):
-            if c.get("probe") in RECLAIM:
+            if c.get("probe") in (*RECLAIM, "rebuild"):
                 a.bundle = build(REPO, heap=True)
             elif c.get("probe") in ("footprint", "startup", "cost"):
                 a.bundle = build(REPO, diagnostic=True)

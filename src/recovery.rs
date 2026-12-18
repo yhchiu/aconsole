@@ -42,7 +42,7 @@ impl Fault {
 #[derive(Default)]
 pub struct Signal(AtomicU8);
 impl Signal {
-    fn notify(&self, memory: bool, wake: &Wake) {
+    pub(super) fn notify(&self, memory: bool, wake: &Wake) {
         if self
             .0
             .fetch_max(if memory { 2 } else { 1 }, Ordering::Release)
@@ -275,7 +275,6 @@ fn rebuild_with_live_sessions() {
             assert_eq!(app.recovery, Recovery::Ready);
             assert!(app.gpu.is_some() && app.signal.pending().is_none());
             assert!(retired.iter().all(|s| s.upgrade().is_none()));
-            retired.clear();
             assert_eq!(ids(&app), original[..1]);
             if app.bench {
                 let count = |path| std::fs::read_dir(path).unwrap().count();
@@ -292,11 +291,15 @@ fn rebuild_with_live_sessions() {
                     })
                     .sum();
                 println!(
-                    "cycle {cycle} private_KiB {private} threads {} fds {}",
+                    "cycle {cycle} private_KiB {private} threads {} fds {} retired_live {} retry {} devices {}",
                     count("/proc/self/task"),
-                    count("/proc/self/fd")
+                    count("/proc/self/fd"),
+                    retired.iter().filter(|s| s.strong_count() > 0).count(),
+                    usize::from(app.recovery != Recovery::Ready),
+                    usize::from(app.gpu.is_some()),
                 );
             }
+            retired.clear();
         }
     }
     // Inject a non-retryable callback and ensure output alone cannot
