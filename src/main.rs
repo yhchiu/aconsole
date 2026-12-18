@@ -139,6 +139,7 @@ enum Tone {
 struct App {
     settings: Option<Box<settings::Settings>>,
     composition: Option<u64>,
+    ime_active: bool,
     held: input::Held,
     canceled_ime: bool,
     recovery: Recovery,
@@ -207,7 +208,7 @@ impl App {
         }
         if self.index != i {
             self.focus(false);
-            self.reset_input();
+            self.reset_tab_input();
             self.index = i;
             self.tab().activity = "";
             if !self
@@ -222,13 +223,20 @@ impl App {
         }
         self.dirty = true;
     }
-    fn reset_input(&mut self) {
+    fn reset_tab_input(&mut self) {
+        // On Windows winit sends Enabled at WM_IME_STARTCOMPOSITION,
+        // before the first preedit. Reassociating an idle context on
+        // every tab switch causes sustained private memory growth.
+        self.reset_input(!cfg!(windows) || self.ime_active || self.composition.is_some());
+    }
+    fn reset_input(&mut self, restart_ime: bool) {
+        self.ime_active = false;
         if let Some(seq) = &mut self.sequence {
             seq.cancel("tab_change");
         }
         self.cancel_input();
         self.find = None;
-        if let Some(w) = &self.window {
+        if restart_ime && let Some(w) = &self.window {
             w.set_ime_allowed(false);
             w.set_ime_allowed(true)
         }
@@ -273,6 +281,11 @@ impl App {
         self.dirty = true;
     }
     fn accept_ime(&mut self, ime: &Ime) -> bool {
+        match ime {
+            Ime::Enabled => self.ime_active = true,
+            Ime::Disabled => self.ime_active = false,
+            _ => (),
+        }
         if !self.focused {
             return false;
         }
@@ -305,7 +318,7 @@ impl App {
         self.offset = 0;
         let id = self.active().id;
         if ended.contains(&id) {
-            self.reset_input();
+            self.reset_tab_input();
         }
         self.tabs.retain(|t| !ended.contains(&t.id));
         self.index = self
@@ -787,7 +800,7 @@ impl App {
             );
             t.name = old.name.clone();
             t.color = old.color;
-            self.reset_input();
+            self.reset_tab_input();
             *self.tab() = t;
             self.dirty = true;
             return;
@@ -1602,6 +1615,7 @@ impl App {
         Self {
             settings: None,
             composition: None,
+            ime_active: false,
             held: Default::default(),
             canceled_ime: false,
             recovery: Recovery::default(),
@@ -1872,8 +1886,12 @@ mod input_tests {
             portable_pty::CommandBuilder::new("cat"),
         );
         app.tabs.push(other);
+        assert!(!app.ime_active);
+        app.dispatch(WindowEvent::Ime(Ime::Enabled));
+        assert!(app.ime_active);
         assert!(app.accept_ime(&Ime::Preedit("x".into(), None)));
         app.activate(1);
+        assert!(!app.ime_active);
         app.activate(0);
         assert!(!app.accept_ime(&Ime::Commit("x".into())));
         assert!(app.accept_ime(&Ime::Preedit("y".into(), None)));

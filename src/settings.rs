@@ -154,7 +154,7 @@ impl Graphics {
 impl App {
     pub fn open_settings(&mut self) {
         self.focus(false);
-        self.reset_input();
+        self.reset_input(true);
         self.settings = Some(Box::new(Settings {
             form: Form::new(&self.path),
             graphics: None,
@@ -164,7 +164,7 @@ impl App {
     }
     fn dismiss_settings(&mut self) {
         self.settings = None;
-        self.reset_input();
+        self.reset_input(true);
         if let Some(w) = &self.window {
             w.set_cursor(winit::window::CursorIcon::Default);
         }
