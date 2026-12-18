@@ -128,6 +128,9 @@ type Mask = Vec<(i32, i32, u8)>;
 #[derive(Default)]
 pub struct Fonts {
     system: Option<FontSystem>,
+    pub rows: Option<Rows>,
+    #[cfg(test)]
+    pub reused: usize,
     cache: HashMap<(String, bool), Mask>,
     pub used: usize,
     pub high: usize,
@@ -135,6 +138,7 @@ pub struct Fonts {
 }
 impl Fonts {
     pub fn clear(&mut self) {
+        self.rows = None;
         self.cache.clear();
         self.used = 0;
         self.evictions += 1
@@ -156,7 +160,18 @@ impl Canvas<'_> {
         if self.bgra { [b, g, r] } else { [r, g, b] }
     }
 
+    fn invalidate_rows(&mut self, x: u32, y: u32, h: u32) {
+        if let Some(rows) = &self.fonts.rows
+            && x < rows.right
+            && y < rows.bottom
+            && y.saturating_add(h) > rows.top
+        {
+            self.fonts.rows = None;
+        }
+    }
+
     pub fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb) {
+        self.invalidate_rows(x, y, h);
         let end = x.saturating_add(w).min(self.width);
         if x >= end {
             return;
@@ -171,6 +186,7 @@ impl Canvas<'_> {
     }
     /// Blend `c` over the frame with opacity `a` (0 to 255).
     pub fn blend(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb, a: u8) {
+        self.invalidate_rows(x, y, h);
         let end = x.saturating_add(w).min(self.width);
         if x >= end || a == 0 {
             return;
@@ -347,7 +363,16 @@ impl Canvas<'_> {
             self.fonts.cache.insert(key.clone(), dots);
         }
         let c = self.channels(c);
-        for &(dx, dy, a) in &self.fonts.cache[&key] {
+        let dots = &self.fonts.cache[&key];
+        if let Some(rows) = &self.fonts.rows
+            && dots.iter().any(|&(dx, dy, _)| {
+                x.wrapping_add_signed(dx) < rows.right
+                    && (rows.top..rows.bottom).contains(&y.wrapping_add_signed(dy))
+            })
+        {
+            self.fonts.rows = None;
+        }
+        for &(dx, dy, a) in dots {
             let (xx, yy) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
             if xx >= self.width || yy >= self.height {
                 continue;
@@ -446,4 +471,133 @@ fn dib_and_texture_colors_agree_after_blending() {
         pixel.swap(0, 2);
     }
     assert_eq!(frames[0], frames[1]);
+}
+
+/// Plain rows above the cursor, backed by the retained BGRA canvas.
+/// Store only the cell bytes, never an extra image or scrollback.
+pub struct Rows {
+    width: u32,
+    top: u32,
+    bottom: u32,
+    right: u32,
+    cols: usize,
+    colors: [Rgb; 2],
+    text: Vec<u8>,
+}
+
+impl Canvas<'_> {
+    pub fn plain_rows(
+        &self,
+        screen: &aconsole::terminal::Screen,
+        (x, y): (u32, u32),
+        colors: &config::Colors,
+    ) -> Option<Rows> {
+        use alacritty_terminal::{
+            grid::Dimensions,
+            vte::ansi::{
+                Color::Named,
+                NamedColor::{Background, Foreground},
+            },
+        };
+        let grid = screen.term.grid();
+        let cols = grid.columns();
+        let lines = grid.screen_lines();
+        if lines < 2 || cols == 0 {
+            return None;
+        }
+        let right = x + self.cw * cols as u32;
+        let bottom = y + self.ch * (lines - 1) as u32;
+        if grid.display_offset() != 0
+            || grid.cursor.point.line.0 != lines as i32 - 1
+            || self.font.ligatures
+            || right > self.width
+            || bottom > self.height
+        {
+            return None;
+        }
+        let mut text = Vec::with_capacity(cols * lines);
+        let mut checked = [false; 128];
+        for item in grid.display_iter() {
+            let cell = item.cell;
+            if !cell.flags.is_empty()
+                || cell.extra.is_some()
+                || cell.fg != Named(Foreground)
+                || cell.bg != Named(Background)
+                || !(cell.c.is_ascii_graphic() || cell.c == ' ')
+            {
+                return None;
+            }
+            let ch = cell.c as usize;
+            if cell.c != ' ' && !checked[ch] {
+                // A glyph crossing a row boundary would affect its neighbours.
+                // Fall back to a full paint until the mask is available.
+                let mask = self.fonts.cache.get(&(cell.c.to_string(), false))?;
+                if mask.iter().any(|&(dx, dy, _)| {
+                    dy < 0 || dy >= self.ch as i32 || dx < -(x as i32) || dx >= 2 * self.cw as i32
+                }) {
+                    return None;
+                }
+                checked[ch] = true;
+            }
+            if item.point.column.0 == cols - 1 && cell.c != ' ' {
+                return None;
+            }
+            text.push(ch as u8);
+        }
+        text.truncate(cols * (lines - 1));
+        Some(Rows {
+            width: self.width,
+            top: y,
+            bottom,
+            right,
+            cols,
+            colors: [colors.foreground, colors.background],
+            text,
+        })
+    }
+
+    pub fn prepare(&mut self, next: Option<&Rows>, bg: Rgb) -> usize {
+        #[cfg(test)]
+        {
+            self.fonts.reused = 0;
+        }
+        let old = self.fonts.rows.take();
+        if let (Some(a), Some(b)) = (old, next)
+            && a.width == b.width
+            && a.top == b.top
+            && a.bottom == b.bottom
+            && a.cols == b.cols
+            && a.right == b.right
+            && a.colors == b.colors
+            && a.text.len() == b.text.len()
+        {
+            let n = a.text.len() / a.cols;
+            // Bound the search even for repetitive text on a huge display.
+            for delta in 0..n.min(16) {
+                if a.text[delta * a.cols..] != b.text[..(n - delta) * a.cols] {
+                    continue;
+                }
+                let stride = self.width as usize * 4;
+                let shift = delta * self.ch as usize;
+                let end = a.bottom - shift as u32;
+                if shift > 0 {
+                    for line in a.top as usize..end as usize {
+                        let src = (line + shift) * stride;
+                        self.buf
+                            .copy_within(src..src + a.right as usize * 4, line * stride);
+                    }
+                }
+                self.rect(0, 0, self.width, a.top, bg);
+                self.rect(a.right, a.top, self.width - a.right, end - a.top, bg);
+                self.rect(0, end, self.width, self.height - end, bg);
+                #[cfg(test)]
+                {
+                    self.fonts.reused = n - delta;
+                }
+                return n - delta;
+            }
+        }
+        self.rect(0, 0, self.width, self.height, bg);
+        0
+    }
 }

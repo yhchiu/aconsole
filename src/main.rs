@@ -189,6 +189,7 @@ struct App {
     queued: Arc<AtomicBool>,
     tick: u64,
     dirty: bool,
+    redraw_pending: bool,
     hidden: bool,
     suspended: bool,
     reconfigure: bool,
@@ -708,17 +709,24 @@ impl App {
                 self.pending = Some(s);
                 if self.drawable() {
                     self.remember();
+                } else {
+                    self.redraw_pending = false;
                 }
                 self.dirty = true
             }
             WindowEvent::Occluded(b) => {
                 self.hidden = b;
-                if !b {
+                if b {
+                    self.redraw_pending = false;
+                } else {
                     self.remember();
                     self.dirty = true;
                 }
             }
-            WindowEvent::RedrawRequested => self.redraw(),
+            WindowEvent::RedrawRequested => {
+                self.redraw_pending = false;
+                self.redraw();
+            }
             _ => (),
         }
     }
@@ -1167,7 +1175,6 @@ impl App {
             fonts: &mut fonts,
             font: &self.c.font,
         };
-        canvas.rect(0, 0, canvas.width, canvas.height, self.c.colors.background);
         let t = &self.tabs[self.index];
         let term = &t.screen.term;
         let grid = term.grid();
@@ -1190,6 +1197,12 @@ impl App {
         // Paint all backgrounds first. A spacer must not erase the right half
         // of a full-width glyph, ligature or selection painted by its neighbor.
         let (ox, oy, _, _) = self.margins();
+        // Only the retained CPU canvas owns the previous frame. Keep a key
+        // for its text area while drawing overlays so intersections invalidate it.
+        let rows = (bgra && selected.is_none() && self.find.is_none())
+            .then(|| canvas.plain_rows(&t.screen, (ox, oy), &self.c.colors))
+            .flatten();
+        let reused = canvas.prepare(rows.as_ref(), self.c.colors.background);
         let position = |p: alacritty_terminal::index::Point| {
             (
                 ox + p.column.0 as u32 * cw,
@@ -1208,15 +1221,17 @@ impl App {
             }
             (fg, bg)
         };
-        for item in grid.display_iter() {
-            let (x, y) = position(item.point);
-            let (_, bg) = colors(item.cell, item.point);
-            if bg != self.c.colors.background {
-                canvas.rect(x, y, cw, ch, bg)
+        if rows.is_none() {
+            for item in grid.display_iter() {
+                let (x, y) = position(item.point);
+                let (_, bg) = colors(item.cell, item.point);
+                if bg != self.c.colors.background {
+                    canvas.rect(x, y, cw, ch, bg)
+                }
             }
         }
         let mut skip = 0;
-        for item in grid.display_iter() {
+        for item in grid.display_iter().skip(reused * self.size.0) {
             let cell = item.cell;
             let col = item.point.column.0;
             let (x, y) = position(item.point);
@@ -1274,6 +1289,7 @@ impl App {
         if let Some(w) = &self.window {
             w.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(cw, ch))
         }
+        canvas.fonts.rows = rows;
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
@@ -1377,6 +1393,7 @@ impl ApplicationHandler<()> for App {
     }
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.suspended = true;
+        self.redraw_pending = false;
     }
     fn resumed(&mut self, el: &ActiveEventLoop) {
         self.suspended = false;
@@ -1492,6 +1509,7 @@ impl ApplicationHandler<()> for App {
         if self.tabs.is_empty() {
             el.exit()
         } else if self.dirty
+            && !self.redraw_pending
             && self.recovery.can_draw(Instant::now())
             && self.drawable()
             && let Some(w) = &self.window
@@ -1499,6 +1517,7 @@ impl ApplicationHandler<()> for App {
             if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
                 trace.requested = Some(Instant::now());
             }
+            self.redraw_pending = true;
             w.request_redraw()
         }
     }
@@ -1644,6 +1663,7 @@ impl App {
             queued,
             tick: 0,
             dirty: true,
+            redraw_pending: false,
             hidden: false,
             suspended: false,
             reconfigure: false,
@@ -2011,4 +2031,51 @@ mod input_tests {
         app.pump();
         assert!(app.clipboard.is_none());
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn retained_rows_match_full_paint() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    let (_, _, w, h) = app.margins();
+    app.extent = PhysicalSize::new(w + app.cell.0 * 80, h + app.cell.1 * 24);
+    let mut buf = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    for i in 0..48 {
+        app.tab()
+            .screen
+            .feed(format!("#{}{:08}!\r\n", "Z".repeat(54), i).as_bytes());
+    }
+    app.paint(&mut buf, true);
+    app.paint(&mut buf, true);
+    assert!(app.fonts.rows.is_some());
+    let check = |app: &mut App, buf: &mut [u8], expected| {
+        app.paint(buf, true);
+        assert_eq!(app.fonts.reused, expected);
+        let mut reference = vec![0; buf.len()];
+        app.fonts.rows = None;
+        app.paint(&mut reference, true);
+        assert!(buf == reference);
+    };
+    check(&mut app, &mut buf, 23);
+    for i in 0..4 {
+        app.tab()
+            .screen
+            .feed(format!("#{}{:08}!\r\n", "Z".repeat(54), i).as_bytes());
+        check(&mut app, &mut buf, 22);
+        assert!(app.fonts.rows.is_some());
+    }
+    app.notice = "toast".into();
+    check(&mut app, &mut buf, 23);
+    assert!(app.fonts.rows.is_none());
+    app.notice.clear();
+    check(&mut app, &mut buf, 0);
+    app.tab()
+        .screen
+        .feed("\x1b[2;3H寬a\u{301}\x1b[31m!\x1b[0m".as_bytes());
+    check(&mut app, &mut buf, 0);
+    selection::all(&mut app.tab().screen);
+    check(&mut app, &mut buf, 0);
+    app.scroll(4);
+    check(&mut app, &mut buf, 0);
 }
