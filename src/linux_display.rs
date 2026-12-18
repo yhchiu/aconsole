@@ -1,6 +1,24 @@
 //! winit allows one event loop per process. On older Wayland desktops
 //! without stable xdg-shell, retry once with X11 if that is available.
 use std::{ffi::OsStr, process::Command};
+use winit::{
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    window::Window,
+};
+
+pub fn set_title(window: &Window, title: &str) {
+    // On Wayland, updating client-side decorations can request another redraw.
+    // Compare winit's local title after the same UTF-8 truncation it applies.
+    // Avoid a server round trip to read the title on X11.
+    if window
+        .window_handle()
+        .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
+        && window.title() == title[..title.floor_char_boundary(1024)]
+    {
+        return;
+    }
+    window.set_title(title);
+}
 
 pub fn retry() -> Option<Command> {
     let set = |name| std::env::var_os(name).is_some_and(|s| !s.is_empty());

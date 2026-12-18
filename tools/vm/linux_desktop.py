@@ -107,11 +107,13 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("display", choices=("x11", "wayland"))
     parser.add_argument("case", choices=("settings", "menus", "menu-cycles"))
+    parser.add_argument("--binary", type=Path, default=Path("target/release/aconsole"))
     args = parser.parse_args()
     # Never direct xdotool at the caller's desktop.
     linux.check(len(helpers(exclusive())) == 2)
-    binary = Path("target/release/aconsole").resolve(strict=True)
+    binary = args.binary.resolve(strict=True)
     print(args.display, args.case, digest(binary))
+    idle_frames = []
     for mode, root in (
         (("en", 0), ("zh-TW", 0)) if args.case == "settings" else linux.MODES
     ):
@@ -123,18 +125,21 @@ def run():
             with desktop(args.display == "wayland", mode == "bar", guard) as window:
                 try:
                     if guard:
-                        linux.menus(
+                        extra = linux.menus(
                             linux.benchmark_config(),
                             args.case == "menu-cycles",
                             modes=[(mode, root)],
                             compositor=window,
                             guard=guard,
                         )
+                        idle_frames.append(extra)
                     else:
                         settings(window, mode)
                 finally:
                     if getattr(linux, "app", None) and linux.app.poll() is None:
                         linux.stop()
+    if args.case == "menu-cycles" and any(idle_frames):
+        raise RuntimeError("unexpected redraw while a menu was idle")
 
 
 if __name__ == "__main__":

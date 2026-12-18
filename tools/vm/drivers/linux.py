@@ -220,6 +220,7 @@ MODES = (("panel", 11), ("bar", 0), ("terminal", 9), ("tab", 8), ("profile", 6))
 
 def menus(config, cycles=False, *, modes=MODES, compositor=None, guard=None):
     global ordinal
+    max_idle = 0
     for mode, root in modes:
         state = menu_start(config, mode == "bar", compositor, guard is not None)
         time.sleep(3)
@@ -246,8 +247,13 @@ def menus(config, cycles=False, *, modes=MODES, compositor=None, guard=None):
             closed = menu_state(99)
             if i == 0:
                 idle = closed[0] - opened[0] - 1
+                max_idle = max(max_idle, idle)
             check(closed[2:6] == state[2:6] == opened[2:6])
             if cycles and i % 100 == 0:
+                if guard:
+                    from linux_memory import snapshot
+
+                    print("mappings", mode, i, *snapshot(app))
                 print(
                     "menu_point",
                     mode,
@@ -287,6 +293,7 @@ def menus(config, cycles=False, *, modes=MODES, compositor=None, guard=None):
             idle,
         )
         stop()
+    return max_idle
 
 
 def benchmark_config():

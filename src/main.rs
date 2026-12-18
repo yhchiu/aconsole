@@ -1063,6 +1063,9 @@ impl App {
         } else {
             self.active().label().into()
         };
+        #[cfg(target_os = "linux")]
+        linux_display::set_title(&win, &format!("aconsole — {label}"));
+        #[cfg(not(target_os = "linux"))]
         win.set_title(&format!("aconsole — {label}"));
         #[cfg(any(windows, target_os = "linux"))]
         if matches!(self.software, software::Software::Canvas(..)) {
