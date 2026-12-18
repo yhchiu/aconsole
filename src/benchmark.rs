@@ -235,9 +235,9 @@ impl super::App {
         let (x, y) = center(super::bar::Hit::New);
         let (a, b) = center(super::bar::Hit::Tab(0));
         let bytes = self.gpu.as_ref().map_or(0, |g| g.frame().len());
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let bytes = match &self.software {
-            super::gdi::Software::Canvas(buf) => buf.capacity(),
+            super::software::Software::Canvas(buf, _) => buf.capacity(),
             _ => bytes,
         };
         println!(

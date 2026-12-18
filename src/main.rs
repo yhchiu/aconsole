@@ -7,14 +7,18 @@ mod cost;
 mod diagnostics;
 mod dialog;
 mod find;
-#[cfg(windows)]
-mod gdi;
 mod geometry;
 mod link;
 #[cfg(target_os = "linux")]
 mod linux_display;
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(windows, path = "gdi.rs")]
+#[cfg_attr(target_os = "linux", path = "x11.rs")]
+mod native;
 mod paste;
 mod recovery;
+#[cfg(any(windows, target_os = "linux"))]
+mod software;
 use recovery::{Fault, Recovery, Signal};
 mod reload;
 mod selection;
@@ -180,8 +184,8 @@ struct App {
     size: Size,
     cell: (u32, u32),
     window: Option<Arc<Window>>,
-    #[cfg(windows)]
-    software: gdi::Software,
+    #[cfg(any(windows, target_os = "linux"))]
+    software: software::Software,
     gpu: Option<Pixels<'static>>,
     extent: PhysicalSize<u32>,
     pending: Option<PhysicalSize<u32>>,
@@ -1043,26 +1047,27 @@ impl App {
             self.active().label().into()
         };
         win.set_title(&format!("aconsole — {label}"));
-        #[cfg(windows)]
-        if matches!(self.software, gdi::Software::Canvas(_)) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if matches!(self.software, software::Software::Canvas(..)) {
             if self.settings.is_none() {
                 return self.software_frame(&win);
             }
             // Flip-model presentation can obscure later GDI paints on the
             // same HWND. Keep using pixels once settings have been shown.
-            self.software = gdi::Software::Pixels;
+            self.software = software::Software::Pixels;
         }
         if self.gpu.is_none() {
             self.reset_settings_gpu();
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             if self.settings.is_none()
-                && matches!(self.software, gdi::Software::Unknown)
-                && gdi::uses_cpu(&win)
+                && matches!(self.software, software::Software::Unknown)
+                && let Some(target) = native::probe(&win)
             {
                 if self.bench {
-                    println!("adapter Gdi Cpu");
+                    println!("adapter {} Cpu", native::NAME);
                 }
-                self.software = gdi::Software::Canvas(Vec::new());
+                self.fonts.rows = None;
+                self.software = software::Software::Canvas(Vec::new(), target);
                 return self.software_frame(&win);
             }
             match Pixels::new(
@@ -1071,9 +1076,9 @@ impl App {
                 SurfaceTexture::new(ext.width, ext.height, win.clone()),
             ) {
                 Ok(mut g) => {
-                    #[cfg(windows)]
+                    #[cfg(any(windows, target_os = "linux"))]
                     {
-                        self.software = gdi::Software::Pixels;
+                        self.software = software::Software::Pixels;
                     }
                     g.enable_vsync(false);
                     if self.bench {
@@ -1654,8 +1659,8 @@ impl App {
             size,
 
             window: None,
-            #[cfg(windows)]
-            software: gdi::Software::Unknown,
+            #[cfg(any(windows, target_os = "linux"))]
+            software: software::Software::Unknown,
             gpu: None,
             extent: PhysicalSize::default(),
             pending: None,

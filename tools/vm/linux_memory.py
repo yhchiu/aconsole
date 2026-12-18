@@ -89,7 +89,13 @@ def idle(app, guard, name):
 
     adapter = read_line(app.stdout, 40).split()
     require(
-        adapter in (["adapter", "Vulkan", "Cpu"], ["adapter", "Gl", "Cpu"]), "samples"
+        adapter
+        in (
+            ["adapter", "Vulkan", "Cpu"],
+            ["adapter", "Gl", "Cpu"],
+            ["adapter", "X11", "Cpu"],
+        ),
+        "samples",
     )
     start = time.monotonic()
     series = []

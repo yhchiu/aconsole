@@ -83,7 +83,7 @@ def environment(data):
     for k, options in {
         "system": ("windows", "linux"),
         "desktop": ("console", "rdp", "x11", "wayland"),
-        "backend": ("Dx12", "Vulkan", "Gl", "Gdi", "unknown"),
+        "backend": ("Dx12", "Vulkan", "Gl", "Gdi", "X11", "unknown"),
         "device": ("Cpu", "DiscreteGpu", "IntegratedGpu", "VirtualGpu", "unknown"),
         "target": (TARGET, "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"),
     }.items():

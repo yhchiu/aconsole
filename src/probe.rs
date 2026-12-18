@@ -230,9 +230,9 @@ fn startup(mode: &str, size: PhysicalSize<u32>, window: Arc<Window>) {
         assert_eq!(info.backend, wgpu::Backend::Dx12);
         assert_eq!(info.device_type, wgpu::DeviceType::Cpu);
         drop(g);
-        app.software = gdi::Software::Canvas(Vec::new());
+        app.software = software::Software::Canvas(Vec::new(), native::Presenter);
     } else if mode != "native" {
-        app.software = gdi::Software::Pixels;
+        app.software = software::Software::Pixels;
     }
     app.redraw();
     let first = start.elapsed().as_micros();
@@ -257,7 +257,7 @@ fn startup(mode: &str, size: PhysicalSize<u32>, window: Arc<Window>) {
         let info = g.adapter().get_info();
         println!("adapter {:?} {:?}", info.backend, info.device_type);
     } else {
-        assert!(matches!(app.software, gdi::Software::Canvas(_)));
+        assert!(matches!(app.software, software::Software::Canvas(..)));
         println!("adapter Gdi Cpu");
     }
     println!("first {first}");

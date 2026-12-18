@@ -601,3 +601,33 @@ impl Canvas<'_> {
         0
     }
 }
+
+#[test]
+fn cache_eviction_repaints_wide_glyphs() {
+    let config = config::Config::safe();
+    let mut fonts = Fonts::default();
+    let mut frames = [[0u8; 64 * 32 * 4]; 2];
+    for (index, buf) in frames.iter_mut().enumerate() {
+        if index == 1 {
+            fonts.cache.clear();
+            fonts.used = 64 << 20;
+        }
+        let mut canvas = Canvas {
+            buf,
+            bgra: true,
+            width: 64,
+            height: 32,
+            cw: 12,
+            ch: 24,
+            dpi: 1.,
+            font: &config.font,
+            fonts: &mut fonts,
+        };
+        canvas.rect(0, 0, 64, 32, [21, 36, 55]);
+        canvas.text(0, 0, "寬", [200, 210, 220]);
+        canvas.text(24, 0, "Z", [251; 3]);
+    }
+    assert_eq!(fonts.evictions, 1);
+    assert!(fonts.used > 0 && fonts.used < 64 << 20);
+    assert!(frames[0] == frames[1]);
+}
