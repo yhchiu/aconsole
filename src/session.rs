@@ -33,6 +33,8 @@ struct State {
     failure: Option<String>,
 }
 #[cfg(target_os = "linux")]
+mod linux_io;
+#[cfg(target_os = "linux")]
 mod process {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::sync::Mutex;
@@ -112,6 +114,8 @@ mod process {
 pub struct Session {
     #[cfg(target_os = "linux")]
     handle: Option<Arc<process::Target>>,
+    #[cfg(target_os = "linux")]
+    endpoint: linux_io::Endpoint,
     pub input: Arc<Pipe>,
     pub output: Arc<Pipe>,
     pub pid: Option<u32>,
@@ -148,7 +152,13 @@ impl Session {
         let pair = portable_pty::native_pty_system()
             .openpty(dimensions(size))
             .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        let endpoint = linux_io::Endpoint::open(&*pair.master).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        let (mut reader, mut writer) = (endpoint.clone(), endpoint.clone());
+        #[cfg(not(target_os = "linux"))]
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+        #[cfg(not(target_os = "linux"))]
         let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         drop(pair.slave);
@@ -158,6 +168,8 @@ impl Session {
             pid: child.process_id(),
             #[cfg(target_os = "linux")]
             handle: child.process_id().map(target).map(Arc::new),
+            #[cfg(target_os = "linux")]
+            endpoint,
             input: Arc::new(Pipe::new(tracing)),
             output: Arc::new(Pipe::new(tracing)),
             state: Arc::default(),
@@ -190,6 +202,12 @@ impl Session {
             let mut scratch = [0; 8192];
             loop {
                 let draining = closed.load(Ordering::Acquire);
+                // ConPTY shutdown can wait for output to drain. Linux can
+                // release the master immediately when the owner is gone.
+                #[cfg(target_os = "linux")]
+                if draining {
+                    break;
+                }
                 let n = if draining {
                     std::io::Read::read(&mut reader, &mut scratch)
                 } else {
@@ -259,6 +277,8 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::Release);
+        #[cfg(target_os = "linux")]
+        self.endpoint.cancel();
         self.input.close();
         self.output.close();
         if self.state.lock().unwrap().status.is_none() {

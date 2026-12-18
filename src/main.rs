@@ -1828,6 +1828,39 @@ mod input_tests {
     }
 
     #[test]
+    fn closing_a_busy_tab_releases_input_and_search_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        let base = app.active().id;
+        let mut command = portable_pty::CommandBuilder::new("/bin/sh");
+        command.args(["-c", "stty raw -echo; exec yes activity"]);
+        let tab = Tab::spawn(&app.c, app.size, app.wake.clone(), String::new(), command);
+        let id = tab.id;
+        let io = tab.io.as_ref().unwrap();
+        let input = Arc::downgrade(&io.input);
+        let output = Arc::downgrade(&io.output);
+        app.tabs.push(tab);
+        app.pump_until(|a| a.tabs[1].budget.used > 0);
+        app.activate(1);
+        app.deliver(id, "x".repeat(2 * MIB));
+        assert!(
+            app.active()
+                .paste
+                .as_ref()
+                .is_some_and(paste::Paste::started)
+        );
+        app.act("search");
+        app.find_key("a", "activity");
+        assert!(app.find.is_some());
+        app.remove(&[id]);
+        assert_eq!(app.active().id, base);
+        assert!(app.find.is_none() && app.active().paste.is_none());
+        app.pump_until(|_| input.strong_count() == 0 && output.strong_count() == 0);
+        app.key("x", "x");
+        received(&dir, b"x");
+    }
+
+    #[test]
     fn canceled_composition_cannot_follow_a_tab_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = receiver(&dir);
