@@ -82,6 +82,16 @@ impl App {
                 Tone::Error,
             ),
             Ok(data) => {
+                if let Some(run) = &mut self.soak {
+                    run.unexpected |=
+                        key != "copy_tab" || self.find.is_some() || self.read.is_some();
+                    run.checkpoint(
+                        &self.tabs,
+                        self.index,
+                        &self.fonts,
+                        data.text.len() + data.html.as_ref().map_or(0, String::len),
+                    );
+                }
                 if self.write(data).is_err() {
                     (
                         l.tr("Clipboard write failed", "剪貼簿寫入失敗"),

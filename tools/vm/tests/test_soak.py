@@ -1,21 +1,83 @@
 import unittest
 
+from budgets import FIELDS, LIMITS, MIB, validate
 from common import LabError
 from drivers.series import Series, active_tab, saturated, shape
 from provision.measure import decode
 from report import public, render
 
 
+def checkpoints(case, quick):
+    pages = 1 if case == "steady" else 10
+    for seq in range(1, 2 * pages + (2 if quick else 4)):
+        n = min((seq + 1) // 2, pages)
+        yield [
+            seq,
+            n,
+            n,
+            1000,
+            1000,
+            MIB,
+            n * MIB,
+            1234,
+            1234,
+            32,
+            0,
+            8,
+            64,
+            0,
+            0,
+            12000,
+            0,
+        ] + [4000, 0] * n
+
+
 def stream(case="steady", quick=False, growth=False):
     blocks, length, keep = shape(case, quick)
+    samples = list(checkpoints(case, quick))
     yield "env Vulkan Cpu 1600 1200 2404"
+    for sample in samples[:-1]:
+        yield "budget " + " ".join(map(str, sample))
     yield "saturated " + ("10" if case == "rotate" else "1")
     for i in range(1, blocks + 1):
         yield f"block {i * length} {10 + i if growth else 10} 3" + f" {100 + i}" * keep
+    yield "budget " + " ".join(map(str, samples[-1]))
     yield f"complete {blocks * length}"
 
 
 class Soak(unittest.TestCase):
+    def test_interrupted_windows_run_reports_only_license_flag(self):
+        row = public(dict(case="steady", reason="incomplete", licensed=False))
+        self.assertIn("未確認", render([row]))
+        self.assertNotIn("licensed", public(dict(row, licensed="private")))
+
+    def test_watermarks_per_tab_and_direction(self):
+        for pos in range(20):
+            samples = list(checkpoints("rotate", False))
+            samples[-1][-pos - 1] = MIB
+            self.assertTrue(validate(samples, "rotate", False))
+            samples[-1][-pos - 1] += 1
+            self.assertFalse(validate(samples, "rotate", False))
+        for name, limit in LIMITS.items():
+            samples = list(checkpoints("steady", False))
+            samples[-1][FIELDS.index(name)] = limit + 1
+            self.assertFalse(validate(samples, "steady", False), name)
+
+    def test_budget_failures_and_missing_records(self):
+        lines = list(stream())
+        for change in ([], [lines[-3], lines[-2]], ["budget 1 private"]):
+            with self.assertRaises(LabError):
+                decode(lines[:-2] + change + lines[-1:], "steady", "linux", False, True)
+        row = decode(lines, "steady", "linux", False, True)
+        row["budgets"][0][15] = 8 * MIB + 1
+        self.assertEqual(public(row)["spec"], "失敗")
+        self.assertIn("copy=8388609", render([public(row)]))
+        for pos, value in [(3, 999), (7, 32), (17, 0), (18, False)]:
+            samples = list(checkpoints("steady", False))
+            samples[-2][pos] = value
+            with self.assertRaises(LabError):
+                validate(samples, "steady", False)
+
     def test_saturation(self):
         self.assertTrue(saturated((1039, 100), (1040, 101)))
         for before, after in [
@@ -44,12 +106,13 @@ class Soak(unittest.TestCase):
 
     def test_reject_restarted_or_partial(self):
         lines = list(stream())
+        start = lines.index("saturated 1") + 1
         for bad in (
-            lines[0:1] + lines[2:],
+            lines[: start - 1] + lines[start:],
             lines[:-1],
-            lines[:4] + lines[3:],
-            lines[:4] + lines[:4] + lines[4:],
-            lines[:4] + ["block 900 1 1 10"] + lines[5:],
+            lines[:start] + lines[start - 1 :],
+            lines[:start] + lines[:start] + lines[start:],
+            lines[: start + 2] + ["block 900 1 1 10"] + lines[start + 3 :],
         ):
             with self.assertRaisesRegex(LabError, "samples"):
                 decode(bad, "steady", "linux", False, True)
@@ -87,10 +150,11 @@ class Soak(unittest.TestCase):
 
     def test_nonfinite_and_wrong_phase(self):
         lines = list(stream("rotate", True))
+        start = lines.index("saturated 10")
         for pos, value in [
-            (1, "saturated 1"),
-            (2, "block 12 1 2 nan 10"),
-            (3, "block 23 1 2 10 10"),
+            (start, "saturated 1"),
+            (start + 1, "block 12 1 2 nan 10"),
+            (start + 2, "block 23 1 2 10 10"),
         ]:
             with self.assertRaisesRegex(LabError, "samples"):
                 decode(

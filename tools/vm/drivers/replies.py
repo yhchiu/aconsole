@@ -9,11 +9,11 @@ class InvalidSample(Exception):
     pass
 
 
-def read_line(stream, timeout=5):
+def read_line(stream, timeout=5, limit=96):
     # A partial pipe write must not leave readline blocked past the deadline.
     deadline = time.monotonic() + timeout
     data = bytearray()
-    while len(data) < 96:
+    while len(data) < limit:
         left = deadline - time.monotonic()
         if left <= 0 or not select.select([stream], [], [], left)[0]:
             raise InvalidSample("timeout")

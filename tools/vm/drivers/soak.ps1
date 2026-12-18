@@ -1,4 +1,8 @@
 . D:\measurement.ps1
+$env:ACONSOLE_BENCH='budgets'
+# Only emit whether Windows reports an active license. Never collect key data.
+$activeOS=Get-CimInstance SoftwareLicensingProduct -Property LicenseStatus -Filter "Name LIKE 'Windows%' AND LicenseStatus=1"
+$port.WriteLine("licensed "+[int][bool]$activeOS)
 & D:\windows-copy.ps1 -App "$pwd\aconsole.exe" -DefinitionsOnly
 $tabs=1; $blocks=6; $length=300; $keep=300
 if ($quick) { $blocks=4; $length=3; $keep=3 }
@@ -6,14 +10,23 @@ if ($case -eq 'rotate') {
     $tabs=10; $blocks=72; $length=3600; $keep=60
     if ($quick) { $blocks=2; $length=12; $keep=2 }
 }
+$script:checkpoints=@()
 function Snapshot($Tab) {
-    $rows=(Copy-Page).Trim() -split "\r?\n"
+    $before=[CopyDesktop]::GetClipboardSequenceNumber()
+    Send-Key 17,16,68
+    Wait-Condition { [CopyDesktop]::GetClipboardSequenceNumber() -ne $before }
+    $null=Window
+    $rows=[CopyDesktop]::Read($false).Trim() -split "\r?\n"
     if ($rows.Length -lt 1039 -or $rows.Length -gt 1040) { throw }
     $first=[int]($rows[0].Split('-')[1])
     if ($first -le 1) { throw }
     for ($j=0;$j -lt 1039;$j++) {
         if (!$rows[$j].StartsWith(('{0:D2}-{1:D10}-' -f $Tab,($first+$j)))) { throw }
     }
+    $record=Get-Content adapter -Tail 1
+    if ($record -cnotmatch '^budget( [0-9]{1,10}){19,37}$') { throw }
+    $port.WriteLine($record)
+    $script:checkpoints+=($record.Split(' ')[8..11] -join ' ')
     return $first
 }
 function Set-Next($Number) {
@@ -57,8 +70,11 @@ try {
     }
     if (!$quick) {
         $a=(Sample 30)[0]
+        $null=Snapshot $tabs
         $b=(Sample 30)[0]
+        $null=Snapshot $tabs
         if ([Math]::Abs($b-$a) -gt [Math]::Max(10.0,$a*.05)) { throw }
+        if ($checkpoints[-1] -ne $checkpoints[-2]) { throw }
     }
     $port.WriteLine("saturated $tabs")
     $duration=$length*$blocks

@@ -134,6 +134,7 @@ pub struct Fonts {
     cache: HashMap<(String, bool), Mask>,
     pub used: usize,
     pub high: usize,
+    pub high_entries: usize,
     pub evictions: usize,
 }
 impl Fonts {
@@ -361,6 +362,7 @@ impl Canvas<'_> {
             self.fonts.used += bytes;
             self.fonts.high = self.fonts.high.max(self.fonts.used);
             self.fonts.cache.insert(key.clone(), dots);
+            self.fonts.high_entries = self.fonts.high_entries.max(self.fonts.cache.len());
         }
         let c = self.channels(c);
         let dots = &self.fonts.cache[&key];
@@ -654,6 +656,7 @@ fn cache_eviction_repaints_wide_glyphs() {
         canvas.text(24, 0, "Z", [251; 3]);
     }
     assert_eq!(fonts.evictions, 1);
+    assert_eq!(fonts.high_entries, 2);
     assert!(fonts.used > 0 && fonts.used < 64 << 20);
     assert!(frames[0] == frames[1]);
 }

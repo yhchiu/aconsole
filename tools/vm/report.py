@@ -143,7 +143,7 @@ def compare(row, baselines):
             return
 
 
-def assessment(case, platform, metrics, segments=None):
+def assessment(case, platform, metrics, segments=None, budgets=None):
     required = (
         {
             "private",
@@ -163,9 +163,11 @@ def assessment(case, platform, metrics, segments=None):
     )
     require({m["name"] for m in metrics} == required, "samples")
     if case in ("steady", "rotate"):
+        from budgets import validate
         from drivers.series import shape
 
         m = metrics[0]
+        within = validate(budgets, case, m["n"] != RULES[case][1])
         blocks, length, keep = shape(case, m["n"] != RULES[case][1])
         require(
             segments and len(segments) == blocks and m["n"] == blocks * length,
@@ -183,9 +185,12 @@ def assessment(case, platform, metrics, segments=None):
                 and segment["private"] > 0,
                 "samples",
             )
-        if m["eligible"] and any(
-            all(a[k] < b[k] for a, b in zip(segments, segments[1:]))
-            for k in ("threads", "handles")
+        if m["eligible"] and (
+            not within
+            or any(
+                all(a[k] < b[k] for a, b in zip(segments, segments[1:]))
+                for k in ("threads", "handles")
+            )
         ):
             m["spec"] = "失敗"
     return (
@@ -232,6 +237,8 @@ def public(raw):
     )
     if case in ROLES:
         row["roles"] = {r: RAM[r] for r in ROLES[case]}
+    if case in ("steady", "rotate") and type(raw.get("licensed")) is bool:
+        row["licensed"] = raw["licensed"]
     if "build" in raw:
         b = raw["build"]
         require(
@@ -397,7 +404,11 @@ def public(raw):
                 {k: b[k] for k in ("end", "n", "private", "handles", "threads")}
                 for b in raw["segments"]
             ]
-        reason = assessment(case, env["system"], row["metrics"], row.get("segments"))
+        if case in ("steady", "rotate"):
+            row["budgets"] = raw.get("budgets")
+        reason = assessment(
+            case, env["system"], row["metrics"], row.get("segments"), row.get("budgets")
+        )
         if row["reason"] in ("ok", "failed", "samples"):
             row.update(result(case, reason, row["cleanup"]))
     if "viewer_exit" in raw:
@@ -522,6 +533,10 @@ def render(rows):
             )
         if "roles" in r:
             md.append(" · ".join(f"{k} {v} MiB" for k, v in r["roles"].items()))
+        if "licensed" in r:
+            md.append(
+                "Windows 授權啟用狀態 " + ("已確認" if r["licensed"] else "未確認")
+            )
         if "stage" in r:
             md.append("最後階段 " + r["stage"])
         if "viewer_exit" in r:
@@ -685,6 +700,22 @@ def render(rows):
             )
             for batch in r["batches"]:
                 md.append("|" + "|".join(map(str, batch.values())) + "|")
+        if "budgets" in r:
+            from budgets import describe
+
+            values, pipes = describe(r["budgets"])
+            md.extend(
+                [
+                    "",
+                    "內部預算（容量單位 bytes）",
+                    " · ".join(f"{k}={v}" for k, v in values.items()),
+                    "",
+                    "|頁|讀取峰值|寫入峰值|",
+                    "|---|---|---|",
+                ]
+            )
+            for i, (read, write) in enumerate(pipes, 1):
+                md.append(f"|{i}|{read}|{write}|")
         if "segments" in r:
             md.extend(
                 [

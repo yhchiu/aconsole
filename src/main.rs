@@ -25,6 +25,7 @@ use recovery::{Fault, Recovery, Signal};
 mod reload;
 mod selection;
 mod settings;
+mod soak;
 use std::time::{Duration, Instant};
 mod bar;
 use aconsole::launch::{directory, local};
@@ -154,6 +155,7 @@ struct App {
     hover_hit: Option<bar::Hit>,
     bench: bool,
     sequence: Option<benchmark::Sequence>,
+    soak: Option<Box<soak::Soak>>,
     timing: Option<(Instant, bool)>,
     read: Option<paste::Read>,
     until: Option<Instant>,
@@ -547,6 +549,9 @@ impl App {
     }
     fn act(&mut self, key: &str) {
         self.dirty = true;
+        if let Some(run) = &mut self.soak {
+            run.unexpected |= matches!(key, "paste" | "search" | "diagnostics");
+        }
         match key {
             "fullscreen" => self.toggle_fullscreen(),
             "diagnostics" => {
@@ -898,6 +903,9 @@ impl App {
                         .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
                 }
                 let mut ev = std::mem::take(&mut *t.screen.events.0.borrow_mut());
+                if let Some(run) = &mut self.soak {
+                    run.unexpected |= ev.clipboard.is_some();
+                }
                 if i != self.index {
                     let mark = activity(t.activity, ev.bell, false);
                     self.dirty |= self.settings.is_none() && mark != t.activity;
@@ -964,6 +972,9 @@ impl App {
                 .collect(),
             h.max_mib_total.saturating_mul(MIB),
         );
+        if let Some(run) = &mut self.soak {
+            run.observe(&self.tabs);
+        }
         if active_failed {
             self.cancel_input();
         }
@@ -1648,6 +1659,9 @@ impl App {
             hover: None,
             hover_hit: None,
             bench: std::env::var_os("ACONSOLE_BENCH").is_some(),
+            soak: (std::env::var_os("ACONSOLE_BENCH").as_deref()
+                == Some(std::ffi::OsStr::new("budgets")))
+            .then(Box::default),
             sequence: (std::env::var_os("ACONSOLE_BENCH").as_deref()
                 == Some(std::ffi::OsStr::new("verified")))
             .then(|| {

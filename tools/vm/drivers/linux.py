@@ -128,11 +128,11 @@ def latency(name):
     print("stat", name, count, sorted(values)[(95 * count - 1) // 100])
 
 
-def start(config, compositor=None):
+def start(config, compositor=None, *, bench="verified"):
     global app, proc, handle, ordinal
     ordinal = 0
     Path("test.toml").write_text(config)
-    env = dict(os.environ, ACONSOLE_BENCH="verified")
+    env = dict(os.environ, ACONSOLE_BENCH=bench)
     if compositor:
         del env["DISPLAY"]
     app = subprocess.Popen(
@@ -418,6 +418,10 @@ def snapshot(tab):
     rows = rows[:1039] if len(rows) == 1040 else rows
     first = int(rows[0].split("-")[1])
     check(all(r.startswith(f"{tab:02d}-{first + i:010d}-") for i, r in enumerate(rows)))
+    record = read_line(app.stdout, limit=512)
+    check(record.startswith("budget "))
+    print(record)
+    checkpoints.append(tuple(map(int, record.split()[1:])))
     return len(rows), first
 
 
@@ -429,6 +433,9 @@ def switch(tab):
         key("alt+" + str(tab % 10))
 
 
+checkpoints = []
+
+
 def soak():
     import platform
 
@@ -436,7 +443,8 @@ def soak():
 
     tabs = 10 if case == "rotate" else 1
     switch(-1)
-    adapter = start("""
+    adapter = start(
+        """
 [shell]
 program="python3"
 args=["-u","produce.py"]
@@ -447,7 +455,9 @@ initial_rows=40
 max_lines_per_tab=1000
 [keys]
 copy_tab="Ctrl+Shift+D"
-""")
+""",
+        bench="budgets",
+    )
     version = platform.freedesktop_os_release()
     print("env", *adapter, 1600, 1200, int(version["VERSION_ID"].replace(".", "")))
     for tab in range(1, tabs + 1):
@@ -464,8 +474,11 @@ copy_tab="Ctrl+Shift+D"
     if not quick:
         # Warm all used glyphs, require two stable 30-second windows.
         a = sample(30)[0]
+        snapshot(tabs)
         b = sample(30)[0]
+        snapshot(tabs)
         check(abs(b - a) <= max(10, a * 0.05))
+        check(checkpoints[-2][7:11] == checkpoints[-1][7:11])
     print("saturated", tabs)
     start_time = time.monotonic()
     for i in range(data.blocks * data.length):

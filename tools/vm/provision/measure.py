@@ -403,11 +403,32 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
         ]
     if case in ("steady", "rotate"):
         require(not metrics, "samples")
+        extra["budgets"] = []
+        for line in lines:
+            if line.startswith("budget"):
+                require(re.fullmatch(r"budget( [0-9]{1,10}){19,37}", line), "samples")
+                extra["budgets"].append(list(map(int, line.split()[1:])))
+        tabs = 1 if case == "steady" else 10
+        phases = [
+            line.split()[0]
+            for line in lines
+            if line.startswith(("budget ", "saturated ", "block ", "complete "))
+        ]
+        require(
+            phases
+            == ["budget"] * (2 * tabs + (0 if quick else 2))
+            + ["saturated"]
+            + ["block"] * shape(case, quick)[0]
+            + ["budget", "complete"],
+            "samples",
+        )
         item, extra["segments"] = soak_blocks(
             lines, case, quick, not quick and exclusive_run
         )
         metrics.append(item)
-    reason = assessment(case, platform, metrics, extra.get("segments"))
+    reason = assessment(
+        case, platform, metrics, extra.get("segments"), extra.get("budgets")
+    )
     if case == "benchmark":
         cycle_samples(
             extra["batches"], next(m for m in metrics if m["name"] == "cycles")
@@ -498,6 +519,10 @@ def measure(req, run):
         ):
             row = dict(result(case, "incomplete"), stage=stage)
         if row:
+            if case in ("steady", "rotate") and platform == "windows":
+                states = [s for s in lines if s.startswith("licensed ")]
+                if states in (["licensed 0"], ["licensed 1"]):
+                    row["licensed"] = states == ["licensed 1"]
             if rdp and row["reason"] != "ok":
                 path = run.path / "viewer" / "viewer-exit"
                 if path.exists():

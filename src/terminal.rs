@@ -39,6 +39,7 @@ pub struct Screen {
     control: Option<u8>,
     data: Vec<u8>,
     overflow: bool,
+    pub control_high: usize,
     pub discarded: usize,
 }
 impl Screen {
@@ -85,6 +86,7 @@ impl Screen {
             control: None,
             data: vec![],
             overflow: false,
+            control_high: 0,
             discarded: 0,
         }
     }
@@ -117,6 +119,7 @@ impl Screen {
             if let Some(kind) = self.control {
                 start = i + 1;
                 if matches!(b, 24 | 26) || b == 7 && kind == b']' || self.escape && b == b'\\' {
+                    self.control_high = self.control_high.max(self.data.len());
                     if !self.overflow && kind == b']' && !matches!(b, 24 | 26) {
                         self.osc()
                     }
@@ -128,6 +131,7 @@ impl Screen {
                     self.escape = true
                 } else if !self.overflow {
                     if self.data.len() == 2 * MIB || self.escape {
+                        self.control_high = self.control_high.max(self.data.len());
                         self.overflow = true;
                         self.discarded += 1;
                         self.data = vec![]
@@ -155,6 +159,7 @@ impl Screen {
             }
         }
         self.parser.advance(&mut self.term, &bytes[start..]);
+        self.control_high = self.control_high.max(self.data.len());
         self.parser.stop_sync(&mut self.term);
         if self.term.selection.is_none() {
             self.selected_all = false
@@ -186,11 +191,22 @@ fn wraps_and_limits() {
             s.feed(start);
             s.feed(&vec![b'a'; 3 * MIB]);
             assert!(s.data.capacity() <= 2 * MIB);
+            assert_eq!(s.control_high, 2 * MIB);
             s.feed(b"\x1b");
             s.feed(b"\\z");
         }
         assert_eq!(s.term.grid()[Line(4)][Column(1)].c, 'z');
     }
+}
+#[test]
+fn sequence_watermark_survives_termination_and_cancellation() {
+    let mut s = Screen::new(Size(80, 10), 100, String::new());
+    s.feed(b"\x1bPdiscard\x1b\\");
+    assert_eq!(s.control_high, 0);
+    s.feed(b"\x1b]2;abc\x07");
+    assert_eq!(s.control_high, 5);
+    s.feed(b"\x1b]2;abcdef\x18\x1b]2;a\x07");
+    assert_eq!(s.control_high, 8);
 }
 #[derive(Default)]
 pub struct Links {
@@ -198,6 +214,7 @@ pub struct Links {
     counter: u64,
     pub bytes: usize,
     pub high: usize,
+    pub high_entries: usize,
     pub evicted: usize,
 }
 impl Links {
@@ -214,6 +231,7 @@ impl Links {
         self.bytes += uri.len();
         self.high = self.high.max(self.bytes);
         self.items.push_back((self.counter, uri));
+        self.high_entries = self.high_entries.max(self.items.len());
         self.counter.to_string()
     }
     pub fn get(&self, key: &str) -> Option<&str> {
@@ -232,4 +250,5 @@ fn link_eviction() {
     }
     assert!(links.get("1").is_none());
     assert_eq!(links.evicted, 1);
+    assert_eq!(links.high_entries, 256);
 }
