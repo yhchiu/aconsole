@@ -19,11 +19,13 @@ from provision.rdp import events
 from provision.viewer import dependencies, launch
 
 
-def exclusive(owned=()):
+def exclusive(owned=(), *, local_pid=None):
     outside = {}
     # Also refuse competing jobs outside the lab registry.
     for item in Path("/proc").glob("[0-9]*/comm"):
         try:
+            if local_pid is not None and item.parent.name == str(local_pid):
+                continue
             if owned and (item.parent / "cgroup").read_text() in owned:
                 continue
             command = item.read_text().strip()

@@ -1,5 +1,6 @@
 //! Separate diagnostic executable, never linked into the release build.
 use super::*;
+#[cfg(windows)]
 use pixels::wgpu;
 use std::io::{Write, stdin, stdout};
 
@@ -22,6 +23,13 @@ pub fn run(mode: &str) {
 }
 
 fn checkpoint(stage: &str, frame: usize, glyphs: usize, devices: usize, sessions: usize) {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // SAFETY: glibc copies the allocator counters into a value. No
+        // allocation pointers are read or transferred to the observer.
+        let info = unsafe { libc::mallinfo2() };
+        println!("heap {} {} {}", info.uordblks, info.fordblks, info.hblkhd);
+    }
     println!("point {stage} {frame} {glyphs} {devices} {sessions}");
     stdout().flush().unwrap();
     let mut reply = String::new();
@@ -29,6 +37,7 @@ fn checkpoint(stage: &str, frame: usize, glyphs: usize, devices: usize, sessions
     assert_eq!(reply.trim(), "next");
 }
 
+#[cfg(windows)]
 fn device() {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: wgpu::Backends::DX12,
@@ -78,8 +87,11 @@ impl ApplicationHandler for Footprint {
             return;
         }
         checkpoint("window", 0, 0, 0, 0);
-        device();
-        checkpoint("dropped", 0, 0, 0, 0);
+        #[cfg(windows)]
+        {
+            device();
+            checkpoint("dropped", 0, 0, 0, 0);
+        }
 
         let mut g = Pixels::new(
             size.width,
@@ -144,6 +156,13 @@ impl ApplicationHandler for Footprint {
                 sessions,
             );
         }
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            // SAFETY: only the diagnostic process asks glibc to return
+            // free pages. No application allocator settings are changed.
+            unsafe { libc::malloc_trim(0) };
+            checkpoint("trim", bytes, app.fonts.used, 1, 1);
+        }
         drop(app);
         assert_eq!(Arc::strong_count(&window), 1);
         drop(window);
@@ -155,7 +174,15 @@ impl ApplicationHandler for Footprint {
 fn session(c: Config, size: PhysicalSize<u32>, window: Arc<Window>) -> App {
     let logical = Size(c.window.initial_columns, c.window.initial_rows);
     let wake: Wake = Arc::new(|| {});
+    #[cfg(not(windows))]
+    let command = {
+        let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "printf READY; read -r line"]);
+        cmd
+    };
+    #[cfg(windows)]
     let mut command = portable_pty::CommandBuilder::new("powershell.exe");
+    #[cfg(windows)]
     command.args([
         "-NoProfile",
         "-Command",

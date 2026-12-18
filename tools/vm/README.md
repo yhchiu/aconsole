@@ -201,3 +201,20 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 每組在 diagnostic 版另起行程。C# 產生器以共享計數器回報已寫出的 64 字元行，應用程式從終端格線檢查編號。非閒置組先寫 1,200 行，確認歷史已飽和。slow 為每秒 20 行，其餘為 100 行。full 正常繪製，background 在第二頁輸出，每秒另向首頁送一次有序回顯，minimized 最小化後恢復，parse 在暖機後只處理 PTY 與解析，static 凍結繪字但正常提交，short 沿用完整呈現並僅保留一行歷史。
 
 每組在暖機後收 15 個一秒窗。JSON 的 cost 各欄依序為組別、秒序、經過 ms、產生行、解析行、提交幀、喚醒、應用程式／產生器／主控台宿主／取樣器 CPU 時間（各 100 ns 單位）、待處理輸出與峰值 bytes、歷史行、字形 bytes、前景回顯 μs（其他組為零表示未取）。每千行 CPU 秒以解析量為分母。分界附近產生和解析可能落入相鄰時間窗，停止後要求序號追平且佇列清空。只作診斷，結束碼 2。
+
+### Debian X11 私有頁面分解
+
+用獨立的 Xvfb 重查階段 8，先停止建置與其他桌面工作。沿用 VM 的行程獨占檢查，僅另外排除受測行程和取樣器本身。放在同一顯示器的其他應用程式會改變共享頁面歸屬。可在 idle 後列多個鎖定的 release 產物，按參數順序逐一啟動。
+
+```sh
+tools/build.sh release
+tools/build.sh probe-linux
+xvfb-run -a -s '-screen 0 1600x1080x24 -nolisten tcp' python3 -B tools/vm/linux_memory.py idle target/release/aconsole
+for backend in vulkan gl; do
+    WGPU_BACKEND="$backend" xvfb-run -a -s '-screen 0 1600x1080x24 -nolisten tcp' python3 -B tools/vm/linux_memory.py stages target/diagnostic/aconsole
+done
+```
+
+idle 暖機 60 秒後逐秒取樣 300 秒。摘要前四欄為產物摘要、後端、裝置、樣本數，後六欄為 KiB 中位數，依序為私有總量、匿名映射、檔案映射、繪圖程式庫子集、匿名可執行子集、Swap。最後兩欄為程式和取樣器單核心 CPU 百分比。依 inode 分映射，檔案映射中的寫入時複製頁仍算在該映射。
+
+stages 是同步停點診斷，在各階段名稱後列出同六項 KiB 即時值，再列 glibc 已用、空閒及 mmap、畫布、字形快取的位元組數，最後兩欄為裝置及工作階段數。配置器回報的空間不代表全部已駐留。只有診斷程式在設定頁關閉後呼叫 malloc_trim。此測程不判定正式驗收。
