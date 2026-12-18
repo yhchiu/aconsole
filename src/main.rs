@@ -189,6 +189,8 @@ struct App {
     window: Option<Arc<Window>>,
     #[cfg(any(windows, target_os = "linux"))]
     software: software::Software,
+    #[cfg(target_os = "linux")]
+    retry_gl: bool,
     gpu: Option<Pixels<'static>>,
     extent: PhysicalSize<u32>,
     pending: Option<PhysicalSize<u32>>,
@@ -1085,11 +1087,25 @@ impl App {
                 self.software = software::Software::Canvas(Vec::new(), target);
                 return self.software_frame(&win);
             }
-            match Pixels::new(
-                ext.width,
-                ext.height,
-                SurfaceTexture::new(ext.width, ext.height, win.clone()),
-            ) {
+            let create = || {
+                pixels::PixelsBuilder::new(
+                    ext.width,
+                    ext.height,
+                    SurfaceTexture::new(ext.width, ext.height, win.clone()),
+                )
+            };
+            #[cfg(target_os = "linux")]
+            let result = if self.retry_gl {
+                create()
+                    .wgpu_backend(pixels::wgpu::Backends::GL)
+                    .build()
+                    .or_else(|_| create().build())
+            } else {
+                create().build()
+            };
+            #[cfg(not(target_os = "linux"))]
+            let result = create().build();
+            match result {
                 Ok(mut g) => {
                     #[cfg(any(windows, target_os = "linux"))]
                     {
@@ -1677,6 +1693,8 @@ impl App {
             window: None,
             #[cfg(any(windows, target_os = "linux"))]
             software: software::Software::Unknown,
+            #[cfg(target_os = "linux")]
+            retry_gl: false,
             gpu: None,
             extent: PhysicalSize::default(),
             pending: None,

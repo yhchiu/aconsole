@@ -15,7 +15,7 @@ sudo apt-get install libx11-xcb1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr
 ~~~
 
 - 原生 Wayland 需要合成器提供 `xdg_wm_base`。Debian 10 的 Weston 5 缺少這個協定。若同時有 `DISPLAY` 與 `WAYLAND_DISPLAY`，Wayland 事件迴圈初始化失敗時會在啟動 shell 前以 X11 重試一次。收到預先開啟的 `WAYLAND_SOCKET` 時不自動重試。只有舊合成器且沒有 X11 的環境需改用支援穩定版 xdg-shell 的合成器。
-- X11 預設選到 Vulkan CPU 軟體裝置且支援 32 位元 BGRA 畫布時，終端直接透過 X11 提交畫面。開啟設定後，該視窗持續使用 pixels。明確指定 WGPU_BACKEND 可直接測試指定後端。
+- X11 預設選到 Vulkan CPU 軟體裝置且支援 32 位元 BGRA 畫布時，終端直接透過 X11 提交畫面。開啟設定後，該視窗持續使用 pixels。若 Vulkan CPU 裝置失效，X11 自動復原優先試用 OpenGL，建立失敗時沿用原後端。明確指定 WGPU_BACKEND 或 WGPU_ADAPTER_NAME 會保留指定的選擇。
 - 圖形問題可用 `WGPU_BACKEND=gl ./aconsole` 或 `WGPU_BACKEND=vulkan ./aconsole` 分別測試。需要手動指定 X11 且已設定 `DISPLAY` 時可用 `WAYLAND_DISPLAY= ./aconsole`。動態載入的圖形與輸入函式庫仍需用桌面啟動測試確認。
 - 四版容器、Debian 10 核心模擬與尚未實測的範圍見[相容性驗證紀錄](docs/plans/20261215_aconsole/verification.md#linux-舊版本相容性)。
 

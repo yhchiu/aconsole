@@ -130,6 +130,22 @@ impl App {
         // pixels already retried acquisition once. Reconfigure at the next
         // valid extent, preserving the device unless it is unusable.
         if matches!(fault, Fault::Device | Fault::Memory | Fault::Init) {
+            // Repeated lavapipe device creation grows executable mappings even
+            // without a terminal. Only redirect an automatic X11 CPU retry.
+            // A failed first submission must leave F5 on the original path.
+            #[cfg(target_os = "linux")]
+            {
+                self.retry_gl = !blocked
+                    && fault == Fault::Device
+                    && self.gpu.as_ref().is_some_and(|g| {
+                        let info = g.adapter().get_info();
+                        native::retry_gl(info.backend, info.device_type, self.retry_gl)
+                    })
+                    && self
+                        .window
+                        .as_ref()
+                        .is_some_and(|w| native::automatic_x11(w).is_some());
+            }
             self.signal = Arc::default();
             self.reset_settings_gpu();
             self.gpu = None;

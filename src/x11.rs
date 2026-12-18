@@ -17,16 +17,43 @@ pub struct Presenter {
     depth: u8,
 }
 
-pub fn probe(win: &Window) -> Option<Presenter> {
+pub fn automatic_x11(win: &Window) -> Option<u32> {
     let RawWindowHandle::Xlib(raw) = win.window_handle().ok()?.as_raw() else {
         return None;
     };
-    if std::env::var_os("WGPU_BACKEND").is_some()
-        || !software::uses_cpu(win, wgpu::Backends::VULKAN, wgpu::Backend::Vulkan)
+    if std::env::var_os("WGPU_BACKEND").is_some() || std::env::var_os("WGPU_ADAPTER_NAME").is_some()
     {
         return None;
     }
-    Presenter::new(raw.window.try_into().ok()?)
+    raw.window.try_into().ok()
+}
+
+pub fn probe(win: &Window) -> Option<Presenter> {
+    let id = automatic_x11(win)?;
+    if !software::uses_cpu(win, wgpu::Backends::VULKAN, wgpu::Backend::Vulkan) {
+        return None;
+    }
+    Presenter::new(id)
+}
+
+pub fn retry_gl(backend: wgpu::Backend, device: wgpu::DeviceType, previous: bool) -> bool {
+    device == wgpu::DeviceType::Cpu
+        && (backend == wgpu::Backend::Vulkan || (previous && backend == wgpu::Backend::Gl))
+}
+
+#[test]
+fn only_redirect_vulkan_software_recovery() {
+    use wgpu::{
+        Backend::{Gl, Vulkan},
+        DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, VirtualGpu},
+    };
+    assert!(retry_gl(Vulkan, Cpu, false));
+    assert!(!retry_gl(Gl, Cpu, false));
+    assert!(retry_gl(Gl, Cpu, true));
+    for device in [DiscreteGpu, IntegratedGpu, VirtualGpu] {
+        assert!(!retry_gl(Vulkan, device, false));
+        assert!(!retry_gl(Gl, device, true));
+    }
 }
 
 impl Presenter {
