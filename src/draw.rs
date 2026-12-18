@@ -176,12 +176,12 @@ impl Canvas<'_> {
         if x >= end {
             return;
         }
-        let c = self.channels(c);
+        let [r, g, b] = self.channels(c);
+        // Keep the store a whole pixel even when invalidating retained rows.
+        let (pixels, _) = self.buf.as_chunks_mut::<4>();
         for row in y..y.saturating_add(h).min(self.height) {
-            let start = ((row * self.width + x) * 4) as usize;
-            for p in self.buf[start..start + ((end - x) * 4) as usize].chunks_exact_mut(4) {
-                p.copy_from_slice(&[c[0], c[1], c[2], 255])
-            }
+            let start = row as usize * self.width as usize;
+            pixels[start + x as usize..start + end as usize].fill([r, g, b, 255]);
         }
     }
     /// Blend `c` over the frame with opacity `a` (0 to 255).
@@ -443,6 +443,32 @@ impl Fonts {
             }
         }
         None
+    }
+}
+
+#[test]
+fn clipped_fill_preserves_neighbouring_pixels_and_row_stride() {
+    let config = config::Config::safe();
+    for bgra in [true, false] {
+        let mut buf = [7; 13 * 3 * 4];
+        let mut canvas = Canvas {
+            buf: &mut buf,
+            bgra,
+            width: 13,
+            height: 3,
+            cw: 1,
+            ch: 1,
+            dpi: 1.0,
+            font: &config.font,
+            fonts: &mut Fonts::default(),
+        };
+        canvas.rect(2, 1, u32::MAX, u32::MAX, [1, 2, 3]);
+        canvas.rect(1, 1, 0, 1, [0; 3]);
+        canvas.rect(13, 1, 1, 1, [0; 3]);
+        let color = if bgra { [3, 2, 1, 255] } else { [1, 2, 3, 255] };
+        for (i, pixel) in buf.chunks_exact(4).enumerate() {
+            assert_eq!(pixel, if i < 13 || i % 13 < 2 { [7; 4] } else { color });
+        }
     }
 }
 
