@@ -128,18 +128,23 @@ def latency(name):
     print("stat", name, count, sorted(values)[(95 * count - 1) // 100])
 
 
-def start(config):
+def start(config, compositor=None):
     global app, proc, handle, ordinal
     ordinal = 0
     Path("test.toml").write_text(config)
+    env = dict(os.environ, ACONSOLE_BENCH="verified")
+    if compositor:
+        del env["DISPLAY"]
     app = subprocess.Popen(
         ["./aconsole", "--config", "test.toml"],
-        env=dict(os.environ, ACONSOLE_BENCH="verified"),
+        env=env,
         stdout=subprocess.PIPE,
         bufsize=0,
     )
     proc = Path("/proc") / str(app.pid)
-    handle = xdo("search", "--sync", "--pid", str(app.pid)).splitlines()[0]
+    handle = (
+        compositor or xdo("search", "--sync", "--pid", str(app.pid)).splitlines()[0]
+    )
     xdo("windowfocus", handle)
     adapter = read_line(app.stdout, timeout=40).split()
     check(len(adapter) == 3 and adapter[0] == "adapter")
@@ -165,16 +170,21 @@ def menu_state(root):
     return state
 
 
-def menu_start(config, visible):
+def menu_start(config, visible, compositor=None, local=False):
     for flag in Path(".").glob("ready-*"):
         flag.unlink()
     os.environ["ACONSOLE_MENUS"] = "1"
-    adapter = start("[ui]\nshow_menu_bar=" + str(visible).lower() + "\n" + config)
+    adapter = start(
+        "[ui]\nshow_menu_bar=" + str(visible).lower() + "\n" + config, compositor
+    )
     import platform
 
     version = platform.freedesktop_os_release()
-    check(version["ID"] == "ubuntu")
-    print("env", *adapter, 1600, 1200, int(version["VERSION_ID"].replace(".", "")))
+    if local:
+        print("desktop", version["ID"], version["VERSION_ID"], *adapter)
+    else:
+        check(version["ID"] == "ubuntu")
+        print("env", *adapter, 1600, 1200, int(version["VERSION_ID"].replace(".", "")))
     state = menu_state(99)
     check(state[2:4] == [120, 40])
     wait(lambda: any(Path(".").glob("ready-*")))
@@ -205,16 +215,13 @@ def menu_idle(config):
         stop()
 
 
-def menus(config, cycles=False):
+MODES = (("panel", 11), ("bar", 0), ("terminal", 9), ("tab", 8), ("profile", 6))
+
+
+def menus(config, cycles=False, *, modes=MODES, compositor=None, guard=None):
     global ordinal
-    for mode, root in (
-        ("panel", 11),
-        ("bar", 0),
-        ("terminal", 9),
-        ("tab", 8),
-        ("profile", 6),
-    ):
-        state = menu_start(config, mode == "bar")
+    for mode, root in modes:
+        state = menu_start(config, mode == "bar", compositor, guard is not None)
         time.sleep(3)
         if root in (9, 8, 6):
             x, y = {9: [420, 300], 8: state[10:12], 6: state[8:10]}[root]
@@ -223,6 +230,8 @@ def menus(config, cycles=False):
             time.sleep(0.4)
         values = []
         for i in range(1001 if cycles else 101):
+            if guard:
+                guard.check(app.pid)
             if root in (9, 8, 6):
                 check(xdo("getwindowfocus") == handle)
                 xdo("mousedown", "3", "mouseup", "3")
@@ -250,7 +259,12 @@ def menus(config, cycles=False):
                 )
         if cycles:
             echo()
-            replies = sorted(round(1000 * echo()) for _ in range(1000))
+            replies = []
+            for _ in range(1000):
+                if guard:
+                    guard.check(app.pid)
+                replies.append(round(1000 * echo()))
+            replies.sort()
             print(
                 "menu_check",
                 mode,
@@ -275,7 +289,7 @@ def menus(config, cycles=False):
         stop()
 
 
-def benchmark():
+def benchmark_config():
     code = """import os,tty
 tty.setraw(0)
 open('ready-'+str(os.getpid()),'w').close()
@@ -289,7 +303,7 @@ while True:
   n+=1
   os.write(1,b'\\r\\nLAB%08d!'%n)
 """
-    config = (
+    return (
         '[shell]\nprogram="python3"\nargs=["-c",'
         + json.dumps(code)
         + "]\n"
@@ -306,6 +320,10 @@ args=["-u","-c","import time;exec('while True: print(12345); time.sleep(.05)')"]
 output="Ctrl+Shift+G"
 """
     )
+
+
+def benchmark():
+    config = benchmark_config()
     if sys.argv[2] == "menu-idle":
         return menu_idle(config)
     if sys.argv[2] in ("menus", "menu-cycles"):

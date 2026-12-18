@@ -245,3 +245,19 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 ```
 
 隔離測試保持 shell，注入失效訊號，重建 100 次。診斷建置每組重建 500 次，最小組只保留 winit 視窗和 pixels，完整組先開關一次設定頁，再保留一個 PTY 重建。每十次等外部取樣，當下各有一個裝置。Linux 數值依序為輪次、仍存活的過期回呼、待重試、PTY、視窗強參照、裝置配置報告可用性、配置數和位元組、glibc 三欄、上述六欄映射、FD、執行緒。配置報告不可用時後兩欄零不代表沒有配置。Windows 統計預設堆與行程私有執行頁面，另列工作集。僅傳回彙總數字。
+
+### Debian 桌面輸入與選單
+
+在 Debian 13 安裝 Weston 14、Xvfb、xauth、xdotool、Mesa 軟體驅動和繁中文字型。在專用主機執行，勿與其他測程或編譯重疊。
+
+~~~sh
+tools/build.sh release
+for display in x11 wayland; do
+    for task in settings menu-cycles; do
+        xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp" \
+            python3 -B tools/vm/linux_desktop.py "$display" "$task"
+    done
+done
+~~~
+
+僅在 xvfb-run 專屬顯示器送鍵。Wayland 使用巢狀 Weston kiosk 全螢幕，應用程式不繼承 DISPLAY。設定頁以英文與繁中各測取消及儲存，確認原有的子行程與第一鍵有序回顯。選單沿用客體驅動及獨占檢查，工具失敗時整輪作廢。menu_point 依序列出類別、開關次數、字形位元組、私有 KiB、FD、執行緒。menu_check 列出類別、開啟筆數及 P95、回顯筆數及 P95、靜置三秒多餘幀數。各 P95 單位為 μs，須分別 ≤ 16,700，靜置不得持續重繪。menus 僅取暖機後 100 筆開啟診斷。
