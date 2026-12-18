@@ -37,7 +37,8 @@ def validate(files, meta):
             machine(path)
 
 
-def build(repo, diagnostic=False):
+def build(repo, diagnostic=False, *, heap=False):
+    diagnostic = diagnostic or heap
     env = dict(os.environ)
     env.setdefault("CARGO_BUILD_JOBS", "1")
     env.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
@@ -55,7 +56,11 @@ def build(repo, diagnostic=False):
 
     try:
         revision = command("git", "rev-parse", "HEAD").strip()
-        command("sh", "tools/build.sh", "probe-windows" if diagnostic else "windows")
+        command(
+            "sh",
+            "tools/build.sh",
+            "probe-heap" if heap else "probe-windows" if diagnostic else "windows",
+        )
         messages = command(
             "cargo",
             "test",

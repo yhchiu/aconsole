@@ -38,6 +38,7 @@ windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }
 
 [features]
 perf-probes = []
+heap-probes = ["perf-probes", "windows-sys/Win32_System_Memory"]
 
 [profile.diagnostic]
 inherits = "release"

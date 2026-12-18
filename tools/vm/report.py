@@ -256,6 +256,18 @@ def public(raw):
         require(len(row["build"]["sha256"]) == len(names), "artifact")
     if raw.get("version") in ("repeat", "reference", "candidate", "single"):
         row["version"] = raw["version"]
+    if "reclaim" in raw:
+        from probes import clean_reclaim
+
+        require(
+            case == "benchmark"
+            and row["reason"] == "samples"
+            and "metrics" not in raw
+            and raw.get("environment", {}).get("exclusive") is True,
+            "samples",
+        )
+        row["probe"] = raw.get("probe")
+        row["reclaim"] = clean_reclaim(raw["reclaim"], row["probe"])
     if "cost" in raw:
         from probes import clean_cost
 
@@ -512,6 +524,17 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "reclaim" in r:
+            md.extend(
+                [
+                    "",
+                    r["probe"],
+                    "",
+                    "|批|完成|配置數|配置 B|PTY|字形 B|歷史 B|預設堆已用 B|提交 B|樣本|私有 KiB|工作集 KiB|HANDLE|執行緒|子行程|",
+                    "|" + "---|" * 15,
+                ]
+            )
+            md.extend("|" + "|".join(map(str, s)) + "|" for s in r["reclaim"])
         if "cost" in r:
             from probes import cost_summary
 

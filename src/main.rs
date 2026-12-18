@@ -16,6 +16,8 @@ mod linux_display;
 #[cfg_attr(target_os = "linux", path = "x11.rs")]
 mod native;
 mod paste;
+#[cfg(all(windows, feature = "heap-probes"))]
+mod reclaim;
 mod recovery;
 #[cfg(any(windows, target_os = "linux"))]
 mod software;

@@ -231,3 +231,43 @@ class Cost(TestCase):
         ):
             with self.assertRaises(LabError):
                 parse(bad)
+
+
+class Reclaim(TestCase):
+    def test_only_complete_exclusive_diagnostic_batches(self):
+        from probes import RECLAIM
+        from provision.measure import decode
+
+        batches = [
+            f"retired {i} {100 * i} 200 300 1 100 0 1000 2000 60 4000 3000 80 4 1"
+            for i in range(11)
+        ]
+        for probe in RECLAIM:
+            adapter = "unknown unknown" if probe == "reclaim-pty" else "Gdi Cpu"
+            lines = [f"env {adapter} 1600 1200 26100", *batches]
+            if probe == "reclaim-long":
+                for i, n in enumerate([2000, 3000, 4000, 5000, 5000, 5000, 6000], 11):
+                    lines.append(
+                        batches[-1].replace("retired 10 1000", f"retired {i} {n}")
+                    )
+
+            def parse(records, exclusive=True):
+                return public(
+                    decode(records, "benchmark", "windows", False, exclusive, probe)
+                )
+
+            row = parse(lines)
+            self.assertEqual(row["spec"], "無法判定")
+            self.assertEqual(row["reclaim"][10][1], 1000)
+            with self.assertRaises(LabError):
+                parse(lines, False)
+            for bad in (
+                lines[:-1],
+                lines[::-1],
+                lines + lines,
+                lines[:-1] + [lines[-1].replace(" 60 ", " 59 ")],
+            ):
+                with self.assertRaises(LabError):
+                    parse(bad)
+            with self.assertRaises(LabError):
+                public(dict(row, metrics=[]))

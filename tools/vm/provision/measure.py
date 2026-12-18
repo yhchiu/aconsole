@@ -10,7 +10,7 @@ from pathlib import Path
 from common import RAM, LabError, require, result
 from drivers.series import shape
 from lifecycle import call
-from probes import TIMING, timing
+from probes import RECLAIM, TIMING, timing
 from report import RULES, assessment, cycle_samples, finite, metric, summarize
 
 from provision.guest import HERE, boot, login, make_iso, overlay
@@ -254,6 +254,31 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
                     float(other[0]) if other else None,
                 )
             )
+    if probe in RECLAIM:
+        from probes import clean_reclaim
+
+        require(
+            case == "benchmark"
+            and platform == "windows"
+            and exclusive_run
+            and not quick
+            and not metrics
+            and env
+            and (env["backend"], env["device"])
+            == (("unknown", "unknown") if probe == "reclaim-pty" else ("Gdi", "Cpu")),
+            "samples",
+        )
+        samples = [
+            list(map(int, line.split()[1:]))
+            for line in lines
+            if line.startswith("retired ")
+        ]
+        return dict(
+            result(case, "samples"),
+            environment=env,
+            probe=probe,
+            reclaim=clean_reclaim(samples, probe),
+        )
     if probe in TIMING:
         console = probe.startswith("console")
         require(

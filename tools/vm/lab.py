@@ -25,7 +25,7 @@ from common import (
     valid_path,
 )
 from report import compare, public, render
-from probes import TIMING
+from probes import RECLAIM, TIMING
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -57,6 +57,7 @@ def arguments(argv):
             "menus",
             "menu-idle",
             "menu-cycles",
+            *RECLAIM,
             *TIMING,
         ),
     )
@@ -221,7 +222,9 @@ def execute(a, c, case, run, version):
     attr = "linux_bundle" if linux else "bundle"
     try:
         if not hasattr(a, attr):
-            if c.get("probe") in ("footprint", "startup", "cost"):
+            if c.get("probe") in RECLAIM:
+                a.bundle = build(REPO, heap=True)
+            elif c.get("probe") in ("footprint", "startup", "cost"):
                 a.bundle = build(REPO, diagnostic=True)
             else:
                 setattr(a, attr, (build_linux if linux else build)(REPO))

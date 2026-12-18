@@ -335,3 +335,36 @@ def cost_summary(rows):
             max(r[12] for r in data),
             max(r[15] for r in data) or "—",
         ]
+
+
+RECLAIM = (
+    "reclaim-pty",
+    "reclaim-blank",
+    "reclaim-shell",
+    "reclaim-grid",
+    "reclaim-paint",
+    "reclaim-long",
+    "reclaim-ime",
+    "reclaim-noime",
+)
+
+
+def clean_reclaim(rows, probe):
+    counts = list(range(0, 1100, 100))
+    if probe == "reclaim-long":
+        counts.extend([2000, 3000, 4000, 5000, 5000, 5000, 6000])
+    require(probe in RECLAIM and len(rows) == len(counts), "samples")
+    for i, row in enumerate(rows):
+        require(
+            len(row) == 15
+            and all(type(n) is int and 0 <= n < 2**40 for n in row)
+            and row[:2] == [i, counts[i]]
+            and row[2] > 0
+            and row[3] > 0
+            and row[4] == 1
+            and row[5] <= 64 * 1024**2
+            and row[9] == 60
+            and min(row[10:]) > 0,
+            "samples",
+        )
+    return rows

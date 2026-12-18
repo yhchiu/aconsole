@@ -218,3 +218,15 @@ done
 idle 暖機 60 秒後逐秒取樣 300 秒。摘要前四欄為產物摘要、後端、裝置、樣本數，後六欄為 KiB 中位數，依序為私有總量、匿名映射、檔案映射、繪圖程式庫子集、匿名可執行子集、Swap。最後兩欄為程式和取樣器單核心 CPU 百分比。依 inode 分映射，檔案映射中的寫入時複製頁仍算在該映射。
 
 stages 是同步停點診斷，在各階段名稱後列出同六項 KiB 即時值，再列 glibc 已用、空閒及 mmap、畫布、字形快取的位元組數，最後兩欄為裝置及工作階段數。配置器回報的空間不代表全部已駐留。只有診斷程式在設定頁關閉後呼叫 malloc_trim。此測程不判定正式驗收。
+
+### Windows 分頁回收診斷
+
+```sh
+for mode in pty blank shell grid paint ime noime long; do
+    python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe "reclaim-$mode"
+done
+```
+
+使用 tools/build.sh probe-heap，只有此建置會統計 Rust 配置。各組單獨啟動，保留一頁 cmd.exe，暖機十次後逐秒取 60 筆，每批 100 次，重複十批。每次確認 READY、回到底頁、檢查已關閉頁面的事件與雙向管道弱參照。pty 無視窗，blank 額外頁面只有合成格線，shell 額外啟動 cmd.exe，grid 略過繪圖，noime 再略過切頁時的視窗呼叫。paint 和 ime 僅執行每輪的兩次重畫或輸入法重設，不開頁。long 接續 blank 到 5,000 次，另取靜置及診斷性 HeapCompact 後的中位數，再做 1,000 次。預設堆查詢不可用時，以兩欄零表示缺值。
+
+工作集與私有記憶體列中位數。其餘為批次終點，子行程只計直接啟動的 cmd.exe。程式在停點等待外部取樣器確認，這些資料只用於定位成長。正式 release 仍用 GUI 操作及 PowerShell 測程。

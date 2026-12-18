@@ -9,7 +9,16 @@ pub fn run(mode: &str) {
         mode: mode.into(),
         extent: PhysicalSize::new(1460, 1006),
     };
+    #[cfg(all(windows, feature = "heap-probes"))]
+    if mode == "reclaim-pty" {
+        return reclaim::run(mode, None);
+    }
     match mode {
+        #[cfg(all(windows, feature = "heap-probes"))]
+        "reclaim-blank" | "reclaim-shell" | "reclaim-grid" | "reclaim-paint" | "reclaim-long"
+        | "reclaim-ime" | "reclaim-noime" => {
+            return EventLoop::new().unwrap().run_app(&mut probe).unwrap();
+        }
         #[cfg(windows)]
         "native" | "legacy" | "pixels" | "gl" | "vulkan" => {
             return EventLoop::new().unwrap().run_app(&mut probe).unwrap();
@@ -77,6 +86,12 @@ impl ApplicationHandler for Footprint {
         );
         assert_eq!(window.inner_size(), size);
         assert_eq!(window.scale_factor(), 1.0);
+        #[cfg(all(windows, feature = "heap-probes"))]
+        if self.mode.starts_with("reclaim-") {
+            reclaim::run(&self.mode, Some(window));
+            el.exit();
+            return;
+        }
         #[cfg(windows)]
         if matches!(
             self.mode.as_str(),
