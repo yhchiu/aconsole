@@ -147,6 +147,7 @@ struct App {
     held: input::Held,
     canceled_ime: bool,
     recovery: Recovery,
+    recovery_frame: Option<recovery::RecoveryFrame>,
     normal: Option<geometry::Geometry>,
     blink: Instant,
     cursor_on: bool,
@@ -1149,6 +1150,11 @@ impl App {
             c.submitted();
         }
         self.recovery = Recovery::Ready;
+        if let Some(frame) = self.recovery_frame.take()
+            && let Some(w) = &self.window
+        {
+            frame.restore(w, self.c.window.hide_title_bar);
+        }
         if let Some(seq) = &mut self.sequence {
             if let Some(trace) = &mut seq.trace {
                 trace.frames += 1;
@@ -1430,8 +1436,12 @@ impl ApplicationHandler<()> for App {
             self.cell.1 * self.size.1 as u32 + h,
         );
         let w = Arc::new(
-            el.create_window(Window::default_attributes().with_inner_size(ext))
-                .expect("window"),
+            el.create_window(
+                Window::default_attributes()
+                    .with_decorations(!self.c.window.hide_title_bar)
+                    .with_inner_size(ext),
+            )
+            .expect("window"),
         );
         w.set_ime_allowed(true);
         self.restore(&w);
@@ -1627,6 +1637,7 @@ impl App {
             held: Default::default(),
             canceled_ime: false,
             recovery: Recovery::default(),
+            recovery_frame: None,
             normal: None,
             blink: Instant::now(),
             cursor_on: true,

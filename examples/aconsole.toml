@@ -30,6 +30,7 @@ theme = "aconsole-dark"
 initial_columns = 80
 initial_rows = 24
 remember = false
+hide_title_bar = false
 
 [font]
 size = 12.0

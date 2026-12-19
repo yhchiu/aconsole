@@ -315,6 +315,7 @@ theme = "aconsole-dark"
 [window]
 initial_columns = 80
 initial_rows = 24
+hide_title_bar = false
 
 [font]
 size = 12.0
@@ -524,6 +525,7 @@ powershell = "Ctrl+Shift+P"
 | FONT-02 | 滾輪縮放 | `Ctrl+滾輪` 調整字級，沿用 FONT-01。啟用滑鼠回報時須加 `Shift` 才在本機縮放。 |
 | WINDOW-01 | 全螢幕 | 預設 `F11` 切換，可改綁。離開時恢復原有大小及位置。 |
 | WINDOW-02 | 記住視窗 | 可選擇保留上次一般視窗的大小及位置。螢幕配置改變時移回可見範圍，僅保存幾何資料。 |
+| WINDOW-03 | 隱藏標題列 | `window.hide_title_bar` 預設關閉。只套用於終端主視窗，可即時切換。保留視窗標題文字，顯示故障需要手動重試時暫時顯示原生標題列。 |
 
 ## 8. 長期目標與範圍界線
 

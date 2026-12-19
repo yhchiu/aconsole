@@ -20,6 +20,7 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         &[
             ("ui.language", "Language", "介面語言"),
             ("ui.show_menu_bar", "Always show menu bar", "常駐選單列"),
+            ("window.hide_title_bar", "Hide title bar", "隱藏標題列"),
             (
                 "window.remember",
                 "Remember window size and position",

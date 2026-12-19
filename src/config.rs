@@ -63,6 +63,7 @@ pub struct UiColors {
 model!(Window {
     initial_columns: usize,
     remember: bool,
+    hide_title_bar: bool,
     initial_rows: usize
 });
 model!(Font {
@@ -487,6 +488,17 @@ fn initial_window_size_defaults_to_80_by_24_unless_configured() {
         size("[window]\ninitial_columns=120\ninitial_rows=40"),
         (120, 40)
     );
+}
+#[test]
+fn title_bar_is_visible_by_default() {
+    assert!(!Config::parse("").unwrap().window.hide_title_bar);
+    assert!(
+        Config::parse("[window]\nhide_title_bar=true")
+            .unwrap()
+            .window
+            .hide_title_bar
+    );
+    assert!(Config::parse("[window]\nhide_title_bar='yes'").is_err());
 }
 #[test]
 fn font_size_defaults_to_twelve_points_unless_configured() {

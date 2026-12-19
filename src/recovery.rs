@@ -1,6 +1,32 @@
 use super::*;
 use pixels::wgpu::{self, SurfaceError};
 use std::sync::atomic::AtomicU8;
+use winit::window::Fullscreen;
+
+// A broken surface cannot draw a retry prompt. Keep the native title visible
+// through failed F5 attempts, then restore the latest preference on submission.
+pub struct RecoveryFrame {
+    fullscreen: Option<Fullscreen>,
+}
+impl RecoveryFrame {
+    fn show(w: &Window) -> Self {
+        let fullscreen = w.fullscreen();
+        if fullscreen.is_some() {
+            w.set_fullscreen(None);
+        }
+        w.set_decorations(true);
+        Self { fullscreen }
+    }
+
+    pub fn restore(self, w: &Window, hide: bool) {
+        if hide {
+            w.set_decorations(false);
+        }
+        if self.fullscreen.is_some() {
+            w.set_fullscreen(self.fullscreen);
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fault {
@@ -193,6 +219,8 @@ impl App {
         if self.recovery == Recovery::Manual
             && let Some(w) = &self.window
         {
+            self.recovery_frame
+                .get_or_insert_with(|| RecoveryFrame::show(w));
             w.set_title(&fault.title(self.lang))
         }
     }
@@ -351,17 +379,49 @@ fn rebuild_with_live_sessions() {
     }
     // Inject a non-retryable callback and ensure output alone cannot
     // allocate another device before a fresh manual request.
+    let mut config = app.c.clone();
+    config.window.hide_title_bar = true;
+    assert!(app.apply_config(config));
+    let w = app.window.as_ref().unwrap().clone();
+    assert!(!w.is_decorated());
     app.signal.notify(true, &app.wake);
     app.check_device();
     assert_eq!(app.recovery, Recovery::Manual);
+    assert!(w.is_decorated());
+    // winit's X11 title getter always returns an empty string.
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let (conn, _) = x11rb::connect(None).unwrap();
+    let title = conn
+        .get_property(
+            false,
+            u64::from(w.id()) as u32,
+            AtomEnum::WM_NAME,
+            AtomEnum::STRING,
+            0,
+            256,
+        )
+        .unwrap()
+        .reply()
+        .unwrap();
+    assert_eq!(title.value, Fault::Memory.title(app.lang).as_bytes());
+    // Reloading settings must not obscure the only available prompt.
+    for hide in [false, true] {
+        let mut config = app.c.clone();
+        config.window.hide_title_bar = hide;
+        assert!(app.apply_config(config));
+        assert!(w.is_decorated());
+    }
     for _ in 0..100 {
         app.dirty = true;
         app.dispatch(WindowEvent::RedrawRequested);
         assert!(app.gpu.is_none());
     }
     assert!(app.recovery.retry(false));
+    assert!(w.is_decorated());
     app.dispatch(WindowEvent::RedrawRequested);
     assert_eq!(app.recovery, Recovery::Ready);
+    assert!(!w.is_decorated());
+    assert_eq!(ids(&app), original[..1]);
     assert!(app.gpu.is_some());
     app.close(true);
     app.dialog_key("right", "");

@@ -78,10 +78,7 @@ impl App {
     pub fn read_settings(&mut self, saved: bool) {
         match Config::load(&self.path) {
             Ok(c) => {
-                let changed = self.c != c;
-                if changed {
-                    self.apply_config(c);
-                }
+                let changed = self.apply_config(c);
                 if saved {
                     self.toast_as(self.lang.tr("Settings saved", "設定已儲存"), Tone::Done);
                 } else if changed {
@@ -104,7 +101,25 @@ impl App {
         }
         self.watch_config();
     }
-    pub fn apply_config(&mut self, c: Config) {
+    pub fn apply_config(&mut self, c: Config) -> bool {
+        let hide = c.window.hide_title_bar;
+        let frame_changed = self.c.window.hide_title_bar != hide;
+        if frame_changed {
+            self.c.window.hide_title_bar = hide;
+            if self.recovery_frame.is_none()
+                && let Some(w) = &self.window
+            {
+                w.set_decorations(!hide);
+            }
+            self.dirty = true;
+        }
+        // Compare file values, excluding temporary zoom. A frame change alone
+        // needs neither font cache eviction nor new options for every PTY.
+        let zoom = std::mem::replace(&mut self.c.font.size, self.base);
+        if self.c == c {
+            self.c.font.size = zoom;
+            return frame_changed;
+        }
         self.lang = Lang::new(
             &c.ui.language,
             &sys_locale::get_locale().unwrap_or_default(),
@@ -141,12 +156,39 @@ impl App {
                 )
             });
         }
+        true
     }
     pub fn watch_config(&mut self) {
         if let Ok(w) = Watch::new(&self.path, &self.c, self.wake.clone()) {
             self.watch = Some(w)
         }
     }
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn toggling_the_title_bar_retains_zoom_cache_and_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    let mut config = app.c.clone();
+    let id = app.active().id;
+    app.act("zoom_in");
+    let zoom = app.c.font.size;
+    let evictions = app.fonts.evictions;
+    for hide in [true, false] {
+        config.window.hide_title_bar = hide;
+        assert!(app.apply_config(config.clone()));
+        assert!(!app.apply_config(config.clone()));
+        assert_eq!(app.c.window.hide_title_bar, hide);
+        assert_eq!(app.c.font.size, zoom);
+        assert_eq!(app.fonts.evictions, evictions);
+        assert_eq!(app.active().id, id);
+    }
+    config.window.hide_title_bar = true;
+    config.font.size = 18.;
+    assert!(app.apply_config(config));
+    assert_eq!(app.base, 18.);
+    assert_eq!(app.c.font.size, 18.);
+    assert!(app.fonts.evictions > evictions);
 }
 #[test]
 fn changes() {

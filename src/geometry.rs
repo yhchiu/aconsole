@@ -92,7 +92,8 @@ impl App {
         }
     }
     pub fn remember(&mut self) {
-        if let Some(w) = &self.window
+        if self.recovery_frame.is_none()
+            && let Some(w) = &self.window
             && w.fullscreen().is_none()
             && !w.is_maximized()
             && w.is_minimized() != Some(true)
