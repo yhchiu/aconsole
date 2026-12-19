@@ -468,6 +468,11 @@ fn legacy_paste_buttons_and_explicit_overrides() {
     }
 }
 #[test]
+fn font_size_defaults_to_twelve_points_unless_configured() {
+    assert_eq!(Config::parse("").unwrap().font.size, 12.0);
+    assert_eq!(Config::parse("[font]\nsize=14.0").unwrap().font.size, 14.0);
+}
+#[test]
 fn validate() {
     let c = Config::parse("[tabs.new_button]\nvisible=false\n[keys.select_tab]\n19='F2'").unwrap();
     assert_eq!(c.tabs.new_button.position, "after_last");

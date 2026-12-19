@@ -313,7 +313,7 @@ initial_columns = 120
 initial_rows = 40
 
 [font]
-size = 14.0
+size = 12.0
 line_height = 1.0
 ligatures = false
 fallback = []
