@@ -648,6 +648,13 @@ impl Form {
                     Value::String(_) | Value::Array(_) if name.starts_with("keys.") => {
                         key_list(ui, &mut value, l)
                     }
+                    Value::String(s) if name == "font.family" => ui
+                        .add(
+                            egui::TextEdit::singleline(s)
+                                .hint_text(DEFAULT_FAMILY)
+                                .desired_width(380.),
+                        )
+                        .changed(),
                     Value::String(s) => ui
                         .add(egui::TextEdit::singleline(s).desired_width(380.))
                         .changed(),

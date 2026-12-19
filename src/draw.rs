@@ -1,6 +1,9 @@
 use aconsole::config::{self, Font};
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 use std::collections::HashMap;
+
+mod fonts;
+pub(crate) use fonts::DEFAULT_FAMILY;
 pub type Rgb = [u8; 3];
 
 /// Interface colors derived from the configured terminal palette, so tabs,
@@ -328,7 +331,7 @@ impl Canvas<'_> {
         }
         let key = (s.chars().take(256).collect::<String>(), bold);
         if !self.fonts.cache.contains_key(&key) {
-            let fs = self.fonts.system.get_or_insert_with(FontSystem::new);
+            let fs = self.fonts.system();
             let size = (self.font.size * self.dpi * 4. / 3.).clamp(5., 160.);
             let mut b = Buffer::new(fs, Metrics::new(size, self.ch as f32));
             b.set_size(fs, Some(self.width as f32), Some(self.ch as f32));
@@ -355,6 +358,10 @@ impl Canvas<'_> {
                 Color::rgb(255, 255, 255),
                 |x, y, _, _, v| dots.push((x, y, v.a())),
             );
+            // Rounding can push bold ASCII (e.g. '&' at 2×) into the next cell.
+            if key.0.len() == 1 {
+                dots.retain(|&(dx, _, _)| (0..self.cw as i32).contains(&dx));
+            }
             let bytes = dots.capacity() * size_of::<(i32, i32, u8)>() + key.0.capacity() + 96;
             if self.fonts.used + bytes > 64 << 20 || self.fonts.cache.len() >= 8192 {
                 self.fonts.clear()
@@ -421,31 +428,6 @@ fn truecolor() {
     p.ansi[1] = [8, 7, 6];
     assert_eq!(rgb(Color::Indexed(1), &p), [8, 7, 6]);
     assert_eq!(rgb(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), &p), [1, 2, 3]);
-}
-
-impl Fonts {
-    pub fn settings_font(&mut self) -> Option<egui::FontData> {
-        let db = self.system.get_or_insert_with(FontSystem::new).db();
-        for family in [
-            "Microsoft JhengHei",
-            "Noto Sans CJK TC",
-            "Noto Sans TC",
-            "Noto Sans CJK SC",
-            "Microsoft YaHei",
-        ] {
-            if let Some(id) = db.query(&cosmic_text::fontdb::Query {
-                families: &[Family::Name(family)],
-                ..Default::default()
-            }) {
-                return db.with_face_data(id, |bytes, index| {
-                    let mut data = egui::FontData::from_owned(bytes.to_vec());
-                    data.index = index;
-                    data
-                });
-            }
-        }
-        None
-    }
 }
 
 #[test]
