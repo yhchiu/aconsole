@@ -4,7 +4,7 @@
 
 ## Debian 10 至 13 共用發行版
 
-四個版本共用同一個 **x86-64 動態連結執行檔**，最低 glibc 為 2.28。發行包解壓後直接執行 `./aconsole`。也可以只複製 `aconsole` 到目標機器，保留執行權限。目標機器需要可用的 X11 或 Wayland 工作階段、字型和 wgpu 可使用的圖形驅動。
+四個版本共用同一個 **x86-64 動態連結執行檔**，最低 glibc 為 2.28。發行包解壓後直接執行 `./aconsole`。也可以只複製 `aconsole` 到目標機器，保留執行權限。目標機器需要可用的 X11 或 Wayland 工作階段和 wgpu 可使用的圖形驅動。執行檔已內建英文字型，顯示中日韓文字仍需安裝對應的系統字型。
 
 若桌面環境未備齊函式庫，以下是 Debian 測試使用的執行期套件，另加繁中字型。依實體 GPU 選用對應的驅動。Xvfb、Weston、Rust 和 Zig 只在測試或建置時需要。
 
@@ -94,6 +94,22 @@ Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項�
 介面配色取自終端機配色，淺色主題也適用。想個別指定時可在 `[ui.colors]` 設定 bar、raised、border、hover、muted、faint、accent、selection、mark、ok、warn、danger，沒設定的照 `[colors]` 推算，存檔後即時生效。
 
 終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若已設定 `mouse.right_click = "paste"`，右鍵仍會貼上，Ctrl+Shift+右鍵則開啟選單。前景程式啟用滑鼠回報時，按住 Shift 再點右鍵可使用本機設定。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
+
+## 終端字型
+
+終端、分頁與自繪選單預設使用內建的 **JetBrains Mono NL Regular 和 Bold**，不必另裝。NL 版不含程式碼連字。若要使用連字，請選用支援連字的字型並開啟 `font.ligatures`。目前終端只會合併部分符號對。
+
+在「字型與游標」重設「字型名稱」，或移除 `font.family`，即可恢復內建字型。也可以在既有的 `[font]` 區段指定其他等寬字型及遞補順序。例如在 Debian 上保留內建英文，優先用 Noto 顯示繁中，只需設定 `fallback`。
+
+~~~toml
+[font]
+# family = "DejaVu Sans Mono"
+fallback = ["Noto Sans CJK TC", "Noto Sans TC"]
+~~~
+
+主字型缺字時先依序嘗試 `font.fallback`。繁中介面的漢字、注音和全形標點接著優先使用 Microsoft JhengHei、Noto Sans CJK TC 或 Noto Sans TC。其他缺字由系統字型遞補。Debian 可安裝 `fonts-noto-cjk`。第一次繪字或開啟設定時會掃描系統字型，之後各分頁與設定頁共用同一份字型庫。
+
+執行 `aconsole --font-license` 可離線查看字型的版權聲明及 SIL Open Font License 1.1。Linux 發行包也附有[授權全文](assets/jetbrains-mono/OFL.txt)。
 
 ## 圖形設定
 
