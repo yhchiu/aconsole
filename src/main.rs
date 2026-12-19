@@ -12,6 +12,7 @@ mod dialog;
 mod find;
 mod frame;
 mod geometry;
+mod icon;
 mod link;
 #[cfg(target_os = "linux")]
 mod linux_display;
@@ -1445,14 +1446,10 @@ impl ApplicationHandler<()> for App {
             self.cell.0 * self.size.0 as u32 + w,
             self.cell.1 * self.size.1 as u32 + h,
         );
-        let w = Arc::new(
-            el.create_window(
-                Window::default_attributes()
-                    .with_decorations(!self.c.window.hide_title_bar)
-                    .with_inner_size(ext),
-            )
-            .expect("window"),
-        );
+        let attrs = icon::attributes()
+            .with_decorations(!self.c.window.hide_title_bar)
+            .with_inner_size(ext);
+        let w = Arc::new(el.create_window(attrs).expect("window"));
         w.set_ime_allowed(true);
         self.restore(&w);
         self.scale(w.scale_factor() as f32);

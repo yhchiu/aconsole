@@ -174,7 +174,7 @@ impl ApplicationHandler for Host {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         self.suspended = false;
         if self.window.is_none() {
-            let attrs = Window::default_attributes()
+            let attrs = crate::icon::attributes()
                 .with_title(self.title())
                 .with_inner_size(LogicalSize::new(960., 620.));
             let window = Arc::new(el.create_window(attrs).expect("settings window"));
