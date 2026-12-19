@@ -1228,6 +1228,7 @@ impl App {
             dpi: self.dpi,
             fonts: &mut fonts,
             font: &self.c.font,
+            lang: self.lang,
         };
         let t = &self.tabs[self.index];
         let term = &t.screen.term;

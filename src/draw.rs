@@ -1,5 +1,6 @@
 use aconsole::config::{self, Font};
-use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
+use aconsole::lang::Lang;
+use cosmic_text::{Buffer, Color, FontSystem, Metrics, SwashCache};
 use std::collections::HashMap;
 
 mod fonts;
@@ -158,6 +159,7 @@ pub struct Canvas<'a> {
     pub dpi: f32,
     pub fonts: &'a mut Fonts,
     pub font: &'a Font,
+    pub lang: Lang,
 }
 impl Canvas<'_> {
     fn channels(&self, [r, g, b]: Rgb) -> Rgb {
@@ -335,22 +337,7 @@ impl Canvas<'_> {
             let size = (self.font.size * self.dpi * 4. / 3.).clamp(5., 160.);
             let mut b = Buffer::new(fs, Metrics::new(size, self.ch as f32));
             b.set_size(fs, Some(self.width as f32), Some(self.ch as f32));
-            let attrs = Attrs::new().weight(if bold { Weight::BOLD } else { Weight::NORMAL });
-            for name in self
-                .font
-                .family
-                .iter()
-                .map(|s| Family::Name(s))
-                .chain([Family::Monospace])
-                .chain(self.font.fallback.iter().map(|s| Family::Name(s)))
-            {
-                b.set_text(fs, &key.0, &attrs.clone().family(name), Shaping::Advanced);
-                if b.layout_runs()
-                    .all(|r| r.glyphs.iter().all(|g| g.glyph_id != 0))
-                {
-                    break;
-                }
-            }
+            fonts::shape(fs, &mut b, self.font, self.lang, &key.0, bold);
             let mut dots = vec![];
             b.draw(
                 fs,
@@ -444,6 +431,7 @@ fn clipped_fill_preserves_neighbouring_pixels_and_row_stride() {
             ch: 1,
             dpi: 1.0,
             font: &config.font,
+            lang: Lang(false),
             fonts: &mut Fonts::default(),
         };
         canvas.rect(2, 1, u32::MAX, u32::MAX, [1, 2, 3]);
@@ -471,6 +459,7 @@ fn dib_and_texture_colors_agree_after_blending() {
             ch: 1,
             dpi: 1.0,
             font: &config.font,
+            lang: Lang(false),
             fonts: &mut fonts,
         };
         canvas.rect(0, 0, 2, 1, [21, 36, 55]);
@@ -631,6 +620,7 @@ fn cache_eviction_repaints_wide_glyphs() {
             ch: 24,
             dpi: 1.,
             font: &config.font,
+            lang: Lang(true),
             fonts: &mut fonts,
         };
         canvas.rect(0, 0, 64, 32, [21, 36, 55]);
