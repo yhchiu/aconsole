@@ -13,13 +13,15 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/check"
 install -m 755 "$bin" "$stage/aconsole"
 plan=docs/plans/20261215_aconsole
+license=assets/jetbrains-mono/OFL.txt
 tar --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-0}" \
-    -czf "$stage/$archive" README.md examples/aconsole.toml \
+    -czf "$stage/$archive" README.md examples/aconsole.toml "$license" \
     "$plan/plan.md" "$plan/spec.md" "$plan/acceptance.md" "$plan/verification.md" \
     -C "$stage" aconsole
 tar -xzf "$stage/$archive" -C "$stage/check"
 test -x "$stage/check/aconsole"
 cmp "$bin" "$stage/check/aconsole"
+cmp "$license" "$stage/check/$license"
 sh tools/check-linux-abi.sh "$stage/check/aconsole"
 (cd "$stage" && sha256sum aconsole "$archive") >"$stage/SHA256SUMS"
 if [ -f "$dist/SHA256SUMS" ]; then

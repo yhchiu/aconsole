@@ -1580,6 +1580,10 @@ impl ApplicationHandler<()> for App {
 mod probe;
 
 fn main() {
+    if std::env::args_os().skip(1).eq(["--font-license"]) {
+        print!("{}", include_str!("../assets/jetbrains-mono/OFL.txt"));
+        return;
+    }
     #[cfg(feature = "perf-probes")]
     if let Ok(mode) = std::env::var("ACONSOLE_PROBE") {
         return probe::run(&mode);
