@@ -267,14 +267,9 @@ impl App {
         let (cw, ch) = (c.cw, c.ch);
         let Rect(x, y, w, h) = bar.area;
         c.rect(x, y, w, h, th.bar);
-        // A hairline separates the bar from the terminal.
         let line = self.px(1.).max(1);
-        match self.c.tabs.position.as_str() {
-            "left" => c.rect(x + w - line, y, line, h, th.border),
-            "right" => c.rect(x, y, line, h, th.border),
-            "bottom" => c.rect(x, y, w, line, th.border),
-            _ => c.rect(x, y + h - line, w, line, th.border),
-        }
+        let stripe = self.px(3.).max(2);
+        let mut active_slot = None;
         let hover = self.hover_hit;
         let dragging = self.drag.as_ref().is_some_and(|d| d.moved);
         let icon = (ch * 9 / 20).max(5);
@@ -352,16 +347,10 @@ impl App {
                 Hit::Tab(i) => {
                     let active = i == self.index;
                     if active {
-                        c.rect(x, y, w, h, th.bg);
-                        let a = self.px(2.).max(2);
-                        match self.c.tabs.position.as_str() {
-                            "left" => c.rect(x, y, a, h, th.accent),
-                            "right" => c.rect(x + w - a, y, a, h, th.accent),
-                            "bottom" => c.rect(x, y + h - a, w, a, th.accent),
-                            _ => c.rect(x, y, w, a, th.accent),
-                        }
+                        active_slot = Some(r);
+                        c.rect(x, y, w, h, mix(th.bar, th.accent, 0.3));
                     } else if hovered {
-                        c.rect(x, y, w, h, th.hover)
+                        pill(c, th.hover)
                     } else if !bar.vertical {
                         // A short divider between inactive tabs.
                         c.rect(x + w - line, y + h / 4, line, h / 2, th.border)
@@ -373,20 +362,29 @@ impl App {
                             c.rect(x, y, 3, h, th.accent)
                         }
                     }
-                    let stripe = self.px(3.).max(2);
+                    let mut left = x + cw;
                     if self.tabs[i].color != 0 {
-                        let s = if active { 0 } else { h / 5 };
+                        // Leave a gap between the tab color and the active edge.
+                        let gap = self.px(2.);
+                        let color_x = x
+                            + stripe
+                            + if self.c.tabs.position == "right" {
+                                gap
+                            } else {
+                                0
+                            };
+                        let inset_y = stripe + if active { gap } else { h / 5 };
                         c.round(
-                            x + self.px(3.),
-                            y + s + self.px(3.),
+                            color_x,
+                            y + inset_y,
                             stripe,
-                            h.saturating_sub(2 * s + 2 * self.px(3.)),
+                            h.saturating_sub(2 * inset_y),
                             stripe / 2,
                             dialog::COLORS[self.tabs[i].color],
-                        )
+                        );
+                        left = left.max(color_x + stripe + gap);
                     }
                     let close = close_zone(r, cw).filter(|_| active || hovered);
-                    let left = x + cw;
                     let right = close.map_or(x + w - cw / 2, |z| z.0);
                     let mut room = right.saturating_sub(left) / cw;
                     let mut tx = left;
@@ -419,7 +417,7 @@ impl App {
                                 s,
                                 s,
                                 self.px(4.),
-                                th.hover,
+                                mix(th.hover, th.fg, 0.12),
                             )
                         }
                         c.cross(
@@ -431,6 +429,21 @@ impl App {
                     }
                 }
             }
+        }
+        // Paint the seam last so no slot can interrupt it. The active marker
+        // replaces its segment of the hairline on the terminal-facing side.
+        let mut edge = |Rect(x, y, w, h), thickness: u32, color| {
+            let d = thickness.min(if bar.vertical { w } else { h });
+            match self.c.tabs.position.as_str() {
+                "left" => c.rect(x + w - d, y, d, h, color),
+                "right" => c.rect(x, y, d, h, color),
+                "bottom" => c.rect(x, y, w, d, color),
+                _ => c.rect(x, y + h - d, w, d, color),
+            }
+        };
+        edge(bar.area, line, th.border);
+        if let Some(r) = active_slot {
+            edge(r, stripe, th.accent);
         }
     }
 }
@@ -578,6 +591,72 @@ fn close_zone_only_on_wide_tabs() {
     assert!(close_zone(Rect(0, 0, 60, 20), 10).is_none());
     let z = close_zone(Rect(100, 0, 200, 30), 10).unwrap();
     assert!(z.0 + z.2 <= 300 && z.0 > 200);
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn active_tab_and_hover_share_a_continuous_terminal_edge() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    app.tabs.push(Tab::spawn(
+        &app.c,
+        app.size,
+        app.wake.clone(),
+        String::new(),
+        portable_pty::CommandBuilder::new("/bin/cat"),
+    ));
+    app.extent = PhysicalSize::new(880, 420);
+    let mut frame = vec![0; 880 * 420 * 4];
+    app.tabs[0].color = 1;
+    for side in ["top", "bottom", "left", "right"] {
+        app.c.tabs.position = side.into();
+        for scale in [1, 2] {
+            app.dpi = scale as f32;
+            app.cell = metrics(&app.c.font, app.dpi);
+            app.fonts.clear();
+            let bar = app.bar();
+            let Rect(x, y, w, h) = bar.slots[0].1;
+            let Rect(hx, hy, hw, hh) = bar.slots[1].1;
+            app.pointer = (hx + hw / 2, hy + hh / 2);
+            app.hover_bar();
+            for scheme in aconsole::scheme::SCHEMES {
+                app.c.colors = scheme.colors;
+                let th = app.theme();
+                app.paint(&mut frame, false);
+                let pixel = |x, y| {
+                    let i = ((y * app.extent.width + x) * 4) as usize;
+                    &frame[i..i + 3]
+                };
+                let fill = mix(th.bar, th.accent, 0.3);
+                assert_eq!(pixel(x + w / 2, y + h / 2), fill);
+                assert_eq!(pixel(hx + hw / 2, hy + hh / 2), th.hover);
+                assert_eq!(pixel(hx + hw / 2, hy + 3 * scale), th.bar);
+                assert_eq!(pixel(hx + 2 * scale, hy + 4 * scale), th.bar);
+
+                // Walk the whole seam, including the hovered tab and buttons.
+                let edge = |p, depth| match side {
+                    "left" => pixel(x + w - 1 - depth, p),
+                    "right" => pixel(x + depth, p),
+                    "bottom" => pixel(p, y + depth),
+                    _ => pixel(p, y + h - 1 - depth),
+                };
+                let (active, total) = if bar.vertical {
+                    (h, bar.area.3)
+                } else {
+                    (w, bar.area.2)
+                };
+                for p in 0..total {
+                    assert_eq!(edge(p, 0), if p < active { th.accent } else { th.border });
+                }
+                assert_eq!(edge(active / 2, 3 * scale - 1), th.accent);
+                assert_eq!(edge(active / 2, 3 * scale), fill);
+                assert_eq!(edge(active + active / 2, scale - 1), th.border);
+                assert_eq!(edge(active + active / 2, scale), th.bar);
+                if side == "right" {
+                    assert_eq!(pixel(x + 6 * scale, y + h / 2), dialog::COLORS[1]);
+                }
+            }
+        }
+    }
 }
 #[test]
 fn order() {

@@ -87,7 +87,11 @@ cargo run --locked --release
 
 點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單面板。面板依分頁、編輯、檢視、設定、說明分組，右側顯示快捷鍵，已開啟的狀態會打勾；上下鍵移動，左右鍵跳到上一組或下一組，帶 › 的項目按右鍵或 Enter 展開子選單，Esc 或左鍵返回。「縮放」列可直接點 − 與 +，點百分比還原。開啟「常駐選單列」時，Ctrl+Shift+M 改為開啟選單列的「檔案」。垂直分頁列的 ☰ 固定在最下方。
 
-Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。滑鼠移到分頁上會出現 ×，點它或用中鍵點分頁即可關閉該分頁。分頁寬度會隨數量縮放，放不下時分頁列右側顯示 ‹ N ›，點左半或右半捲動。介面配色取自終端機配色，淺色主題也適用；想個別指定時可在 `[ui.colors]` 設定 bar、raised、border、hover、muted、faint、accent、selection、mark、ok、warn、danger，沒設定的照 `[colors]` 推算，存檔後即時生效。
+Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。也可以點分頁上的 × 或用中鍵點分頁來關閉。分頁寬度會隨數量縮放，放不下時分頁列右側顯示 ‹ N ›，點左半或右半捲動。
+
+目前分頁的底色混入 30% 的強調色，靠近終端區的分隔線在該頁加粗並顯示強調色。滑鼠停在其他分頁時，該頁會顯示內縮的圓角背景和 ×，目前分頁的標記保持不變。
+
+介面配色取自終端機配色，淺色主題也適用。想個別指定時可在 `[ui.colors]` 設定 bar、raised、border、hover、muted、faint、accent、selection、mark、ok、warn、danger，沒設定的照 `[colors]` 推算，存檔後即時生效。
 
 終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若已設定 `mouse.right_click = "paste"`，右鍵仍會貼上，Ctrl+Shift+右鍵則開啟選單。前景程式啟用滑鼠回報時，按住 Shift 再點右鍵可使用本機設定。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
 
