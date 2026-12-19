@@ -122,7 +122,7 @@ impl App {
         let blocked = self.recovery.blocked();
         self.recovery.fail(fault);
         if !blocked && self.recovery.blocked() {
-            self.cancel_input();
+            self.cancel_window_input();
             // Discard egui's queued events and pointer capture with its input
             // state. The editable Form lives outside the graphics context.
             self.reset_settings_gpu();

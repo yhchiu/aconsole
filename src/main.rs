@@ -245,9 +245,13 @@ impl App {
             w.set_ime_allowed(true)
         }
     }
+    fn cancel_window_input(&mut self) {
+        self.mods = Mods::empty();
+        self.cancel_input();
+    }
     fn cancel_input(&mut self) {
         self.release_mouse();
-        self.mods = Mods::empty();
+        // ModifiersChanged tracks the window. Only key repeats belong to the old tab.
         self.held.clear();
         self.hover = None;
         self.read = None;
@@ -277,7 +281,7 @@ impl App {
         if focused {
             self.remember();
         } else {
-            self.cancel_input();
+            self.cancel_window_input();
         }
         if changed && self.settings.is_none() {
             self.focus(focused);
@@ -1806,6 +1810,42 @@ mod input_tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn held_modifiers_survive_tab_switches_and_shell_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        for _ in 0..2 {
+            let mut command = portable_pty::CommandBuilder::new("/bin/sh");
+            command.args(["-c", "read line || exit 0"]);
+            app.tabs.push(Tab::spawn(
+                &app.c,
+                app.size,
+                app.wake.clone(),
+                String::new(),
+                command,
+            ));
+        }
+        app.activate(2);
+        app.dispatch(WindowEvent::ModifiersChanged(Mods::ALT.into()));
+        for (index, digit) in ["1", "2", "3"].iter().enumerate() {
+            app.key(digit, digit);
+            assert_eq!(app.index, index);
+        }
+
+        app.dispatch(WindowEvent::ModifiersChanged(Mods::CONTROL.into()));
+        let d = winit::keyboard::KeyCode::KeyD.into();
+        for remaining in [2, 1] {
+            assert!(app.accept_key(d, true, false));
+            app.key("d", "d");
+            app.pump_until(|a| a.tabs.len() == remaining);
+            assert!(!app.accept_key(d, true, true));
+            assert!(app.accept_key(d, false, false));
+        }
+        app.dispatch(WindowEvent::ModifiersChanged(Mods::empty().into()));
+        app.key("d", "d");
+        received(&dir, b"d");
     }
 
     #[test]
