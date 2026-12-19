@@ -39,10 +39,12 @@ pub struct Ui {
     #[serde(default)]
     pub colors: UiColors,
 }
-/// Optional interface colors from `[ui.colors]`; anything left out follows `[colors]`.
+/// Interface overrides for the selected scheme, independent of terminal colors.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct UiColors {
+    pub foreground: Option<[u8; 3]>,
+    pub background: Option<[u8; 3]>,
     pub bar: Option<[u8; 3]>,
     pub raised: Option<[u8; 3]>,
     pub border: Option<[u8; 3]>,
@@ -274,10 +276,9 @@ impl Config {
             .get("ui")
             .and_then(|u| u.get("theme"))
             .and_then(Value::as_str)
-            .and_then(crate::scheme::get)
-            .or_else(|| crate::scheme::get(crate::scheme::DEFAULT))
-            .ok_or("ui.theme")?;
-        let colors = Value::try_from(theme.colors).map_err(|e| e.to_string())?;
+            .unwrap_or(crate::scheme::DEFAULT);
+        let colors = Value::try_from(crate::scheme::get_or_default(theme).colors)
+            .map_err(|e| e.to_string())?;
         v.as_table_mut()
             .ok_or("defaults")?
             .insert("colors".into(), colors);
@@ -497,7 +498,9 @@ fn validate() {
         "[font]\nsize=false",
         "[keys]\nsearch='shift+CTRL+c'",
         "[scrollback]\nmax_mib_total=0",
-        "[ui.colors]\nbackground=[0,0,0]",
+        "[ui.colors]\nunknown=[0,0,0]",
+        "[ui.colors]\nforeground=[255,255]",
+        "[ui.colors]\nbackground=[0,0,-1]",
         "[ui.colors]\naccent=[256,0,0]",
         "[ui.colors]\naccent='blue'",
     ] {

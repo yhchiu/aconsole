@@ -15,7 +15,7 @@ struct Graphics {
     renderer: Renderer,
     theme: Option<Theme>,
 }
-/// Settings page colors that follow the terminal palette.
+/// Use the same interface colors as the tabs, menus and dialogs.
 fn apply_theme(ctx: &egui::Context, t: &Theme) {
     use egui::{Color32, Stroke};
     let c = |v: Rgb| Color32::from_rgb(v[0], v[1], v[2]);

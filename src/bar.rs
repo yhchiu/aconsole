@@ -130,7 +130,7 @@ impl App {
         (v * self.dpi).round() as u32
     }
     pub fn theme(&self) -> Theme {
-        Theme::new(&self.c.colors, &self.c.ui.colors)
+        Theme::new(&self.c.ui)
     }
     fn sizes(&self) -> Sizes {
         let (cw, ch) = self.cell;
@@ -607,6 +607,8 @@ fn active_tab_and_hover_share_a_continuous_terminal_edge() {
     app.extent = PhysicalSize::new(880, 420);
     let mut frame = vec![0; 880 * 420 * 4];
     app.tabs[0].color = 1;
+    // Keep the terminal black on every interface scheme.
+    app.c.colors = aconsole::scheme::get("high-contrast-dark").unwrap().colors;
     for side in ["top", "bottom", "left", "right"] {
         app.c.tabs.position = side.into();
         for scale in [1, 2] {
@@ -619,13 +621,18 @@ fn active_tab_and_hover_share_a_continuous_terminal_edge() {
             app.pointer = (hx + hw / 2, hy + hh / 2);
             app.hover_bar();
             for scheme in aconsole::scheme::SCHEMES {
-                app.c.colors = scheme.colors;
+                app.c.ui.theme = scheme.id.into();
                 let th = app.theme();
+                assert_eq!(th.bg, scheme.colors.background);
+                assert_eq!(th.fg, scheme.colors.foreground);
+                assert_eq!(th.accent, scheme.colors.ansi[4]);
                 app.paint(&mut frame, false);
                 let pixel = |x, y| {
                     let i = ((y * app.extent.width + x) * 4) as usize;
                     &frame[i..i + 3]
                 };
+                let (ox, oy, _, _) = app.margins();
+                assert_eq!(pixel(ox + app.cell.0, oy), [0; 3]);
                 let fill = mix(th.bar, th.accent, 0.3);
                 assert_eq!(pixel(x + w / 2, y + h / 2), fill);
                 assert_eq!(pixel(hx + hw / 2, hy + hh / 2), th.hover);

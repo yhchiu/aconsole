@@ -5,8 +5,10 @@ show_menu_bar = false
 # Light: aconsole-light, paper, high-contrast-light.
 theme = "aconsole-dark"
 
-# Interface colors follow [colors] unless set here. Each entry is optional, [r, g, b].
+# Interface and terminal colors inherit ui.theme independently. Each RGB entry is optional.
 # [ui.colors]
+# foreground = [222, 230, 239] # interface text
+# background = [19, 24, 32]    # base for interface surfaces and light/dark mode
 # bar = [14, 17, 23]        # tab bar and menu bar
 # raised = [37, 43, 51]     # menus, dialogs, find box, statistics panel
 # border = [60, 65, 73]     # outlines and dividers
@@ -127,7 +129,7 @@ max_lines_per_tab = 10000
 max_mib_per_tab = 32
 max_mib_total = 128
 
-# Entries here override the scheme chosen in ui.theme; leave them out to use it as is.
+# These overrides apply only to the terminal. Omitted entries follow ui.theme.
 # [colors]
 # foreground = [222, 230, 239]
 # background = [19, 24, 32]

@@ -103,6 +103,8 @@ const PAGES: &[(&str, &str, &[Field])] = &[
             ("colors.background", "Background", "背景"),
             ("colors.selection", "Selection", "選取範圍"),
             ("colors.ansi", "ANSI palette", "ANSI 色盤"),
+            ("ui.colors.foreground", "Text", "文字"),
+            ("ui.colors.background", "Background", "背景"),
             ("ui.colors.bar", "Tab bar and menu bar", "分頁列與選單列"),
             ("ui.colors.raised", "Menus and dialogs", "選單與對話框"),
             ("ui.colors.border", "Borders and dividers", "邊框與分隔線"),
@@ -453,8 +455,8 @@ impl Form {
             0 => {
                 note(
                     ui,
-                    "A scheme sets the terminal colors and the interface colors together.",
-                    "配色方案同時套用到終端機與介面。",
+                    "The scheme provides defaults for the terminal and interface. Customize each in its own tab.",
+                    "配色方案提供終端機與介面的預設顏色。兩者可分別自訂，互不影響。",
                 );
                 self.row(ui, &["ui", "theme"], l.tr("Color scheme", "配色方案"), l);
                 self.scheme_cards(ui, l);
@@ -463,8 +465,8 @@ impl Form {
             1 => {
                 note(
                     ui,
-                    "Colors set here replace the scheme's terminal colors. Reset returns one to the scheme.",
-                    "這裡的顏色會覆寫配色方案的終端機顏色，按「重設」可改回方案的顏色。",
+                    "These colors apply only to the terminal. Reset restores the scheme color.",
+                    "這裡的顏色只套用到終端機。按「重設」可改回方案的顏色。",
                 );
                 self.custom_terminal_note(ui, l);
                 for (key, en, zh) in fields.iter().filter(|f| f.0.starts_with("colors.")) {
@@ -475,8 +477,8 @@ impl Form {
             _ => {
                 note(
                     ui,
-                    "Interface colors follow the terminal colors unless set here.",
-                    "介面顏色預設由終端機配色推算，也可以在這裡個別指定。",
+                    "Automatic colors follow the scheme and interface text and background. The interface background determines light or dark mode.",
+                    "自動色彩依配色方案與介面文字、背景推算。介面背景決定深淺色模式。",
                 );
                 self.interface_colors(ui, fields, l);
             }
@@ -506,14 +508,15 @@ impl Form {
             }
         });
     }
-    /// Every built-in scheme as a small preview; a click picks it.
-    fn scheme_cards(&mut self, ui: &mut Ui, l: Lang) {
-        let current = self
-            .draft()
+    fn scheme_id(&self) -> &str {
+        self.draft()
             .get(&["ui", "theme"])
             .and_then(Value::as_str)
             .unwrap_or(scheme::DEFAULT)
-            .to_owned();
+    }
+    /// Every built-in scheme as a small preview; a click picks it.
+    fn scheme_cards(&mut self, ui: &mut Ui, l: Lang) {
+        let current = self.scheme_id();
         let mut pick = None;
         egui::Grid::new("schemes")
             .spacing([12., 12.])
@@ -534,15 +537,23 @@ impl Form {
             self.edit(&["ui", "theme"], Some(id.into()));
         }
     }
-    /// The [ui.colors] entries: a set color with a way back to automatic, or the
-    /// color worked out from the terminal colors.
+    /// A malformed override should not hide other swatches while editing.
+    fn ui_color(&self, name: &str) -> Option<Rgb> {
+        self.draft()
+            .get(&["ui", "colors", name])?
+            .clone()
+            .try_into()
+            .ok()
+    }
+    fn automatic_colors(&self) -> Theme {
+        Theme::automatic(
+            self.scheme_id(),
+            self.ui_color("foreground"),
+            self.ui_color("background"),
+        )
+    }
     fn interface_colors(&mut self, ui: &mut Ui, fields: &[Field], l: Lang) {
-        let auto = self
-            .draft()
-            .get(&["colors"])
-            .cloned()
-            .and_then(|v| v.try_into::<config::Colors>().ok())
-            .map(|c| Theme::new(&c, &config::UiColors::default()));
+        let auto = self.automatic_colors();
         let mut edits = vec![];
         egui::Grid::new("ui-colors")
             .num_columns(3)
@@ -551,18 +562,13 @@ impl Form {
                 for (key, en, zh) in fields.iter().filter(|f| f.0.starts_with("ui.colors.")) {
                     let name = &key["ui.colors.".len()..];
                     ui.label(l.tr(en, zh)).on_hover_text(*key);
-                    let set = self
-                        .draft()
-                        .get(&["ui", "colors", name])
-                        .cloned()
-                        .and_then(|v| v.try_into::<[u8; 3]>().ok());
-                    let mut rgb = set
-                        .or_else(|| auto.as_ref().map(|t| theme_color(t, name)))
-                        .unwrap_or_default();
+                    let mut rgb = self
+                        .ui_color(name)
+                        .unwrap_or_else(|| theme_color(&auto, name));
                     if ui.color_edit_button_srgb(&mut rgb).changed() {
                         edits.push((name, Some(rgb)));
                     }
-                    if set.is_some() {
+                    if self.draft().overridden(&["ui", "colors", name]) {
                         if ui.small_button(l.tr("Back to auto", "改回自動")).clicked() {
                             edits.push((name, None));
                         }
@@ -876,6 +882,8 @@ fn option_label(v: &str, l: Lang) -> String {
 }
 fn theme_color(t: &Theme, name: &str) -> [u8; 3] {
     match name {
+        "foreground" => t.fg,
+        "background" => t.bg,
         "bar" => t.bar,
         "raised" => t.raised,
         "border" => t.border,
@@ -887,7 +895,8 @@ fn theme_color(t: &Theme, name: &str) -> [u8; 3] {
         "mark" => t.mark,
         "ok" => t.ok,
         "warn" => t.warn,
-        _ => t.danger,
+        "danger" => t.danger,
+        _ => unreachable!("unknown interface color {name}"),
     }
 }
 fn scheme_card(ui: &mut Ui, s: &scheme::Scheme, selected: bool, l: Lang) -> egui::Response {
@@ -1109,6 +1118,54 @@ mod tests {
             }
         }
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn interface_swatches_follow_draft_edits_and_reset_to_the_current_scheme() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "[colors]\nforeground=[255,255,255]\nbackground=[0,0,0]",
+        )
+        .unwrap();
+        let mut form = Form::new(&path);
+        form.edit(&["ui", "theme"], Some("aconsole-light".into()));
+        let light = form.automatic_colors();
+        let palette = scheme::get("aconsole-light").unwrap().colors;
+        assert_eq!(theme_color(&light, "foreground"), palette.foreground);
+        assert_eq!(theme_color(&light, "background"), palette.background);
+        assert!(!light.dark);
+
+        form.set_ui_color("foreground", Some([220; 3]));
+        form.set_ui_color("background", Some([30; 3]));
+        let custom = form.automatic_colors();
+        assert!(custom.dark);
+        assert_eq!(custom.border, mix([30; 3], [220; 3], 0.2));
+        form.edit(&["ui", "colors", "accent"], Some("invalid".into()));
+        assert!(form.validation.is_some());
+        assert_eq!(form.automatic_colors(), custom);
+        assert!(form.save(Lang(true)).is_none());
+        form.set_ui_color("accent", None);
+        let saved = form.save(Lang(true)).unwrap();
+        assert_eq!(Theme::new(&saved.ui), custom);
+        assert_eq!(
+            (saved.colors.foreground, saved.colors.background),
+            ([255; 3], [0; 3])
+        );
+
+        let mut form = Form::new(&path);
+        form.edit(&["ui", "theme"], Some("paper".into()));
+        form.set_ui_color("foreground", None);
+        let paper = scheme::get("paper").unwrap().colors;
+        let partial = form.automatic_colors();
+        assert_eq!((partial.fg, partial.bg), (paper.foreground, [30; 3]));
+        form.set_ui_color("background", None);
+        let reset = form.save(Lang(true)).unwrap();
+        assert_eq!(reset.ui.colors, config::UiColors::default());
+        assert_eq!(Theme::new(&reset.ui).bg, paper.background);
+        assert_eq!(reset.colors.background, [0; 3]);
+        assert!(!form.draft().overridden(&["ui", "colors"]));
     }
 
     #[test]

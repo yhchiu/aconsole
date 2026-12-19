@@ -202,6 +202,12 @@ pub fn get(id: &str) -> Option<&'static Scheme> {
     SCHEMES.iter().find(|s| s.id == id)
 }
 
+/// Drafts can reference an invalid scheme until the user fixes it.
+/// Configuration validation still rejects unknown IDs on load and save.
+pub fn get_or_default(id: &str) -> &'static Scheme {
+    get(id).unwrap_or_else(|| get(DEFAULT).expect("built-in default scheme"))
+}
+
 #[test]
 fn schemes() {
     assert_eq!(IDS.len(), SCHEMES.len());

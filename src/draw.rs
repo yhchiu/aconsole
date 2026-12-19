@@ -7,8 +7,7 @@ mod fonts;
 pub(crate) use fonts::DEFAULT_FAMILY;
 pub type Rgb = [u8; 3];
 
-/// Interface colors derived from the configured terminal palette, so tabs,
-/// menus, dialogs and overlays follow light and dark themes alike.
+/// Interface colors derived from the selected scheme and interface overrides.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub bg: Rgb,
@@ -34,11 +33,13 @@ pub fn luma(c: Rgb) -> f32 {
     (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.
 }
 impl Theme {
-    pub fn new(c: &config::Colors, o: &config::UiColors) -> Self {
-        let (bg, fg) = (c.background, c.foreground);
+    pub fn automatic(scheme: &str, foreground: Option<Rgb>, background: Option<Rgb>) -> Self {
+        let c = &aconsole::scheme::get_or_default(scheme).colors;
+        let bg = background.unwrap_or(c.background);
+        let fg = foreground.unwrap_or(c.foreground);
         let dark = luma(bg) < 0.5;
         let warn = c.ansi[3];
-        let t = Self {
+        Self {
             bg,
             fg,
             bar: if dark {
@@ -62,7 +63,11 @@ impl Theme {
             warn,
             danger: c.ansi[1],
             dark,
-        };
+        }
+    }
+    pub fn new(ui: &config::Ui) -> Self {
+        let o = &ui.colors;
+        let t = Self::automatic(&ui.theme, o.foreground, o.background);
         Self {
             bar: o.bar.unwrap_or(t.bar),
             raised: o.raised.unwrap_or(t.raised),
@@ -381,24 +386,36 @@ impl Canvas<'_> {
     }
 }
 #[test]
-fn theme_follows_palette() {
-    let mut c = aconsole::config::Config::safe().colors;
-    let none = aconsole::config::UiColors::default();
-    let dark = Theme::new(&c, &none);
+fn light_interface_ignores_terminal_overrides() {
+    let base = "[ui]\ntheme='aconsole-light'";
+    let light = Theme::new(&config::Config::parse(base).unwrap().ui);
+    let terminal = aconsole::scheme::get("high-contrast-dark").unwrap().colors;
+    let overrides = toml::to_string(&terminal).unwrap();
+    let c = config::Config::parse(&format!("{base}\n[colors]\n{overrides}")).unwrap();
+    assert_eq!(c.colors, terminal);
+    assert_eq!(Theme::new(&c.ui), light);
+    assert!(!light.dark);
+}
+#[test]
+fn interface_overrides_drive_automatic_colors_and_mode() {
+    let mut ui = config::Config::safe().ui;
+    let dark = Theme::new(&ui);
     assert!(dark.dark && luma(dark.raised) > luma(dark.bg));
-    c.background = [250, 250, 250];
-    c.foreground = [30, 30, 30];
-    let light = Theme::new(&c, &none);
+    ui.colors.background = Some([250; 3]);
+    ui.colors.foreground = Some([30; 3]);
+    let light = Theme::new(&ui);
     assert!(!light.dark && luma(light.muted) < luma(light.bg));
-    let o = aconsole::config::UiColors {
-        bar: Some([1, 2, 3]),
-        accent: Some([200, 100, 0]),
-        ..none
-    };
-    let custom = Theme::new(&c, &o);
+    assert_eq!(light.bar, mix([250; 3], [30; 3], 0.07));
+    assert_eq!(light.accent, dark.accent);
+    ui.colors.bar = Some([1, 2, 3]);
+    ui.colors.accent = Some([200, 100, 0]);
+    let custom = Theme::new(&ui);
     assert_eq!((custom.bar, custom.accent), ([1, 2, 3], [200, 100, 0]));
     assert_eq!(custom.raised, light.raised);
     assert_eq!(custom.danger, light.danger);
+}
+#[test]
+fn ellipsis_fits_cell_width() {
     assert_eq!(ellipsize("abcdef", 4), "abc…");
     assert_eq!(ellipsize("繁體中文", 5), "繁體…");
     assert_eq!(ellipsize("ab", 4), "ab");
