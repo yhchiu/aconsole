@@ -224,6 +224,33 @@ def cycle_samples(samples, cycles):
     return clean
 
 
+def idle_result(probe, env, metrics, editor):
+    from probes import IDLE_PROBES
+
+    require(probe in IDLE_PROBES and env.get("exclusive") is True, "samples")
+    expected = {"private", "cpu", "echo"}
+    expected.add("swap" if env["system"] == "linux" else "working_set")
+    items = clean_metrics(metrics)
+    require(
+        {m["name"] for m in items} == expected
+        and all(m["eligible"] and m["value"] >= 0 for m in items)
+        and all(m["value"] > 0 for m in items if m["name"] == "private"),
+        "samples",
+    )
+    if probe.startswith("settings"):
+        # Sample counts, then MiB before opening and while the editor is visible.
+        require(
+            len(editor) == 7
+            and all(finite(v) and v > 0 for v in editor)
+            and editor[:2] == [10, 30]
+            and max(editor[3:5]) <= editor[5] <= editor[6],
+            "samples",
+        )
+    else:
+        require(editor == [], "samples")
+    return dict(metrics=items, editor=editor)
+
+
 def public(raw):
     require(isinstance(raw, dict), "incomplete")
     case = raw.get("case")
@@ -386,6 +413,21 @@ def public(raw):
         row["environment"] = environment(raw["environment"])
         if row["environment"]["desktop"] == "console" and case == "benchmark":
             row["roles"].pop("viewer", None)
+    if "idle" in raw:
+        require(
+            case == "benchmark"
+            and row["reason"] == "samples"
+            and "environment" in row
+            and "metrics" not in raw,
+            "samples",
+        )
+        row["probe"] = raw.get("probe")
+        row["idle"] = idle_result(
+            row["probe"],
+            row["environment"],
+            raw["idle"]["metrics"],
+            raw["idle"]["editor"],
+        )
     if "metrics" in raw:
         row["metrics"] = clean_metrics(raw["metrics"])
     if case in ("benchmark", "steady", "rotate") and (
@@ -557,6 +599,23 @@ def render(rows):
             md.append(" → ".join(f"{x}×{y}" for x, y in r["grids"]))
         if "environment" in r:
             md.append(" · ".join(f"{k}={v}" for k, v in r["environment"].items()))
+        if "idle" in r:
+            md.append(f"單項量測 {r['probe']}，未涵蓋整套 benchmark。")
+            editor = r["idle"]["editor"]
+            if editor:
+                md.extend(
+                    [
+                        "",
+                        "|開啟前 MiB|開啟時終端 MiB|設定 MiB|合計中位 MiB|合計觀測峰值 MiB|",
+                        "|---:|---:|---:|---:|---:|",
+                        "|" + "|".join(f"{v:.3f}" for v in editor[2:]) + "|",
+                    ]
+                )
+            md.extend(["", "|測項|筆數|數值|判定|", "|---|---:|---:|---|"])
+            for m in r["idle"]["metrics"]:
+                md.append(
+                    f"|{m['name']}|{m['n']}|{m['value']:.3f} {m['unit']}|{m['spec']}|"
+                )
         if "rebuild" in r:
             md.extend(
                 [

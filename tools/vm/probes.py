@@ -2,6 +2,8 @@
 
 from common import require
 
+IDLE_PROBES = ("idle", "idle-bar", "settings", "settings-bar")
+
 # Name, number of background pages, lines per second per page.
 BACKGROUND = {
     "single": (0, 0),

@@ -10,6 +10,51 @@ from report import public, render
 
 
 class Measure(TestCase):
+    def test_single_desktop_keeps_only_complete_isolated_measurements(self):
+        for platform, extra in (("linux", "swap"), ("windows", "working_set")):
+            adapter = "X11" if platform == "linux" else "Gdi"
+            lines = [
+                f"env {adapter} Cpu 1600 1200 2404",
+                "stat private 300 70",
+                "stat cpu 300 0.5",
+                f"stat {extra} 300 4",
+                "stat echo 1000 12.3",
+            ]
+            editor = "editor 10 30 68 69 110 178 180"
+            for probe in ("settings", "settings-bar", "idle", "idle-bar"):
+                arguments(
+                    [
+                        "test",
+                        "benchmark",
+                        "--platform",
+                        platform,
+                        "--probe",
+                        probe,
+                        "--dry-run",
+                    ]
+                )
+                records = lines + ([editor] if probe.startswith("settings") else [])
+                row = decode(records, "benchmark", platform, False, True, probe)
+                out = public(row)
+                self.assertEqual(out["reason"], "samples")
+                self.assertEqual(out["idle"]["metrics"][1]["spec"], "失敗")
+                self.assertNotIn("metrics", out)
+                self.assertIn(probe, render([out]))
+                for quick, isolated in ((True, True), (False, False)):
+                    with self.assertRaises(LabError):
+                        decode(records, "benchmark", platform, quick, isolated, probe)
+            for bad in (
+                lines,
+                lines[:-1] + [editor],
+                lines + [editor, editor],
+                lines + [editor.replace("30", "29")],
+                lines + [editor.replace("180", "170")],
+                lines + [editor.replace("178", "nan")],
+                lines[:-1] + ["stat echo 999 15", editor],
+            ):
+                with self.assertRaises(LabError):
+                    decode(bad, "benchmark", platform, False, True, "settings")
+
     def test_benchmark_geometry_is_independent_of_user_defaults(self):
         import sys
         import tomllib

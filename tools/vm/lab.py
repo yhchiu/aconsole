@@ -25,7 +25,7 @@ from common import (
     valid_path,
 )
 from report import compare, public, render
-from probes import RECLAIM, TIMING
+from probes import IDLE_PROBES, RECLAIM, TIMING
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -58,6 +58,7 @@ def arguments(argv):
             "menu-idle",
             "menu-cycles",
             "rebuild",
+            *IDLE_PROBES,
             *RECLAIM,
             *TIMING,
         ),
@@ -85,7 +86,7 @@ def arguments(argv):
         or a.quick
         or (a.probe == "menu-idle" and a.platform != "linux")
         or (
-            a.probe not in ("menus", "menu-idle", "menu-cycles")
+            a.probe not in ("menus", "menu-idle", "menu-cycles", *IDLE_PROBES)
             and a.platform != "windows"
         )
     ):

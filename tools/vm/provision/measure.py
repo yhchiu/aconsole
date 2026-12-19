@@ -10,8 +10,16 @@ from pathlib import Path
 from common import RAM, LabError, require, result
 from drivers.series import shape
 from lifecycle import call
-from probes import RECLAIM, TIMING, timing
-from report import RULES, assessment, cycle_samples, finite, metric, summarize
+from probes import IDLE_PROBES, RECLAIM, TIMING, timing
+from report import (
+    RULES,
+    assessment,
+    cycle_samples,
+    finite,
+    idle_result,
+    metric,
+    summarize,
+)
 
 from provision.guest import HERE, boot, login, make_iso, overlay
 from provision.media import verify
@@ -340,6 +348,17 @@ def decode(lines, case, platform, quick, exclusive_run, probe=None):
             result(case, "samples"), environment=env, probe=probe, timing=timing(lines)
         )
     require(env and env["width"] >= 1500 and env["height"] >= 1050, "environment")
+    if probe in IDLE_PROBES:
+        require(case == "benchmark" and exclusive_run and not quick, "samples")
+        editor = [line.split()[1:] for line in lines if line.startswith("editor ")]
+        require(len(editor) == int(probe.startswith("settings")), "samples")
+        values = [float(v) for v in editor[0]] if editor else []
+        return dict(
+            result(case, "samples"),
+            environment=env,
+            probe=probe,
+            idle=idle_result(probe, env, metrics, values),
+        )
     if probe == "cost":
         from probes import output_cost
 

@@ -92,6 +92,18 @@ benchmark 短測另在常駐選單的行程上開關診斷面板，分別於開�
 
 啟用範例中的 reference 表格時，指定控制端原版 release 絕對路徑、40 位提交、SHA-256 與目標平台。先兩輪重測原版，再依原版、候選版、候選版、原版順序各自冷開機。未指定時只跑目前工作樹一輪。timeout 是每輪秒數，Windows 十批 PowerShell 啟動較慢，請視主機速度調高。
 
+### 單頁與設定視窗
+
+使用相同 release 及獨占條件，每輪冷開機只跑一個情境。`idle` 量隱藏選單，`idle-bar` 量常駐選單。`settings` 和 `settings-bar` 在同一終端開啟並取消一次設定，確認子行程已退出且原 PTY 仍在，再以相同程序量測。可將平台改為 linux。
+
+~~~sh
+python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe settings
+~~~
+
+設定情境先逐秒取 10 筆開啟前的私有量。確認設定首幀和焦點後每 100 ms 取 30 對，分列主行程、設定行程及同步加總的中位數，峰值取各對合計的最大值。此診斷不包含啟動瞬間。Linux 私有頁歸屬可因行程共享映射而改變。
+
+單頁暖機 60 秒，逐秒量 300 筆記憶體及該期間平均 CPU，再取 1,000 筆 verified 回顯。只對完整單項列出門檻判定，無法判定整套 benchmark，預期結束碼為 2。不使用 `--quick`，不拼接各輪。
+
 ## 持續輸出與十頁輪替
 
 ~~~sh

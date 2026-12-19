@@ -50,9 +50,9 @@ def children():
     return pids
 
 
-def memory():
+def memory(process=None):
     values = {}
-    for row in (proc / "smaps_rollup").read_text().splitlines():
+    for row in ((process or proc) / "smaps_rollup").read_text().splitlines():
         k, _, v = row.partition(":")
         if k in ("Private_Clean", "Private_Dirty", "Swap"):
             values[k] = int(v.split()[0])
@@ -61,7 +61,7 @@ def memory():
     ] / 1024
 
 
-def sample(n):
+def sample(n, *, focused=False):
     def ticks():
         return sum(map(int, (proc / "stat").read_text().split()[13:15]))
 
@@ -69,6 +69,8 @@ def sample(n):
     before = ticks()
     data, swaps = [], []
     for i in range(n):
+        if focused:
+            check(xdo("getwindowfocus") == handle)
         check(app.poll() is None and abs(time.monotonic() - start - i) < 0.85)
         size, swap = memory()
         data.append(size)
@@ -333,8 +335,70 @@ output="Ctrl+Shift+G"
     )
 
 
+def measure_editor(original):
+    before = sample(10, focused=True)[0]
+    key("F9")
+    check(read_line(app.stdout, timeout=20) == "settings_frame")
+    (editor,) = children() - original
+    target = xdo("search", "--sync", "--onlyvisible", "--pid", editor)
+    xdo("windowfocus", target)
+    child = Path("/proc") / editor
+    started = (child / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    rows = []
+    start_time = time.monotonic()
+    for i in range(30):
+        check(xdo("getwindowfocus") == target and children() == original | {editor})
+        check((child / "stat").read_text().rsplit(")", 1)[1].split()[19] == started)
+        terminal, settings = memory()[0], memory(child)[0]
+        check(abs(time.monotonic() - start_time - i / 10) < 0.05)
+        rows.append((terminal, settings, terminal + settings))
+        time.sleep(max(0, start_time + (i + 1) / 10 - time.monotonic()))
+    xdo("key", "Escape")
+    wait(lambda: children() == original)
+    xdo("windowfocus", handle)
+    parent, child_sizes, total = zip(*rows)
+    print(
+        "editor",
+        10,
+        len(rows),
+        before,
+        statistics.median(parent),
+        statistics.median(child_sizes),
+        statistics.median(total),
+        max(total),
+    )
+
+
+def isolated_idle(config, mode):
+    import platform
+
+    visible = str(mode.endswith("-bar")).lower()
+    os.environ["ACONSOLE_SETTINGS_FRAME"] = "1"
+    adapter = start(f'[ui]\nshow_menu_bar={visible}\n[keys]\nsettings="F9"\n' + config)
+    try:
+        version = platform.freedesktop_os_release()
+        check(version["ID"] == "ubuntu")
+        print("env", *adapter, 1600, 1200, int(version["VERSION_ID"].replace(".", "")))
+        wait(lambda: any(Path(".").glob("ready-*")))
+        original = children()
+        check(len(original) == 1)
+        if mode.startswith("settings"):
+            measure_editor(original)
+        time.sleep(warm)
+        size, cpu, swap = sample(seconds, focused=True)
+        print("stat private", seconds, size)
+        print("stat cpu", seconds, cpu)
+        print("stat swap", seconds, swap)
+        latency("echo")
+        check(children() == original)
+    finally:
+        stop()
+
+
 def benchmark():
     config = benchmark_config()
+    if sys.argv[2] in ("idle", "idle-bar", "settings", "settings-bar"):
+        return isolated_idle(config, sys.argv[2])
     if sys.argv[2] == "menu-idle":
         return menu_idle(config)
     if sys.argv[2] in ("menus", "menu-cycles"):

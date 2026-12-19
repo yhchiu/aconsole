@@ -125,6 +125,10 @@ args=["-NoProfile","-Command","while (1) { [Console]::WriteLine('OUTPUT'); Start
 output="Ctrl+Shift+G"
 "@
 $reason='samples'
+if (Test-Path D:\idle) {
+    . D:\idle.ps1
+    return
+}
 if (Test-Path D:\cost) {
     . D:\cost.ps1
     return

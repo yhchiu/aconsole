@@ -19,12 +19,13 @@ function Median($Values) {
     $list=@($Values | Sort-Object)
     return ($list[[Math]::Floor(($list.Count-1)/2)]+$list[[Math]::Floor($list.Count/2)])/2
 }
-function Sample($N) {
+function Sample($N,[switch]$CheckFocus) {
     $app.Refresh()
     $before=$app.TotalProcessorTime
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $private=@(); $working=@()
     foreach ($j in 1..$N) {
+        if ($CheckFocus) { $null=Window }
         $app.Refresh()
         if ($app.HasExited -or $clock.Elapsed.TotalSeconds -gt $j-.15) { throw }
         $private+=($app.PrivateMemorySize64/1MB)

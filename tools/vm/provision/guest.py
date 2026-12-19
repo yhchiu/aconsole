@@ -250,7 +250,10 @@ def make_iso(run, case, account, meta, c):
         b"@powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\\run.ps1\r\n"
     )
     (folder / "case").write_text(case)
-    from probes import RECLAIM, TIMING
+    from probes import IDLE_PROBES, RECLAIM, TIMING
+
+    if c.get("probe") in IDLE_PROBES:
+        (folder / "idle").write_text(c["probe"])
 
     if c.get("probe") in RECLAIM:
         (folder / "reclaim").write_text(c["probe"])

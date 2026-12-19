@@ -90,3 +90,9 @@ tools/build.sh release 後以獨立 Xvfb 執行 tools/settings.py，並以 1920�
 ## 2026-12-20　遠端量測前核對字級
 
 產品版 `5bfba78` 預設 12 點。舊 VM benchmark 驅動只固定 120×40，Windows 另檢查 14 點對應的視窗寬度。兩平台驅動現明定 14 點及關閉游標閃爍，Linux 本機 settings-idle 共用相同設定。已啟動的 12 點 Linux 測程另列，不能用於 14 點驗收。未修改產品程式或門檻。兩平台 tools/build.sh release、windows 建置成功，sh tools/vm/test.sh 通過 72 項，含解析兩平台測試用 TOML 的尺寸、字級與閃爍設定。
+
+## 2026-12-20　遠端單頁及開關設定取樣
+
+基於 `fe70ad1`。擴充 tools/vm 的 benchmark，讓 Windows RDP 與 Linux X11 都能單獨量測初始單頁及開關設定後的同一終端。沿用獨占檢查與原取樣數，診斷的主、子行程私有量按同一取樣對相加。命令與各階段取樣數見[單頁與設定視窗](../../../tools/vm/README.md#單頁與設定視窗)。
+
+sh tools/vm/test.sh 通過 73 項，含缺樣、重複、無效峰值、非獨占及短測拒絕。Ruff F、E9 檢查通過。控制端專屬 Xvfb 以 Linux release 驗證首幀、焦點、30 對取樣、取消、原 PTY 及有序回顯，僅驗證驅動操作。遠端實測另列。
