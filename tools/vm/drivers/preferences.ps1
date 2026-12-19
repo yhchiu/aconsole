@@ -43,9 +43,11 @@ copy_tab="Ctrl+Shift+D"
         Wait-Condition { ![LabInput]::Background((Window)) }
         $port.WriteLine('settings-pixel')
         $size = [LabInput]::Size((Window))
-        Click-Point 185 187
+        Click-Point 65 226
+        if (![LabInput]::SetWindowPos((Window), [IntPtr]::Zero,12,12,790,580,4)) { throw "resize" }
+        Wait-Condition { [LabInput]::Size((Window))[2] -lt $size[2] }
         Send-Key 27
-        Wait-Settings $false
+        Wait-Settings $false 0
         Wait-Condition { [LabInput]::Background((Window)) }
         $port.WriteLine('restored-pixel')
         Check-File $source
@@ -68,7 +70,7 @@ copy_tab="Ctrl+Shift+D"
         Check-File $source
         (Get-Item $file).IsReadOnly = $false
         Send-Key 17,83
-        Wait-Settings $false
+        Wait-Settings $false 10
         $edited = [IO.File]::ReadAllText($file)
         if ($edited -notmatch 'about\s*=\s*"F8"') { throw }
         Send-Key 119
@@ -86,7 +88,7 @@ copy_tab="Ctrl+Shift+D"
         Click-Point 245 ($size[3]-20)
         Click-Point 185 187
         Send-Key 17,83
-        Wait-Settings $false
+        Wait-Settings $false 10
         $saved = [IO.File]::ReadAllText($file)
         if ($saved -notmatch 'show_menu_bar\s*=\s*true' -or !$saved.Contains('15.0 # external') -or !$saved.StartsWith('# hand edited')) { throw }
         # Switch from US English to Microsoft Bopomofo and select candidate one.

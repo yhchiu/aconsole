@@ -104,7 +104,7 @@ function Wait-Page([string]$Pattern,[int]$Seconds=15) {
         return [CopyDesktop]::Read($false) -cmatch $Pattern
     } $Seconds
 }
-function Wait-Settings([bool]$Visible) {
+function Wait-Settings([bool]$Visible, [int]$ExitCode=0) {
     $label = if ($language -eq 'en') { 'Settings' } else { '設定' }
     if ($Visible) {
         Wait-Condition {
@@ -118,6 +118,7 @@ function Wait-Settings([bool]$Visible) {
         }
     } else {
         Wait-Condition { $script:editor.HasExited -and [LabInput]::Owner() -eq $app.Id }
+        if ($script:editor.ExitCode -ne $ExitCode) { throw 'settings exit' }
         $script:editor.Dispose()
         $script:editor = $null
     }

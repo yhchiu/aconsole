@@ -79,7 +79,8 @@ def edit(window, config, original):
     wait_window(window, True)
     assert config.read_text() == original
     key("ctrl+a")
-    xdo("type", "F8")
+    subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"F8", check=True)
+    key("ctrl+v")
     time.sleep(.3)
     config.chmod(0o400)
     key("ctrl+s")
@@ -150,6 +151,12 @@ copy_tab = 'Ctrl+Shift+D'
                 print(lang, "open", flush=True)
                 sample(proc, 2)
                 assert start == stats.tell(), "unexpected idle redraw"
+                editor = wait_window(window, True)
+                click(editor, 65, 226)  # Appearance preview
+                xdo("windowsize", editor, "760", "540")
+                time.sleep(.25)
+                xdo("windowsize", editor, "960", "620")
+                time.sleep(.25)
                 key("z", "ctrl+shift+t", "Escape")
                 wait_window(window, False)
                 key("F9")
@@ -205,6 +212,9 @@ def lifecycle(binary):
                 editor = wait_window(main, True)
                 child = int(xdo("getwindowpid", editor))
                 click(editor, 185, 187)
+                xdo("windowfocus", main)
+                key(shortcut)
+                assert wait_window(main, True) == editor
                 xdo("windowfocus", main)
                 key("ctrl+shift+w", "Right", "Return")
                 assert app.wait(timeout=5) == 0

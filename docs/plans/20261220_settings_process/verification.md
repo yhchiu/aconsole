@@ -49,3 +49,7 @@
 ## 2026-12-20　B3　終端移除內嵌分支
 
 基於 f015bae。Debian 13 tools/build.sh check、cargo check --locked --features perf-probes、sh tools/vm/test.sh（68 項）通過。兩個圖形測試分別在獨立 Xvfb 執行 `cargo test --locked --bin aconsole rebuild_editor_with_draft -- --ignored` 和 rebuild_with_live_sessions。設定注入裝置失效、過時回呼、連續逾時與手動重試後草稿仍在。終端強制 pixels，保留兩個實際 PTY、回捲與輸出，通過 100 次重建和 F5 恢復。共享裝置建立及 X11 軟體裝置復原選擇。移除診斷中已不存在的內嵌停點，Windows 啟動探針改記縮放後與裝置復原後。未實測 Windows 或跨桌面重連。
+
+## 2026-12-20　C1　Linux 桌面回歸，Windows 待測
+
+候選 e032091，tools/build.sh release，SHA-256 `136bf8600deec529fcb266780f64b336ede7504b9707a333ce969cb776b06c5e`。Debian 13 獨立 Xvfb 跑 tools/settings_direct.py、tools/settings.py，並以 1920×1200 Xvfb 跑 tools/vm/linux_desktop.py 的 x11 與 wayland settings。X11 Cpu、Weston Vulkan Cpu 各英文與繁中，取消與儲存後均為原 PTY，首鍵驗證通過。X11 另在編輯中切回終端確認有序回顯，重複開啟後草稿可存，測過剪貼簿、預覽頁縮放視窗、異常結束與父行程先結束。sh tools/vm/test.sh 通過 68 項。Windows 加入設定退出碼與預覽頁縮放操作，未取得可用的遠端實驗室配置，Windows、注音輸入、DPI 切換與 RDP 重連尚未實測。

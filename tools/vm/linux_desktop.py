@@ -16,7 +16,7 @@ from provision.measure import exclusive
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "drivers"))
 import linux
-from replies import read_line, verified
+from replies import read_line
 
 
 @contextmanager
@@ -70,7 +70,7 @@ def settings(window, lang):
     if window:
         linux.xdo("click", "1")
     linux.echo()
-    for i, action in enumerate(("Escape", "ctrl+s"), start=2):
+    for action in ("Escape", "ctrl+s"):
         linux.xdo("mousemove", "--window", linux.handle, "540", "345")
         linux.key("F9")
         frame = read_line(linux.app.stdout, timeout=20)
@@ -84,6 +84,14 @@ def settings(window, lang):
         time.sleep(0.25)
         linux.xdo("click", "1")
         time.sleep(0.3)
+        if not window:
+            # Input still reaches the original PTY while a modified draft is open.
+            linux.xdo("windowfocus", linux.handle)
+            linux.echo()
+            linux.key("F9")
+            time.sleep(.25)
+            linux.check(linux.children() == pids | {editor})
+            linux.xdo("windowfocus", target)
         linux.check(linux.xdo("getwindowfocus") == target)
         linux.xdo("key", "--delay", "60", action)
         linux.wait(lambda: linux.children() == pids)
@@ -96,8 +104,7 @@ def settings(window, lang):
             linux.check(
                 tomllib.loads(path.read_text())["ui"].get("show_menu_bar") is True
             )
-        linux.key("x")
-        verified(read_line(linux.app.stdout), i)
+        linux.echo()
         linux.check(linux.children() == pids)
         print(action, "same PTY and first echo ok")
 
