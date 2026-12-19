@@ -1,4 +1,6 @@
 use super::*;
+mod window;
+pub use window::run;
 mod form;
 mod preview;
 use egui_wgpu::{Renderer, ScreenDescriptor};
@@ -159,7 +161,7 @@ impl Graphics {
 }
 
 impl Settings {
-    fn new(path: PathBuf, c: Config, lang: Lang) -> Self {
+    pub fn new(path: PathBuf, c: Config, lang: Lang) -> Self {
         Self {
             form: Form::new(&path),
             path,

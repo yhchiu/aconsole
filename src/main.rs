@@ -1607,8 +1607,7 @@ fn main() {
         &sys_locale::get_locale().unwrap_or_default(),
     );
     let notice = error.map(|e| lang.error(true, &e)).unwrap_or_default();
-    let size = Size(c.window.initial_columns, c.window.initial_rows);
-    let (shell, cmd) = cli.command(&c).unwrap_or_else(|e| cli::invalid(e));
+    let command = (!cli.settings).then(|| cli.command(&c).unwrap_or_else(|e| cli::invalid(e)));
     #[cfg(target_os = "linux")]
     let fallback = linux_display::retry();
     let el = EventLoop::with_user_event().build().unwrap_or_else(|e| {
@@ -1637,6 +1636,10 @@ fn main() {
             let _ = proxy.send_event(());
         }
     });
+    let Some((shell, cmd)) = command else {
+        return settings::run(el, settings::Settings::new(path, c, lang), wake, queued);
+    };
+    let size = Size(c.window.initial_columns, c.window.initial_rows);
     let mut first = Tab::spawn(&c, size, wake.clone(), shell, cmd);
     first.name = cli.title;
     let mut app = App::new(c, path, lang, first, wake, queued);

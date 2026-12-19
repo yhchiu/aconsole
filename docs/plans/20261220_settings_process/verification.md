@@ -29,3 +29,7 @@
 ## 2026-12-20　A2　表單與終端分離
 
 基於 2a86d66。Settings 自持草稿、設定、字型、剪貼簿與重繪期限，保留內嵌轉接。Debian 13 tools/build.sh check 通過 111 項，6 項預設略過。含雙語、重設、快捷鍵、預覽與新增的 8 MiB 邊界測試。沙箱內 XOpenDisplayFailed，改用獨立 Xvfb 跑 `cargo test --locked --bin aconsole rebuild_with_live_sessions -- --ignored` 通過，涵蓋保留草稿、PTY、100 次裝置替換及手動重試。
+
+## 2026-12-20　A3　獨立設定入口
+
+基於 4d1462e。Debian 13 tools/build.sh check 通過 112 項，6 項略過。新增參數組合及 -e 原樣傳遞測試。執行 `xvfb-run -a python3 -B tools/settings_direct.py target/debug/aconsole`，兩次模擬 Wayland 不可用，回退 X11 後各只有一個可見視窗，無子行程、ptmx 或終端幾何寫入。涵蓋預設路徑取消與中文含空格的相對新路徑儲存。初測未編輯就按 Ctrl+S，因表單停用儲存而逾時，補上實際編輯後通過。

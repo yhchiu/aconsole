@@ -3,6 +3,7 @@ use portable_pty::CommandBuilder;
 use std::ffi::OsString;
 #[derive(Default)]
 pub struct Cli {
+    pub settings: bool,
     pub file: Option<PathBuf>,
     profile: Option<String>,
     cwd: Option<PathBuf>,
@@ -12,11 +13,25 @@ pub struct Cli {
 impl Cli {
     pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, &'static str> {
         let mut cli = Self::default();
+        let mut terminal = false;
         while let Some(opt) = args.next() {
+            if opt == "--settings" {
+                if cli.settings || terminal {
+                    return Err("--settings");
+                }
+                cli.settings = true;
+                continue;
+            }
+            if opt != "--config" {
+                if cli.settings {
+                    return Err("--settings [--config PATH]");
+                }
+                terminal = true;
+            }
             let value = args
                 .next()
                 .filter(|v| !v.is_empty())
-                .ok_or("--config | --profile | --working-directory | --title | -e")?;
+                .ok_or("--settings | --config | --profile | --working-directory | --title | -e")?;
             match opt.to_str() {
                 Some("--config") => cli.file = Some(value.into()),
                 Some("--profile") => {
@@ -39,7 +54,11 @@ impl Cli {
                     cli.execute.extend(args);
                     break;
                 }
-                _ => return Err("--config | --profile | --working-directory | --title | -e"),
+                _ => {
+                    return Err(
+                        "--settings | --config | --profile | --working-directory | --title | -e",
+                    );
+                }
             }
         }
         Ok(cli)
@@ -110,4 +129,35 @@ fn argv() {
     assert!(cmd.get_env("ACONSOLE_TEST").is_some());
     assert!(cmd.get_cwd().is_some());
     assert!(Cli::parse([OsString::from("-e")].into_iter()).is_err())
+}
+
+#[test]
+fn settings_accepts_only_config_and_leaves_execute_arguments_alone() {
+    let parse = |args: &[&str]| Cli::parse(args.iter().map(OsString::from));
+    assert!(parse(&["--settings"]).unwrap().file.is_none());
+    let path = "new directory/設定 檔.toml";
+    for args in [
+        ["--settings", "--config", path],
+        ["--config", path, "--settings"],
+    ] {
+        let cli = parse(&args).unwrap();
+        assert!(cli.settings);
+        assert_eq!(cli.file, Some(path.into()));
+    }
+    for opt in [
+        "--profile",
+        "--title",
+        "--working-directory",
+        "-e",
+        "--font-license",
+    ] {
+        assert!(parse(&["--settings", opt, "."]).is_err());
+        if opt != "-e" {
+            assert!(parse(&[opt, ".", "--settings"]).is_err());
+        }
+    }
+    assert!(parse(&["--settings", "--settings"]).is_err());
+    let cli = parse(&["-e", "other", "--settings", "--config", path]).unwrap();
+    assert!(!cli.settings);
+    assert_eq!(cli.execute, ["other", "--settings", "--config", path]);
 }

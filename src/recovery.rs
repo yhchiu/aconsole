@@ -23,7 +23,7 @@ impl From<pixels::Error> for Fault {
 }
 
 impl Fault {
-    fn title(self, l: Lang) -> String {
+    pub fn title(self, l: Lang) -> String {
         let reason = match self {
             Self::Timeout => l.tr("Display timed out", "顯示逾時"),
             Self::Surface => l.tr("Display surface unavailable", "顯示表面無法使用"),
@@ -87,7 +87,7 @@ impl Recovery {
             _ => true,
         }
     }
-    fn fail(&mut self, fault: Fault) {
+    pub fn fail(&mut self, fault: Fault) {
         *self = match (&self, fault) {
             (_, Fault::Init | Fault::Memory) => Self::Manual,
             (Self::Ready, Fault::Timeout) => {
