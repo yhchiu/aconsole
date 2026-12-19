@@ -99,7 +99,7 @@ Windows 開發版與正式版都使用 GUI 子系統。從檔案總管直接開�
 
 預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
 
-點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單面板。面板依分頁、編輯、檢視、設定、說明分組，右側顯示快捷鍵，已開啟的狀態會打勾；上下鍵移動，左右鍵跳到上一組或下一組，帶 › 的項目按右鍵或 Enter 展開子選單，Esc 或左鍵返回。「縮放」列可直接點 − 與 +，點百分比還原。開啟「常駐選單列」時，Ctrl+Shift+M 改為開啟選單列的「檔案」。垂直分頁列的 ☰ 固定在最下方。
+點分頁列的 **☰** 或按 Ctrl+Shift+M 開啟主選單面板。面板依分頁、編輯、檢視、設定、說明分組，右側顯示快捷鍵，已開啟的狀態會打勾。上下鍵移動，左右鍵跳到上一組或下一組，帶 › 的項目按右鍵或 Enter 展開子選單，Esc 或左鍵返回。「縮放」列可直接點 − 與 +，點百分比還原。開啟「常駐選單列」時，Ctrl+Shift+M 改為開啟選單列的「檔案」。垂直分頁列的 ☰ 位於下方。
 
 Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項再按 Enter。也可以點分頁上的 × 或用中鍵點分頁來關閉。分頁寬度會隨數量縮放，放不下時分頁列右側顯示 ‹ N ›，點左半或右半捲動。
 
@@ -161,6 +161,10 @@ fallback = ["Noto Sans CJK TC", "Noto Sans TC"]
 每個終端行程可開一個獨立設定視窗。重複開啟會嘗試喚回原視窗，保留草稿。編輯時可切回終端操作。即使先關閉終端，仍可完成儲存或取消。若設定行程異常結束，可從終端重新開啟。
 
 在「一般」勾選「隱藏標題列」並按「套用」，即可隱藏終端主視窗的原生標題列與邊框。設定視窗保留標題列。也可在 TOML 的 `[window]` 設定 `hide_title_bar = true`，預設為 `false`。桌面環境可能限制視窗外框的顯示方式。
+
+隱藏標題列後，拖曳分頁列空白處可移動視窗，雙擊可切換最大化與還原。拖曳分頁標籤仍可排序。一般視窗可拖曳四邊或角落調整大小。
+
+分頁列的 ☰ 後方會顯示最小化、最大化／還原和關閉視窗按鈕。垂直分頁列會將三個按鈕並排在最下方。最末端的 × 會關閉整個視窗，沿用「關閉前確認」設定。分頁上的 × 只關閉該頁。全螢幕或空間不足時會隱藏視窗按鈕，仍可用 F11 切換全螢幕或以 Ctrl+Shift+, 開啟偏好設定。
 
 也可直接執行 `aconsole --settings`，或以 `aconsole --settings --config "my config.toml"` 指定主檔。此模式只接受設定檔選項，不啟動 shell 或變更終端的視窗位置與大小。
 
@@ -243,6 +247,12 @@ xvfb-run -a cargo test --locked --bin aconsole -- --ignored
 xvfb-run -a python3 tools/smoke.py
 xvfb-run -a python3 tools/settings.py
 xvfb-run -a -s "-screen 0 1600x1100x24" python3 tools/bench.py
+~~~
+
+另裝 xfwm4、xprop 和 dbus-run-session，可在獨立桌面驗證標題列切換、拖移、縮放、視窗按鈕、全螢幕及工作階段保留。
+
+~~~sh
+xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 tools/titlebar.py
 ~~~
 
 量測工具只輸出統計。Linux 私有記憶體包含同一行程內的軟體繪圖成本。子行程另列，外部 GPU 記憶體及 Windows 主控台宿主仍需額外取樣。自繪選單共用字型與表面，目前沒有原生螢幕閱讀器語意，鍵盤導覽和邊界定位由應用程式維護。

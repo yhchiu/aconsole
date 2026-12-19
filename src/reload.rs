@@ -106,6 +106,8 @@ impl App {
         let frame_changed = self.c.window.hide_title_bar != hide;
         if frame_changed {
             self.c.window.hide_title_bar = hide;
+            self.cancel_frame_input();
+            self.hover_hit = None;
             if self.recovery_frame.is_none()
                 && let Some(w) = &self.window
             {
@@ -118,6 +120,13 @@ impl App {
         let zoom = std::mem::replace(&mut self.c.font.size, self.base);
         if self.c == c {
             self.c.font.size = zoom;
+            if frame_changed {
+                self.reveal_tab();
+                if self.menu.as_ref().is_some_and(Menu::panel) {
+                    self.menu = None;
+                    self.open_panel();
+                }
+            }
             return frame_changed;
         }
         self.lang = Lang::new(
@@ -128,6 +137,9 @@ impl App {
         self.c = c;
         self.scale(self.dpi);
         self.offset = 0;
+        if hide {
+            self.reveal_tab();
+        }
         if let Some(m) = self.menu.take() {
             let l = &m.levels[0];
             if m.panel() {

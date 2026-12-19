@@ -17,6 +17,9 @@ until test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; do
 done
 for lang in en zh-TW; do
     printf '[ui]\nlanguage="%s"\nshow_menu_bar=true\n' "$lang" >"$XDG_RUNTIME_DIR/test.toml"
+    if [ "$lang" = zh-TW ]; then
+        printf '[window]\nhide_title_bar=true\n' >>"$XDG_RUNTIME_DIR/test.toml"
+    fi
     target/release/aconsole --config "$XDG_RUNTIME_DIR/test.toml" \
         -e /bin/sh -c 'printf "\033[32mabc 中文\033[m\n"; sleep 3' >"$XDG_RUNTIME_DIR/adapter"
     grep '^adapter ' "$XDG_RUNTIME_DIR/adapter"

@@ -10,6 +10,7 @@ mod cost;
 mod diagnostics;
 mod dialog;
 mod find;
+mod frame;
 mod geometry;
 mod link;
 #[cfg(target_os = "linux")]
@@ -148,6 +149,7 @@ struct App {
     canceled_ime: bool,
     recovery: Recovery,
     recovery_frame: Option<recovery::RecoveryFrame>,
+    frame: frame::Frame,
     normal: Option<geometry::Geometry>,
     blink: Instant,
     cursor_on: bool,
@@ -218,14 +220,7 @@ impl App {
             self.reset_tab_input();
             self.index = i;
             self.tab().activity = "";
-            if !self
-                .bar()
-                .slots
-                .iter()
-                .any(|(hit, _)| *hit == bar::Hit::Tab(i))
-            {
-                self.offset = i;
-            }
+            self.reveal_tab();
             self.focus(true);
         }
         self.dirty = true;
@@ -254,6 +249,7 @@ impl App {
     }
     fn cancel_input(&mut self) {
         self.release_mouse();
+        self.cancel_frame_input();
         // ModifiersChanged tracks the window. Only key repeats belong to the old tab.
         self.held.clear();
         self.hover = None;
@@ -428,6 +424,12 @@ impl App {
         }
         if self.menu.is_some() {
             return self.menu_hover();
+        }
+        if self.frame_motion() {
+            return;
+        }
+        if self.report.is_none() && self.resize_cursor() {
+            return;
         }
         self.hover_bar();
         if self.report.is_none() && self.bar().area.contains(self.pointer) {
@@ -721,6 +723,10 @@ impl App {
                 self.pointer = (position.x as u32, position.y as u32);
                 self.motion()
             }
+            WindowEvent::CursorLeft { .. } => {
+                self.cancel_frame_input();
+                self.dirty |= self.hover_hit.take().is_some();
+            }
             WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
             WindowEvent::Focused(f) => self.focus_changed(f),
             WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
@@ -1005,9 +1011,13 @@ impl App {
         let Some(ext) = self.pending.take() else {
             return;
         };
+        let resized = self.extent != ext;
         self.extent = ext;
         if ext.width == 0 || ext.height == 0 {
             return;
+        }
+        if resized && self.c.window.hide_title_bar {
+            self.reveal_tab();
         }
         let (_, _, w, h) = self.margins();
         let size = Size(
@@ -1638,6 +1648,7 @@ impl App {
             canceled_ime: false,
             recovery: Recovery::default(),
             recovery_frame: None,
+            frame: Default::default(),
             normal: None,
             blink: Instant::now(),
             cursor_on: true,

@@ -80,6 +80,7 @@ impl Geometry {
 }
 impl App {
     pub fn toggle_fullscreen(&mut self) {
+        self.cancel_frame_input();
         self.remember();
         let Some(w) = &self.window else { return };
         if w.fullscreen().is_some() {
@@ -95,9 +96,13 @@ impl App {
         if self.recovery_frame.is_none()
             && let Some(w) = &self.window
             && w.fullscreen().is_none()
-            && !w.is_maximized()
-            && w.is_minimized() != Some(true)
         {
+            // X11 queries the server for this. Reuse the result for painting
+            // and edge hit testing until the next geometry or focus event.
+            self.frame.maximized = w.is_maximized();
+            if self.frame.maximized || w.is_minimized() == Some(true) {
+                return;
+            }
             let g = Geometry::capture(w);
             if g.width != 0 && g.height != 0 {
                 let mut normal = g;

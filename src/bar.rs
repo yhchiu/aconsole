@@ -1,5 +1,6 @@
 use super::*;
 use aconsole::config::Tabs;
+use frame::Control;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {
     Tab(usize),
@@ -11,6 +12,7 @@ pub enum Hit {
     More,
     Next,
     Menu,
+    Window(Control),
 }
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct Rect(pub u32, pub u32, pub u32, pub u32);
@@ -33,9 +35,15 @@ pub struct Sizes {
     pub cw: u32,
     pub row: u32,
     pub thick: u32,
+    pub controls: bool,
 }
 fn layout(t: &Tabs, Rect(x, y, w, h): Rect, s: Sizes, count: usize, offset: usize) -> Bar {
-    let Sizes { cw, row, thick } = s;
+    let Sizes {
+        cw,
+        row,
+        thick,
+        controls,
+    } = s;
     let v = matches!(t.position.as_str(), "left" | "right");
     let (x, y) = match t.position.as_str() {
         "bottom" => (x, y + h.saturating_sub(thick)),
@@ -51,8 +59,18 @@ fn layout(t: &Tabs, Rect(x, y, w, h): Rect, s: Sizes, count: usize, offset: usiz
     };
     let total = if v { h } else { w };
     let button = if v { row } else { 3 * cw };
-    // Keep the main menu beyond all configurable buttons, even during overflow.
-    let len = total.saturating_sub(button);
+    // Vertical bars share a single row between the three window controls.
+    // Keep a draggable gap even when tabs overflow. The menu takes priority
+    // when the window is too small to fit controls.
+    let group = if v { row } else { 3 * button };
+    let controls = controls && total >= group + 2 * button && width >= 3;
+    let menu_end = if controls { total - group } else { total };
+    let menu_start = menu_end.saturating_sub(button);
+    let len = if controls {
+        menu_start.saturating_sub(button)
+    } else {
+        menu_start
+    };
     let mut place = |hit, start, size| {
         b.slots.push((
             hit,
@@ -117,7 +135,22 @@ fn layout(t: &Tabs, Rect(x, y, w, h): Rect, s: Sizes, count: usize, offset: usiz
             }
         }
     }
-    place(Hit::Menu, len, total - len);
+    place(Hit::Menu, menu_start, menu_end - menu_start);
+    if controls {
+        for (i, control) in [Control::Minimize, Control::Maximize, Control::Close]
+            .into_iter()
+            .enumerate()
+        {
+            let i = i as u32;
+            let r = if v {
+                let left = width * i / 3;
+                Rect(x + left, y + menu_end, width * (i + 1) / 3 - left, row)
+            } else {
+                Rect(x + menu_end + i * button, y, button, thick)
+            };
+            b.slots.push((Hit::Window(control), r));
+        }
+    }
     b
 }
 /// The area inside a tab that closes it.
@@ -132,13 +165,20 @@ impl App {
     pub fn theme(&self) -> Theme {
         Theme::new(&self.c.ui)
     }
+    fn tab_thickness(&self) -> u32 {
+        if matches!(self.c.tabs.position.as_str(), "left" | "right") {
+            18 * self.cell.0
+        } else {
+            self.cell.1 + self.px(10.)
+        }
+    }
     fn sizes(&self) -> Sizes {
         let (cw, ch) = self.cell;
-        let vertical = matches!(self.c.tabs.position.as_str(), "left" | "right");
         Sizes {
             cw,
             row: ch + self.px(10.),
-            thick: if vertical { 18 * cw } else { ch + self.px(10.) },
+            thick: self.tab_thickness(),
+            controls: self.frameless(),
         }
     }
     /// Height of the optional menu bar.
@@ -146,7 +186,7 @@ impl App {
         self.c.ui.show_menu_bar as u32 * (self.cell.1 + self.px(8.))
     }
     pub fn margins(&self) -> (u32, u32, u32, u32) {
-        let thick = self.sizes().thick;
+        let thick = self.tab_thickness();
         let (px, py) = (self.px(10.), self.px(6.));
         let m = self.menu_bar();
         match self.c.tabs.position.as_str() {
@@ -170,6 +210,16 @@ impl App {
             self.tabs.len(),
             self.offset,
         )
+    }
+    pub fn reveal_tab(&mut self) {
+        if !self
+            .bar()
+            .slots
+            .iter()
+            .any(|(hit, _)| *hit == Hit::Tab(self.index))
+        {
+            self.offset = self.index;
+        }
     }
     /// The slot under the pointer, without the close area inside a tab.
     pub fn slot(&self) -> Option<(Hit, Rect)> {
@@ -212,7 +262,11 @@ impl App {
         self.act("close_tab")
     }
     pub fn bar_click(&mut self, b: MouseButton) {
-        match (self.hit(), b) {
+        let hit = self.hit();
+        if b == MouseButton::Left && self.frameless() && self.frame_press(hit) {
+            return;
+        }
+        match (hit, b) {
             (Some(Hit::Tab(i) | Hit::TabClose(i)), MouseButton::Right) => {
                 self.activate(i);
                 self.popup(8, self.pointer.0, self.pointer.1)
@@ -293,6 +347,39 @@ impl App {
                 )
             };
             match hit {
+                Hit::Window(control) => {
+                    let close = control == Control::Close;
+                    let bg = if hovered && close {
+                        th.danger
+                    } else if hovered {
+                        th.hover
+                    } else {
+                        th.bar
+                    };
+                    let fg = if hovered && close {
+                        if luma(bg) > 0.5 { [0; 3] } else { [255; 3] }
+                    } else {
+                        th.fg
+                    };
+                    if hovered {
+                        c.rect(x, y, w, h, bg);
+                    }
+                    let size = icon.min(w).min(h);
+                    let left = cx - size / 2;
+                    let top = cy - size / 2;
+                    match control {
+                        Control::Minimize => c.rect(left, cy, size, line, fg),
+                        Control::Maximize => {
+                            let d = if self.frame.maximized { size / 4 } else { 0 };
+                            let side = size - d;
+                            if d > 0 {
+                                c.boxed([left + d, top, side, side], 0, bg, fg);
+                            }
+                            c.boxed([left, top + d, side, side], 0, bg, fg);
+                        }
+                        Control::Close => c.cross(cx, cy, size, fg),
+                    }
+                }
                 Hit::New => {
                     if hovered {
                         pill(c, th.hover)
@@ -452,6 +539,7 @@ const SIZES: Sizes = Sizes {
     cw: 10,
     row: 20,
     thick: 160,
+    controls: false,
 };
 #[test]
 fn buttons() {
@@ -670,4 +758,39 @@ fn order() {
     let mut v: Vec<_> = (1..=20).collect();
     reorder(&mut v, 19, 0);
     assert_eq!(&v[..3], &[20, 1, 2]);
+}
+
+#[test]
+fn window_controls_leave_a_drag_area_and_menu_on_every_side() {
+    let mut tabs = Config::safe().tabs;
+    let sizes = Sizes {
+        controls: true,
+        ..SIZES
+    };
+    for side in ["top", "bottom", "left", "right"] {
+        tabs.position = side.into();
+        for count in [1, 100] {
+            let bar = layout(&tabs, Rect(0, 20, 803, 503), sizes, count, 5);
+            let slot = |hit| bar.slots.iter().find(|(h, _)| *h == hit).unwrap().1;
+            for control in [Control::Minimize, Control::Maximize, Control::Close] {
+                let Rect(x, y, w, h) = slot(Hit::Window(control));
+                for p in [(x, y), (x + w - 1, y + h - 1)] {
+                    assert!(bar.area.contains(p));
+                    assert_eq!(bar.slots.iter().filter(|(_, r)| r.contains(p)).count(), 1);
+                }
+            }
+            let Rect(x, y, w, h) = slot(Hit::Menu);
+            let blank = if bar.vertical {
+                (x + w / 2, y - h / 2)
+            } else {
+                (x - w / 2, y + h / 2)
+            };
+            assert!(bar.area.contains(blank));
+            assert!(!bar.slots.iter().any(|(_, r)| r.contains(blank)));
+            assert_eq!(bar.slots.iter().any(|(h, _)| *h == Hit::More), count > 1);
+        }
+        let narrow = layout(&tabs, Rect(0, 0, 15, 12), sizes, 100, 7);
+        assert_eq!(narrow.slots.len(), 1);
+        assert_eq!(narrow.slots[0].0, Hit::Menu);
+    }
 }

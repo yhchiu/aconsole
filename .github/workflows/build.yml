@@ -24,10 +24,11 @@ jobs:
       - run: apt-get update && apt-get install -y libwayland-dev pkg-config python3
       - run: sh tools/test-build.sh
       - run: cargo test --locked --all-targets
-      - run: apt-get install -y weston vim less tmux xvfb xauth xclip xdotool fonts-noto-cjk libxkbcommon-x11-0 mesa-vulkan-drivers
+      - run: apt-get install -y weston vim less tmux xvfb xauth xclip xdotool x11-utils dbus-daemon xfwm4 fonts-noto-cjk libxkbcommon-x11-0 mesa-vulkan-drivers
       - run: cargo build --locked --release
       - run: cargo test --locked --test tui -- --ignored
       - run: timeout 180 xvfb-run -a cargo test --locked --bin aconsole -- --ignored
       - run: xvfb-run -a python3 tools/smoke.py
       - run: timeout 150 xvfb-run -a python3 tools/settings.py
+      - run: timeout 90 xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 tools/titlebar.py
       - run: timeout 45 sh tools/wayland.sh

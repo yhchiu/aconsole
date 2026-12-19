@@ -118,10 +118,12 @@ def edit(window, config, original):
     height = int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
     click(editor, 300, height - 20)  # Reload from disk
     click(editor, 185, 187)
+    click(editor, 185, 260)  # Hide title bar
     key("ctrl+s")
     wait_window(window, False)
     saved = config.read_text()
     assert tomllib.loads(saved)["ui"]["show_menu_bar"] is True
+    assert tomllib.loads(saved)["window"]["hide_title_bar"] is True
     assert "size = 15.0 # external" in saved
     assert tomllib.loads(saved)["keys"]["about"] == "F8"
     print("apply, live shortcut, cancel, conflict, retry, reload and save ok", flush=True)

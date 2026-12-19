@@ -221,6 +221,7 @@ impl App {
             root: n,
             levels: vec![l],
         });
+        self.cancel_frame_input();
         self.hover_hit = None;
         self.dirty = true
     }
@@ -410,6 +411,9 @@ impl App {
         self.menu = Some(m)
     }
     pub fn click(&mut self, button: MouseButton, down: bool) {
+        if !down && button == MouseButton::Left && self.frame_release() {
+            return;
+        }
         if !down && self.local_button == Some(button) {
             self.local_button = None;
             return;
@@ -440,6 +444,9 @@ impl App {
         if self.menu.is_some() {
             return self.menu_click(button);
         }
+        if button == MouseButton::Left && self.begin_resize() {
+            return;
+        }
         if self.heading_bar() && self.pointer.1 < self.menu_bar() {
             if let Some(n) = self
                 .headings()
@@ -453,6 +460,7 @@ impl App {
         if self.bar().area.contains(self.pointer) {
             return self.bar_click(button);
         }
+        self.frame.last_click = None;
         self.press(button)
     }
     fn menu_click(&mut self, button: MouseButton) {
