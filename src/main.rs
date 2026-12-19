@@ -142,7 +142,6 @@ enum Tone {
 }
 struct App {
     editor: Option<settings::Editor>,
-    settings: Option<Box<settings::Settings>>,
     composition: Option<u64>,
     ime_active: bool,
     held: input::Held,
@@ -195,7 +194,6 @@ struct App {
     window: Option<Arc<Window>>,
     #[cfg(any(windows, target_os = "linux"))]
     software: software::Software,
-    #[cfg(target_os = "linux")]
     retry_gl: bool,
     gpu: Option<Pixels<'static>>,
     extent: PhysicalSize<u32>,
@@ -287,7 +285,7 @@ impl App {
         } else {
             self.cancel_window_input();
         }
-        if changed && self.settings.is_none() {
+        if changed {
             self.focus(focused);
         }
         self.dirty = true;
@@ -345,7 +343,7 @@ impl App {
         {
             self.dialog = None
         }
-        if ended.contains(&id) && !self.tabs.is_empty() && self.settings.is_none() && self.focused {
+        if ended.contains(&id) && !self.tabs.is_empty() && self.focused {
             self.focus(true)
         }
         self.dirty = true;
@@ -640,7 +638,6 @@ impl App {
         let name = input::name(key);
         if repeat
             && down
-            && self.settings.is_none()
             && !self.active().pass
             && (self
                 .c
@@ -683,9 +680,6 @@ impl App {
         if let WindowEvent::Ime(ime) = &e
             && !self.accept_ime(ime)
         {
-            return;
-        }
-        if self.settings_event(&e) {
             return;
         }
         match e {
@@ -916,16 +910,13 @@ impl App {
                 }
                 if i != self.index {
                     let mark = activity(t.activity, ev.bell, false);
-                    self.dirty |= self.settings.is_none() && mark != t.activity;
+                    self.dirty |= mark != t.activity;
                     t.activity = mark;
                 }
                 if available
                     && let Some(raw) = ev.clipboard.take()
-                    && let Some(data) = clipboard::remote(
-                        &raw,
-                        &self.c.clipboard,
-                        i == self.index && self.focused && self.settings.is_none(),
-                    )
+                    && let Some(data) =
+                        clipboard::remote(&raw, &self.c.clipboard, i == self.index && self.focused)
                 {
                     remote = Some(data)
                 }
@@ -934,7 +925,7 @@ impl App {
                 }
                 if let Some(s) = ev.title.take() {
                     t.title = history::title(&s);
-                    self.dirty |= self.settings.is_none()
+                    self.dirty = true
                 }
                 if !ev.reply.is_empty() {
                     if let Some(paste) = &mut t.paste {
@@ -949,7 +940,7 @@ impl App {
                     h.max_mib_per_tab.saturating_mul(MIB),
                     h.max_lines_per_tab,
                 );
-                self.dirty |= self.settings.is_none() && i == self.index;
+                self.dirty |= i == self.index;
                 if io.output.stats().0 != 0 {
                     (self.wake)()
                 }
@@ -1073,9 +1064,7 @@ impl App {
         }
         let ext = self.extent;
         let win = self.window.as_ref().unwrap().clone();
-        let label = if self.settings.is_some() {
-            self.lang.tr("Settings", "設定").into()
-        } else if let Some(e) = &self.active().error {
+        let label = if let Some(e) = &self.active().error {
             self.lang.error(false, e)
         } else if !self.notice.is_empty() {
             self.notice.clone()
@@ -1088,18 +1077,11 @@ impl App {
         win.set_title(&format!("aconsole — {label}"));
         #[cfg(any(windows, target_os = "linux"))]
         if matches!(self.software, software::Software::Canvas(..)) {
-            if self.settings.is_none() {
-                return self.software_frame(&win);
-            }
-            // Flip-model presentation can obscure later GDI paints on the
-            // same HWND. Keep using pixels once settings have been shown.
-            self.software = software::Software::Pixels;
+            return self.software_frame(&win);
         }
         if self.gpu.is_none() {
-            self.reset_settings_gpu();
             #[cfg(any(windows, target_os = "linux"))]
-            if self.settings.is_none()
-                && matches!(self.software, software::Software::Unknown)
+            if matches!(self.software, software::Software::Unknown)
                 && let Some(target) = native::probe(&win)
             {
                 if self.bench {
@@ -1109,25 +1091,7 @@ impl App {
                 self.software = software::Software::Canvas(Vec::new(), target);
                 return self.software_frame(&win);
             }
-            let create = || {
-                pixels::PixelsBuilder::new(
-                    ext.width,
-                    ext.height,
-                    SurfaceTexture::new(ext.width, ext.height, win.clone()),
-                )
-            };
-            #[cfg(target_os = "linux")]
-            let result = if self.retry_gl {
-                create()
-                    .wgpu_backend(pixels::wgpu::Backends::GL)
-                    .build()
-                    .or_else(|_| create().build())
-            } else {
-                create().build()
-            };
-            #[cfg(not(target_os = "linux"))]
-            let result = create().build();
-            match result {
+            match recovery::create_pixels(&win, ext, ext, self.retry_gl) {
                 Ok(mut g) => {
                     #[cfg(any(windows, target_os = "linux"))]
                     {
@@ -1151,9 +1115,7 @@ impl App {
             }
         }
         let mut g = self.gpu.take().unwrap();
-        let result = if self.settings.is_some() {
-            self.paint_settings(&win, &g)
-        } else {
+        let result = {
             if let Some(trace) = self.sequence.as_mut().and_then(|s| s.trace.as_mut()) {
                 trace.painting = Some(Instant::now());
             }
@@ -1192,9 +1154,7 @@ impl App {
                 trace.frames += 1;
             }
             let tab = &self.tabs[self.index];
-            if self.settings.is_none()
-                && let Some(elapsed) = seq.submitted(tab.id, &tab.screen, self.menu.is_some())
-            {
+            if let Some(elapsed) = seq.submitted(tab.id, &tab.screen, self.menu.is_some()) {
                 if let (Some(trace), Some(io)) = (&seq.trace, &tab.io) {
                     println!(
                         "verified_us {} {}{}",
@@ -1442,7 +1402,6 @@ impl App {
 }
 impl ApplicationHandler<()> for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        self.settings = None;
         self.save_window();
         // EGL destroys Wayland proxies during drop. Keep the event loop and
         // its display connection alive until graphics and window teardown finish.
@@ -1528,11 +1487,7 @@ impl ApplicationHandler<()> for App {
         {
             next = Some(next.map_or(due, |n| n.min(due)));
         }
-        if !self.recovery.blocked() && self.drawable() {
-            self.settings_tick(&mut next);
-        }
         if !self.recovery.blocked()
-            && self.settings.is_none()
             && self.c.cursor.blink
             && self.focused
             && self.drawable()
@@ -1667,7 +1622,6 @@ impl App {
         let tabs = vec![first];
         Self {
             editor: None,
-            settings: None,
             composition: None,
             ime_active: false,
             held: Default::default(),
@@ -1734,7 +1688,6 @@ impl App {
             window: None,
             #[cfg(any(windows, target_os = "linux"))]
             software: software::Software::Unknown,
-            #[cfg(target_os = "linux")]
             retry_gl: false,
             gpu: None,
             extent: PhysicalSize::default(),
@@ -1994,7 +1947,7 @@ mod input_tests {
     }
 
     #[test]
-    fn faults_block_dispatch_before_dialog_settings_and_terminal() {
+    fn faults_block_dispatch_before_dialog_and_terminal() {
         use winit::{
             event::{DeviceId, ElementState, MouseScrollDelta, TouchPhase},
             keyboard::{KeyCode, PhysicalKey},
@@ -2040,15 +1993,11 @@ mod input_tests {
         assert!(app.dialog.is_some());
         app.dialog = None;
         app.recovery = Recovery::Ready;
-        app.open_embedded();
-        app.settings.as_mut().unwrap().form.modify_for_test();
         app.display_fault(Fault::Memory);
         operations(&mut app);
         assert!(!app.path.exists());
-        app.settings.as_ref().unwrap().form.assert_draft();
         press(&mut app, KeyCode::F5, false);
         app.recovery = Recovery::Ready;
-        app.settings_event(&WindowEvent::CloseRequested);
         press(&mut app, KeyCode::F5, true);
         press(&mut app, KeyCode::F5, false);
         press(&mut app, KeyCode::KeyX, false);

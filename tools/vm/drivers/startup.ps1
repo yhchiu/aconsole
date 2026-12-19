@@ -22,8 +22,8 @@ foreach ($mode in 'pixels','legacy','native','native','legacy','pixels','gl','vu
                 $result+=$Matches[1]
             } elseif ($line -cmatch '^first ([0-9]+)$') {
                 $result+=$Matches[1]
-            } elseif ($line -cmatch '^point (initial|open|close) 0 0 [01] 1$') {
-                if ($Matches[1] -ne @{2='initial';4='open';5='close'}[$result.Count]) { throw }
+            } elseif ($line -cmatch '^point (initial|zoom|recovered) 0 0 [01] 1$') {
+                if ($Matches[1] -ne @{2='initial';4='zoom';5='recovered'}[$result.Count]) { throw }
                 Start-Sleep -Milliseconds 150
                 $app.Refresh()
                 $result+=[long]($app.PrivateMemorySize64/1KB)

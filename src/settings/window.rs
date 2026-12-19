@@ -24,6 +24,7 @@ struct Host {
     suspended: bool,
     occluded: bool,
     resize: bool,
+    retry_gl: bool,
     first: bool,
     saved: bool,
     focus_request: Option<Arc<AtomicBool>>,
@@ -45,6 +46,7 @@ impl Host {
             suspended: false,
             occluded: false,
             resize: false,
+            retry_gl: false,
             first: true,
             saved: false,
             focus_request: process::focus_requests(wake),
@@ -76,6 +78,7 @@ impl Host {
     }
 
     fn fault(&mut self, fault: Fault) {
+        let blocked = self.recovery.blocked();
         self.recovery.fail(fault);
         if self.recovery.blocked() {
             self.editor.reset_gpu();
@@ -83,6 +86,13 @@ impl Host {
             self.held.clear();
         }
         if matches!(fault, Fault::Device | Fault::Memory | Fault::Init) {
+            self.retry_gl = recovery::retry_gl(
+                blocked,
+                fault,
+                self.gpu.as_ref(),
+                self.window.as_deref(),
+                self.retry_gl,
+            );
             self.signal = Arc::default();
             self.gpu = None;
         }
@@ -121,8 +131,9 @@ impl Host {
             }
         } else {
             // egui draws directly into the surface. No terminal-sized pixel buffer.
-            let surface = SurfaceTexture::new(size.width, size.height, window.clone());
-            let mut g = Pixels::new(1, 1, surface).map_err(|_| Fault::Init)?;
+            let mut g =
+                recovery::create_pixels(window, size, PhysicalSize::new(1, 1), self.retry_gl)
+                    .map_err(|_| Fault::Init)?;
             g.enable_vsync(false);
             self.signal.listen(g.device(), self.wake.clone());
             self.gpu = Some(g);
@@ -266,4 +277,47 @@ impl ApplicationHandler for Host {
         }
         el.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires a dedicated X11 display"]
+fn rebuild_editor_with_draft() {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    let el = EventLoop::builder()
+        .with_x11()
+        .with_any_thread(true)
+        .build()
+        .unwrap();
+    #[allow(deprecated)]
+    let window = el
+        .create_window(Window::default_attributes().with_inner_size(PhysicalSize::new(800, 600)))
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("editor.toml");
+    let editor = Settings::new(path.clone(), Config::safe(), Lang(false));
+    let mut host = Host::new(editor, Arc::new(|| {}), Arc::default());
+    host.window = Some(Arc::new(window));
+    host.redraw().unwrap();
+    host.editor.form.modify_for_test();
+    let old = host.signal.clone();
+    old.notify(false, &host.wake);
+    host.check_device();
+    assert!(host.editor.graphics.is_none() && host.gpu.is_none());
+    assert_eq!(host.recovery, Recovery::Retrying);
+    host.redraw().unwrap();
+    old.notify(true, &host.wake);
+    host.check_device();
+    assert_eq!(host.recovery, Recovery::Ready);
+    host.fault(Fault::Timeout);
+    assert!(!host.recovery.can_draw(Instant::now()));
+    host.fault(Fault::Timeout);
+    assert_eq!(host.recovery, Recovery::Manual);
+    assert!(host.editor.graphics.is_none());
+    assert!(!host.recovery.retry(true));
+    assert!(host.recovery.retry(false));
+    host.redraw().unwrap();
+    host.editor.form.assert_draft();
+    assert!(!path.exists());
+    assert_eq!(host.recovery, Recovery::Ready);
 }

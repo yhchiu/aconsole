@@ -165,25 +165,17 @@ impl ApplicationHandler for Footprint {
         let mut app = session(c, size, window.clone());
         app.fonts = fonts;
         app.gpu = Some(g);
-        for stage in ["pty", "settings", "closed"] {
-            match stage {
-                "settings" => app.open_embedded(),
-                "closed" => assert!(app.settings_event(&WindowEvent::CloseRequested)),
-                _ => {}
-            }
-            app.redraw();
-            assert_eq!(app.settings.is_some(), stage == "settings");
-            assert_eq!(app.recovery, Recovery::Ready);
-            assert_eq!(app.size, logical);
-            let sessions = app.tabs.iter().filter(|t| t.io.is_some()).count();
-            checkpoint(
-                stage,
-                app.gpu.as_ref().unwrap().frame().len(),
-                app.fonts.used,
-                1,
-                sessions,
-            );
-        }
+        app.redraw();
+        assert_eq!(app.recovery, Recovery::Ready);
+        assert_eq!(app.size, logical);
+        let sessions = app.tabs.iter().filter(|t| t.io.is_some()).count();
+        checkpoint(
+            "pty",
+            app.gpu.as_ref().unwrap().frame().len(),
+            app.fonts.used,
+            1,
+            sessions,
+        );
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         {
             // SAFETY: only the diagnostic process asks glibc to return
@@ -289,7 +281,7 @@ fn startup(mode: &str, size: PhysicalSize<u32>, window: Arc<Window>) {
         println!("adapter Gdi Cpu");
     }
     println!("first {first}");
-    checkpoint("initial", 0, 0, 0, 1);
+    checkpoint("initial", 0, 0, usize::from(app.gpu.is_some()), 1);
     for _ in 0..4 {
         for action in ["zoom_in", "zoom_out", "zoom_reset"] {
             app.act(action);
@@ -297,20 +289,15 @@ fn startup(mode: &str, size: PhysicalSize<u32>, window: Arc<Window>) {
             assert_eq!(app.recovery, Recovery::Ready);
         }
     }
-    app.open_embedded();
-    app.redraw();
-    assert!(app.gpu.is_some());
-    checkpoint("open", 0, 0, 1, 1);
+    let devices = usize::from(app.gpu.is_some());
+    checkpoint("zoom", 0, 0, devices, 1);
     let old = app.signal.clone();
     app.display_fault(Fault::Device);
     app.redraw();
     assert!(!Arc::ptr_eq(&app.signal, &old));
-    assert!(app.settings.is_some());
     assert_eq!(app.recovery, Recovery::Ready);
-    assert!(app.settings_event(&WindowEvent::CloseRequested));
-    app.redraw();
-    assert_eq!(app.recovery, Recovery::Ready);
-    checkpoint("close", 0, 0, 1, 1);
+    assert_eq!(usize::from(app.gpu.is_some()), devices);
+    checkpoint("recovered", 0, 0, devices, 1);
     app.display_fault(Fault::Init);
     retry(&mut app);
     assert_eq!(app.recovery, Recovery::Ready);
@@ -327,10 +314,6 @@ impl Footprint {
                 app.software = software::Software::Pixels;
             }
             app.pending = Some(size);
-            app.redraw();
-            app.open_embedded();
-            app.redraw();
-            assert!(app.settings_event(&WindowEvent::CloseRequested));
             app.redraw();
             assert_eq!(app.recovery, Recovery::Ready);
             app

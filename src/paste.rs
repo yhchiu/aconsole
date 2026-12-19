@@ -57,7 +57,6 @@ impl App {
     fn paste_target(&self, id: u64) -> bool {
         self.focused
             && self.display_available()
-            && self.settings.is_none()
             && self.dialog.is_none()
             && self.menu.is_none()
             && self.find.is_none()

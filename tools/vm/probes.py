@@ -129,8 +129,6 @@ POINTS = (
     ("font", 1, 0, True),
     ("terminal", 1, 0, True),
     ("pty", 1, 1, True),
-    ("settings", 1, 1, True),
-    ("closed", 1, 1, True),
     ("released", 0, 0, False),
 )
 

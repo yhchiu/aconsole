@@ -20,8 +20,6 @@ STAGES = (
     "font",
     "terminal",
     "pty",
-    "settings",
-    "closed",
     "trim",
     "released",
 )

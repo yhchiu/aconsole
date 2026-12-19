@@ -10,7 +10,7 @@ use form::{Action, Form};
 use pixels::wgpu;
 
 pub struct Settings {
-    pub form: Form,
+    form: Form,
     path: PathBuf,
     c: Config,
     lang: Lang,
@@ -205,7 +205,7 @@ impl Settings {
         self.dirty = true;
     }
 
-    fn event(&mut self, window: &Window, event: &WindowEvent, mods: Mods, focused: bool) -> bool {
+    fn event(&mut self, window: &Window, event: &WindowEvent, mods: Mods, focused: bool) {
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state.is_pressed()
             && (mods.control_key() && input::name(event.physical_key) == "v"
@@ -215,20 +215,11 @@ impl Settings {
                 let text = self.clipboard().and_then(|cb| cb.get_text());
                 self.paste(text);
             }
-            return true;
+            return;
         }
         if let Some(gfx) = &mut self.graphics {
             self.dirty |= gfx.input.on_window_event(window, event).repaint;
         }
-        matches!(
-            event,
-            WindowEvent::KeyboardInput { .. }
-                | WindowEvent::Ime(_)
-                | WindowEvent::MouseInput { .. }
-                | WindowEvent::MouseWheel { .. }
-                | WindowEvent::CursorMoved { .. }
-                | WindowEvent::Touch(_)
-        )
     }
     fn tick(&mut self, next: &mut Option<Instant>) {
         if let Some(t) = self.repaint {
@@ -319,83 +310,4 @@ fn paste_limit_and_reset_keep_draft_without_terminal() {
     assert!(s.form.error.is_some());
     s.reset_gpu();
     s.form.assert_draft();
-}
-
-impl App {
-    #[cfg(any(feature = "perf-probes", all(test, target_os = "linux")))]
-    pub fn open_embedded(&mut self) {
-        self.focus(false);
-        self.reset_input(true);
-        self.settings = Some(Box::new(Settings::new(
-            self.path.clone(),
-            self.c.clone(),
-            self.lang,
-        )));
-        self.dirty = true;
-    }
-    fn dismiss_settings(&mut self) {
-        self.settings = None;
-        self.reset_input(true);
-        if let Some(w) = &self.window {
-            w.set_cursor(winit::window::CursorIcon::Default);
-        }
-        if self.focused {
-            self.focus(true);
-        }
-        self.dirty = true;
-    }
-    pub fn settings_event(&mut self, event: &WindowEvent) -> bool {
-        if self.settings.is_none() {
-            return false;
-        }
-        match event {
-            WindowEvent::CloseRequested => {
-                self.dismiss_settings();
-                return true;
-            }
-            WindowEvent::RedrawRequested => return false,
-            _ => {}
-        }
-        let s = self.settings.as_mut().unwrap();
-        let handled = s.event(
-            self.window.as_ref().unwrap(),
-            event,
-            self.mods,
-            self.focused,
-        );
-        self.dirty |= s.dirty;
-        handled
-    }
-    pub fn settings_tick(&mut self, next: &mut Option<Instant>) {
-        if let Some(s) = &mut self.settings {
-            s.tick(next);
-            self.dirty |= s.dirty;
-        }
-    }
-    pub fn reset_settings_gpu(&mut self) {
-        if let Some(s) = &mut self.settings {
-            s.reset_gpu();
-        }
-    }
-    pub fn paint_settings(&mut self, window: &Window, g: &Pixels) -> Result<(), pixels::Error> {
-        let s = self.settings.as_mut().unwrap();
-        let action = s.paint(window, g, &self.signal)?;
-        self.dirty |= s.dirty;
-        if self.bench && self.signal.pending().is_none() {
-            println!("settings_frame");
-        }
-        match action {
-            Action::Cancel => self.dismiss_settings(),
-            Action::Save => {
-                if let Some(c) = s.form.save(s.lang) {
-                    self.dismiss_settings();
-                    self.apply_config(c);
-                    self.watch_config();
-                    self.toast_as(self.lang.tr("Settings saved", "設定已儲存"), Tone::Done);
-                }
-            }
-            _ => (),
-        }
-        Ok(())
-    }
 }

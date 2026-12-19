@@ -45,3 +45,7 @@
 基於 9bacd2a。Debian 13 tools/build.sh check、sh tools/vm/test.sh（68 項）及兩份相容性 shell 腳本語法通過。測試涵蓋未收到監看通知、先後順序、無效檔、兩個終端與原分頁。子行程以 10 表示已儲存，0 表示取消，直啟兩者均為 0。喚回由私有輸入管線通知，實際前景由桌面決定。
 
 獨立 Xvfb 跑 `python3 -B tools/settings.py target/debug/aconsole`。初版 900 點寬導致英文說明換行，測試點擊落空，改為 960×620 後英文及繁中皆通過。涵蓋選單、F9、重複開啟、取消、衝突、重試、重載、快捷鍵套用、崩潰後重開、父行程先關閉後儲存。各以 1920×1200 Xvfb 跑 `python3 -B tools/vm/linux_desktop.py x11 settings --binary target/debug/aconsole` 及 wayland 模式，X11 Cpu 和 Weston Vulkan Cpu 各兩語言，取消及儲存後均確認相同 PTY 與首鍵有序回顯。Windows 驅動已更新，實測待補。
+
+## 2026-12-20　B3　終端移除內嵌分支
+
+基於 f015bae。Debian 13 tools/build.sh check、cargo check --locked --features perf-probes、sh tools/vm/test.sh（68 項）通過。兩個圖形測試分別在獨立 Xvfb 執行 `cargo test --locked --bin aconsole rebuild_editor_with_draft -- --ignored` 和 rebuild_with_live_sessions。設定注入裝置失效、過時回呼、連續逾時與手動重試後草稿仍在。終端強制 pixels，保留兩個實際 PTY、回捲與輸出，通過 100 次重建和 F5 恢復。共享裝置建立及 X11 軟體裝置復原選擇。移除診斷中已不存在的內嵌停點，Windows 啟動探針改記縮放後與裝置復原後。未實測 Windows 或跨桌面重連。

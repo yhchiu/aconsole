@@ -106,6 +106,55 @@ impl Recovery {
     }
 }
 
+pub fn create_pixels(
+    window: &Arc<Window>,
+    extent: PhysicalSize<u32>,
+    buffer: PhysicalSize<u32>,
+    retry_gl: bool,
+) -> Result<Pixels<'static>, pixels::Error> {
+    let create = || {
+        pixels::PixelsBuilder::new(
+            buffer.width,
+            buffer.height,
+            SurfaceTexture::new(extent.width, extent.height, window.clone()),
+        )
+    };
+    if retry_gl {
+        create()
+            .wgpu_backend(wgpu::Backends::GL)
+            .build()
+            .or_else(|_| create().build())
+    } else {
+        create().build()
+    }
+}
+
+// Repeated lavapipe creation grows executable mappings. Redirect only
+// automatic X11 CPU retries. F5 after a failed retry uses the original path.
+pub fn retry_gl(
+    blocked: bool,
+    fault: Fault,
+    gpu: Option<&Pixels>,
+    window: Option<&Window>,
+    previous: bool,
+) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !blocked
+            && fault == Fault::Device
+            && gpu.is_some_and(|g| {
+                let info = g.adapter().get_info();
+                native::retry_gl(info.backend, info.device_type, previous)
+            })
+            && window.is_some_and(|w| native::automatic_x11(w).is_some())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (blocked, fault, gpu, window, previous);
+        false
+    }
+}
+
 impl App {
     pub fn display_available(&self) -> bool {
         !self.recovery.blocked() && self.signal.pending().is_none()
@@ -123,31 +172,18 @@ impl App {
         self.recovery.fail(fault);
         if !blocked && self.recovery.blocked() {
             self.cancel_window_input();
-            // Discard egui's queued events and pointer capture with its input
-            // state. The editable Form lives outside the graphics context.
-            self.reset_settings_gpu();
         }
         // pixels already retried acquisition once. Reconfigure at the next
         // valid extent, preserving the device unless it is unusable.
         if matches!(fault, Fault::Device | Fault::Memory | Fault::Init) {
-            // Repeated lavapipe device creation grows executable mappings even
-            // without a terminal. Only redirect an automatic X11 CPU retry.
-            // A failed first submission must leave F5 on the original path.
-            #[cfg(target_os = "linux")]
-            {
-                self.retry_gl = !blocked
-                    && fault == Fault::Device
-                    && self.gpu.as_ref().is_some_and(|g| {
-                        let info = g.adapter().get_info();
-                        native::retry_gl(info.backend, info.device_type, self.retry_gl)
-                    })
-                    && self
-                        .window
-                        .as_ref()
-                        .is_some_and(|w| native::automatic_x11(w).is_some());
-            }
+            self.retry_gl = retry_gl(
+                blocked,
+                fault,
+                self.gpu.as_ref(),
+                self.window.as_deref(),
+                self.retry_gl,
+            );
             self.signal = Arc::default();
-            self.reset_settings_gpu();
             self.gpu = None;
         } else if fault == Fault::Surface {
             self.reconfigure = true;
@@ -231,6 +267,7 @@ fn rebuild_with_live_sessions() {
     app.tabs.push(second);
     app.pending = Some(w.inner_size());
     app.window = Some(Arc::new(w));
+    app.software = software::Software::Pixels;
     app.redraw();
     let ids = |a: &App| {
         a.tabs
@@ -242,9 +279,6 @@ fn rebuild_with_live_sessions() {
     app.pump_until(|a| a.tabs.iter().all(|t| t.title == "first"));
     app.scroll(10);
     app.tab().pass = true;
-    app.open_embedded();
-    app.settings.as_mut().unwrap().form.modify_for_test();
-    app.redraw();
     assert!(app.gpu.is_some());
     let old = app.signal.clone();
     old.notify(false, &app.wake);
@@ -265,7 +299,6 @@ fn rebuild_with_live_sessions() {
     assert!(app.gpu.is_some() && Arc::ptr_eq(&app.signal, &current));
     assert_eq!(original, ids(&app));
     assert!(app.active().pass && app.active().screen.term.grid().display_offset() >= 10);
-    app.settings.as_ref().unwrap().form.assert_draft();
     assert!(!app.path.exists());
     for t in &mut app.tabs {
         let out = copy::tab(&mut t.screen, "plain", app.c.colors).unwrap();
@@ -277,8 +310,6 @@ fn rebuild_with_live_sessions() {
     app.pump_until(|a| a.tabs.len() == 1);
     assert_eq!(ids(&app), original[..1]);
     app.redraw();
-    app.settings.as_ref().unwrap().form.assert_draft();
-    app.settings_event(&WindowEvent::CloseRequested);
     app.redraw();
     assert_eq!(app.recovery, Recovery::Ready);
     // Keep the same window and PTY while replacing real graphics objects.

@@ -1,4 +1,4 @@
-//! Retain the CPU canvas for native presentation until a settings frame needs pixels.
+//! Retain the CPU canvas for native terminal presentation.
 use super::*;
 use pixels::wgpu;
 

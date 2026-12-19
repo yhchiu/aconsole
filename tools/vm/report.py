@@ -625,7 +625,7 @@ def render(rows):
             md.extend(
                 [
                     "",
-                    "|組別|後端|首幀 μs|私有 KiB|分頁峰值 KiB|開啟 KiB|關閉 KiB|",
+                    "|組別|後端|首幀 μs|私有 KiB|分頁峰值 KiB|縮放後 KiB|復原後 KiB|",
                     "|" + "---|" * 7,
                 ]
             )
