@@ -21,8 +21,8 @@ theme = "aconsole-dark"
 # danger = [231, 93, 103]   # errors and close confirmations
 
 [window]
-initial_columns = 120
-initial_rows = 40
+initial_columns = 80
+initial_rows = 24
 remember = false
 
 [font]

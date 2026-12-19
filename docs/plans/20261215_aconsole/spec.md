@@ -309,8 +309,8 @@ language = "auto"
 show_menu_bar = false
 
 [window]
-initial_columns = 120
-initial_rows = 40
+initial_columns = 80
+initial_rows = 24
 
 [font]
 size = 12.0

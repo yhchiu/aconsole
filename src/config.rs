@@ -468,6 +468,18 @@ fn legacy_paste_buttons_and_explicit_overrides() {
     }
 }
 #[test]
+fn initial_window_size_defaults_to_80_by_24_unless_configured() {
+    let size = |settings: &str| {
+        let window = Config::parse(settings).unwrap().window;
+        (window.initial_columns, window.initial_rows)
+    };
+    assert_eq!(size(""), (80, 24));
+    assert_eq!(
+        size("[window]\ninitial_columns=120\ninitial_rows=40"),
+        (120, 40)
+    );
+}
+#[test]
 fn font_size_defaults_to_twelve_points_unless_configured() {
     assert_eq!(Config::parse("").unwrap().font.size, 12.0);
     assert_eq!(Config::parse("[font]\nsize=14.0").unwrap().font.size, 14.0);
