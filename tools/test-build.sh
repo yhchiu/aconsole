@@ -41,7 +41,7 @@ bin="$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/aconsole.exe"
 dist="$CARGO_TARGET_DIR/dist"
 archive=aconsole-windows-x86_64.zip
 mkdir -p "$(dirname "$bin")" "$dist"
-python3 - "$bin" <<'PY'
+python3 - "$bin" "$repo/assets/icon/aconsole.ico" <<'PY'
 from pathlib import Path
 import struct
 import sys
@@ -52,6 +52,10 @@ struct.pack_into("<I", image, 60, 128)
 struct.pack_into("<4sH", image, 128, b"PE\0\0", 0x8664)
 struct.pack_into("<H", image, 128 + 24, 0x20B)
 struct.pack_into("<H", image, 128 + 24 + 68, 2)
+# Simulate the resource compiler copying the frame payloads into the PE.
+icon = Path(sys.argv[2]).read_bytes()
+count = struct.unpack_from("<H", icon, 4)[0]
+image.extend(icon[6 + 16 * count:])
 Path(sys.argv[1]).write_bytes(image)
 PY
 (cd "$dist" && echo linux >aconsole && sha256sum aconsole >SHA256SUMS)
@@ -67,6 +71,7 @@ from zipfile import ZipFile
 archive, exe, repo = map(Path, sys.argv[1:])
 plan = "docs/plans/20261215_aconsole"
 files = ["README.md", "examples/aconsole.toml", "assets/jetbrains-mono/OFL.txt"]
+files.extend(["assets/icon/aconsole.ico", "assets/icon/aconsole.png"])
 files.extend(f"{plan}/{name}.md" for name in ("plan", "spec", "acceptance", "verification"))
 with ZipFile(archive) as package:
     assert sorted(package.namelist()) == sorted(files + ["aconsole.exe"])
@@ -79,6 +84,12 @@ cp "$dist/SHA256SUMS" expected
 status=0
 FAIL_AT=build "$build" package-windows >/dev/null || status=$?
 test "$status" = 42
+# Reject a stale executable without the expected icon before publishing the ZIP.
+cp "$bin" "$work/with-icon.exe"
+truncate -s 512 "$bin"
+if "$build" package-windows >/dev/null 2>&1; then exit 1; fi
+cmp expected "$dist/SHA256SUMS"
+cp "$work/with-icon.exe" "$bin"
 # The console subsystem must not replace the last good GUI package.
 printf '\003' | dd of="$bin" bs=1 seek=$((128 + 24 + 68)) conv=notrunc 2>/dev/null
 if "$build" package-windows >/dev/null 2>&1; then exit 1; fi

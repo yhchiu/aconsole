@@ -13,11 +13,12 @@ trap 'rm -rf "$stage"' EXIT
 
 python3 - "$bin" "$stage/$archive" <<'PY'
 from pathlib import Path
+from struct import unpack_from
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
-def check_gui(data):
+def check_gui(data, icon):
     offset = int.from_bytes(data[60:64], "little")
     pe = data[offset:offset + 24]
     # The optional header follows the PE signature and 20-byte COFF header.
@@ -30,10 +31,24 @@ def check_gui(data):
     if (machine, magic, subsystem) != (0x8664, 0x20B, 2):
         raise SystemExit("Expected a Windows x86-64 GUI executable")
 
+    # Resource compilers split an ICO into one RT_ICON payload per size.
+    reserved, kind, count = unpack_from("<HHH", icon)
+    if (reserved, kind) != (0, 1) or not count:
+        raise SystemExit("Invalid application icon")
+    for index in range(count):
+        length, start = unpack_from("<II", icon, 6 + 16 * index + 8)
+        frame = icon[start:start + length]
+        if not length or len(frame) != length or frame not in data:
+            raise SystemExit(f"Missing application icon frame {index} in aconsole.exe")
+
 
 exe, archive = map(Path, sys.argv[1:])
 plan = Path("docs/plans/20261215_aconsole")
-paths = [Path("README.md"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt")]
+icon = Path("assets/icon/aconsole.ico")
+paths = [
+    Path("README.md"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt"),
+    icon, Path("assets/icon/aconsole.png"),
+]
 paths.extend(plan / f"{name}.md" for name in ("spec", "plan", "acceptance", "verification"))
 files = {path.as_posix(): path for path in paths}
 files["aconsole.exe"] = exe
@@ -49,7 +64,7 @@ with ZipFile(archive) as package:
         if data != path.read_bytes():
             raise SystemExit(f"ZIP verification failed for {name}")
         if name == "aconsole.exe":
-            check_gui(data)
+            check_gui(data, icon.read_bytes())
 PY
 
 (cd "$stage" && sha256sum "$archive") >"$stage/SHA256SUMS"

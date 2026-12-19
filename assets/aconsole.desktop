@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=aconsole
+GenericName=Terminal Emulator
+GenericName[zh_TW]=終端機
+Exec=aconsole
+Icon=aconsole
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=aconsole

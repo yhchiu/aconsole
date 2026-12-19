@@ -1,4 +1,4 @@
-# aconsole
+# <img src="assets/icon/aconsole.png" width="40" height="40" alt=""> aconsole
 
 以 Rust、winit、wgpu、cosmic-text 和 alacritty_terminal 建立的桌面終端機。仍在開發中，[驗收計畫](docs/plans/20261215_aconsole/acceptance.md)列出實機與長時間負載要求。
 
@@ -18,6 +18,18 @@ sudo apt-get install libx11-xcb1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr
 - X11 預設選到 Vulkan CPU 軟體裝置且支援 32 位元 BGRA 畫布時，終端直接透過 X11 提交畫面。開關設定時，終端繼續使用 X11。若 Vulkan CPU 裝置失效，X11 自動復原優先試用 OpenGL，建立失敗時沿用原後端。明確指定 WGPU_BACKEND 或 WGPU_ADAPTER_NAME 會保留指定的選擇。
 - 圖形問題可用 `WGPU_BACKEND=gl ./aconsole` 或 `WGPU_BACKEND=vulkan ./aconsole` 分別測試。需要手動指定 X11 且已設定 `DISPLAY` 時可用 `WAYLAND_DISPLAY= ./aconsole`。動態載入的圖形與輸入函式庫仍需用桌面啟動測試確認。
 - 四版容器、Debian 10 核心模擬與尚未實測的範圍見[相容性驗證紀錄](docs/plans/20261215_aconsole/verification.md#linux-舊版本相容性)。
+
+### Linux 桌面圖示
+
+主視窗與設定視窗使用「極光 A」。X11 直接使用程式內建的圖示。Wayland 桌面通常透過 `aconsole.desktop` 尋找對應的圖示。若要加入應用程式選單，請在 Linux 發行包解壓目錄執行下列指令，並確認桌面工作階段的 `PATH` 包含 `$HOME/.local/bin`。
+
+~~~sh
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}
+install -Dm755 aconsole "$HOME/.local/bin/aconsole"
+install -Dm644 assets/icon/aconsole.svg "$data/icons/hicolor/scalable/apps/aconsole.svg"
+install -Dm644 assets/icon/aconsole.png "$data/icons/hicolor/512x512/apps/aconsole.png"
+install -Dm644 assets/aconsole.desktop "$data/applications/aconsole.desktop"
+~~~
 
 ### 建置與核對發行包
 
@@ -61,14 +73,14 @@ sh tools/test-linux-abi.sh target/dist/aconsole
 
 ### 建置與核對 Windows ZIP
 
-在 Linux 上另備 Python 3 和 GNU `sha256sum`，從倉庫根目錄執行以下指令即可建置 Windows 正式版、封裝並核對校驗碼。
+在 Linux 上另備 Python 3 和 GNU `sha256sum`，確認 MinGW-w64 工具鏈包含 `x86_64-w64-mingw32-windres`。從倉庫根目錄執行以下指令即可建置 Windows 正式版、封裝並核對校驗碼。
 
 ~~~sh
 sh tools/build.sh package-windows
 (cd "${CARGO_TARGET_DIR:-target}/dist" && sha256sum -c --ignore-missing SHA256SUMS)
 ~~~
 
-ZIP 根目錄包含 `aconsole.exe` 和 `README.md`，另附範例設定、字型授權及專案文件。腳本會讀回 ZIP，逐檔比對原始內容，並確認執行檔為 Windows x86-64 GUI 程式。通過後才替換 `aconsole-windows-x86_64.zip` 並更新 `SHA256SUMS` 中對應的項目，保留 Linux 的校驗碼。
+ZIP 根目錄包含 `aconsole.exe` 和 `README.md`，另附範例設定、字型授權、專案文件及 `assets/icon/` 下的 ICO 與 PNG。檔案總管、視窗與工作列使用執行檔內嵌的圖示，單獨複製執行檔也可使用。封裝腳本會讀回 ZIP，逐檔比對原始內容，確認執行檔為 Windows x86-64 GUI 程式且包含 ICO 的各尺寸圖像。通過後才替換 `aconsole-windows-x86_64.zip` 並更新 `SHA256SUMS` 中對應的項目，保留 Linux 的校驗碼。
 
 ### 檢查、診斷與暫存目錄
 
@@ -86,7 +98,7 @@ ZIP 根目錄包含 `aconsole.exe` 和 `README.md`，另附範例設定、字型
 
 ### 本機開發與 Windows 建置
 
-使用 Rust 1.94 或較新版本。Debian 13 需要 C 編譯工具、pkg-config、libwayland-dev、libxkbcommon-x11-0、圖形驅動及支援繁體中文的字型，例如 fonts-noto-cjk。Windows 11 可使用 Rust MSVC 工具鏈搭配 Visual Studio C++ Build Tools。
+使用 Rust 1.94 或較新版本。Debian 13 需要 C 編譯工具、pkg-config、libwayland-dev、libxkbcommon-x11-0、圖形驅動及支援繁體中文的字型，例如 fonts-noto-cjk。Windows 11 可使用 Rust MSVC 工具鏈搭配 Visual Studio C++ Build Tools 和 Windows SDK（含 `rc.exe`）。
 
 ~~~sh
 cargo build --locked --release
