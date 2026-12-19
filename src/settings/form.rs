@@ -224,7 +224,15 @@ pub enum Action {
     None,
     Cancel,
     Save,
+    Apply,
     Reload,
+}
+
+#[derive(PartialEq)]
+enum EditState {
+    Clean,
+    Modified,
+    Applied,
 }
 
 pub struct Form {
@@ -235,7 +243,7 @@ pub struct Form {
     pub(super) error: Option<String>,
     new_profile: String,
     new_variable: String,
-    modified: bool,
+    state: EditState,
     pub external: bool,
 }
 
@@ -254,13 +262,13 @@ impl Form {
             error: None,
             new_profile: String::new(),
             new_variable: String::new(),
-            modified: false,
+            state: EditState::Clean,
             external: false,
         }
     }
     pub fn reload(&mut self, path: &Path, l: Lang) {
         let mut fresh = Self::new(path);
-        if self.modified
+        if self.state == EditState::Modified
             && let Some(e) = &fresh.validation
         {
             self.error = Some(format!(
@@ -283,14 +291,20 @@ impl Form {
             Ok(()) => {
                 self.validation = d.validate().err();
                 self.error = None;
-                self.modified = true;
+                self.state = EditState::Modified;
             }
             Err(e) => self.error = Some(e),
         }
     }
     pub fn save(&mut self, l: Lang) -> Option<Config> {
         match self.draft.as_mut()?.save() {
-            Ok(c) => Some(c),
+            Ok(c) => {
+                self.state = EditState::Applied;
+                self.external = false;
+                self.validation = None;
+                self.error = None;
+                Some(c)
+            }
             Err(SaveError::Changed) => {
                 self.external = true;
                 self.error = Some(
@@ -317,11 +331,13 @@ impl Form {
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(l.tr("Settings", "設定"));
-                if self.modified {
-                    ui.label(
-                        RichText::new(l.tr("Unsaved", "尚未儲存"))
-                            .color(ui.visuals().hyperlink_color),
-                    );
+                let status = match self.state {
+                    EditState::Modified => Some(l.tr("Unsaved", "尚未儲存")),
+                    EditState::Applied if !self.external => Some(l.tr("Applied", "已套用")),
+                    _ => None,
+                };
+                if let Some(text) = status {
+                    ui.label(RichText::new(text).color(ui.visuals().hyperlink_color));
                 }
                 ui.add(egui::Label::new(path.display().to_string()).truncate());
             });
@@ -354,7 +370,7 @@ impl Form {
                 );
             }
             ui.horizontal_wrapped(|ui| {
-                let ok = self.validation.is_none() && self.modified;
+                let ok = self.validation.is_none() && self.state == EditState::Modified;
                 if ui
                     .add_enabled(
                         ok,
@@ -365,6 +381,16 @@ impl Form {
                     || ok && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::S))
                 {
                     action = Action::Save;
+                }
+                if ui
+                    .add_enabled(ok, egui::Button::new(l.tr("Apply", "套用")))
+                    .on_hover_text(l.tr(
+                        "Save changes and keep settings open",
+                        "儲存變更並保持設定視窗開啟",
+                    ))
+                    .clicked()
+                {
+                    action = Action::Apply;
                 }
                 if ui.button(l.tr("Cancel   Esc", "取消   Esc")).clicked()
                     || ctx.input(|i| i.key_pressed(egui::Key::Escape))
@@ -1012,7 +1038,7 @@ impl Form {
         self.edit(&["ui", "language"], Some("zh-TW".into()));
     }
     pub fn assert_draft(&self) {
-        assert!(self.modified);
+        assert!(self.state == EditState::Modified);
         assert_eq!(self.draft().validate().unwrap().ui.language, "zh-TW");
     }
 }
@@ -1218,6 +1244,31 @@ mod tests {
     }
 
     #[test]
+    fn apply_advances_the_revision_without_resetting_the_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        form.page = PAGES.iter().position(|p| p.0 == APPEARANCE).unwrap();
+        form.tab = 2;
+        form.set_ui_color("accent", Some([1, 2, 3]));
+        form.error = Some("previous failure".into());
+        form.external = true;
+        let first = form.save(Lang(false)).unwrap();
+        assert_eq!(first.ui.colors.accent, Some([1, 2, 3]));
+        assert!(form.state == EditState::Applied);
+        assert!(!form.external && form.error.is_none());
+        assert_eq!((PAGES[form.page].0, form.tab), (APPEARANCE, 2));
+
+        form.set_ui_color("accent", Some([4, 5, 6]));
+        assert!(form.state == EditState::Modified);
+        let second = form.save(Lang(true)).unwrap();
+        assert_eq!(second.ui.colors.accent, Some([4, 5, 6]));
+        form.set_ui_color("accent", None);
+        drop(form);
+        assert_eq!(Config::load(&path).unwrap(), second);
+    }
+
+    #[test]
     fn form_tracks_validation_and_stale_revisions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
@@ -1233,14 +1284,14 @@ mod tests {
         std::fs::write(&path, "[ui]\nlanguage='en'").unwrap();
         form.edit(&["ui", "language"], Some("auto".into()));
         assert!(form.save(Lang(false)).is_none());
-        assert!(form.external);
+        assert!(form.external && form.state == EditState::Modified);
         form.reload(&path, Lang(false));
         assert_eq!(form.draft().validate().unwrap().ui.language, "en");
-        assert!(!form.modified && !form.external);
+        assert!(form.state == EditState::Clean && !form.external);
         form.edit(&["ui", "language"], Some("zh-TW".into()));
         std::fs::write(&path, "[ui").unwrap();
         form.reload(&path, Lang(true));
-        assert!(form.modified && form.error.is_some());
+        assert!(form.state == EditState::Modified && form.error.is_some());
         assert_eq!(form.draft().validate().unwrap().ui.language, "zh-TW");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[ui");
     }

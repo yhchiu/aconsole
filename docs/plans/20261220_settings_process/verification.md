@@ -80,3 +80,9 @@
 - tools/build.sh package-windows 交叉編譯與 ZIP 逐檔核對通過，SHA-256 `194c43ada0c67851467950a0d0e85e8cd2f7cb65b5cb193221b68b6e29da64f9`。Windows 桌面啟動未測。
 - tools/build.sh package-linux 初次 Zig 快取唯讀失敗，取得快取寫入權限後通過。封裝執行檔 SHA-256 `19cbeb39bf5891de99981b08fc61c06e0024bacc6e1ad152aa783ed13c8ea4e4`，sh tools/test-build.sh、sh tools/test-linux-abi.sh target/dist/aconsole 與 SHA256SUMS 通過，最高 GLIBC_2.28。從 target/dist 跑直啟與 X11 雙語儲存、取消、原 PTY 與回顯通過。
 - 獨占主機不足。原生 release 跑 x11 settings-idle 四次（一次暖機前、三次暖機中）、x11 menu-cycles 一次均觸發 busy，沒有完整的正式樣本。主機另有使用者空間工作負載，不調降門檻。設定後單頁兩種選單的 60 + 300 秒私有記憶體與 CPU、各 1,000 筆 P95、十頁增量與十批分頁回收仍待獨占環境重測。C2 的 X11 回收改善只屬診斷結果，無法判定整體驗收。既有 Windows 回顯超標仍列失敗，兩平台 72 小時留待後續，本次未執行長測。
+
+## 2026-12-20　後續功能　套用後繼續編輯
+
+基於 8b1cea8，Debian 13。新增「套用」與「已套用」狀態，使用既有的主檔儲存、版本檢查及終端熱載入。套用成功後保留當前頁面，更新草稿基準並重建監看。取消只捨棄後續未儲存的修改。tools/build.sh check、sh tools/vm/test.sh（71 項）通過，含連續套用、外部衝突、自己的寫入通知與鍵位檔後續變更。
+
+tools/build.sh release 後以獨立 Xvfb 執行 tools/settings.py，並以 1920×1200 Xvfb 跑 tools/vm/linux_desktop.py 的 x11 與 wayland settings。兩種語言皆通過套用選單列後繼續編輯、Ctrl+S、原 PTY 與首鍵回顯。X11 初測終端完全遭遮擋，無法從視窗標題判定快捷鍵效果。錯開視窗後確認設定視窗未關閉時 F8 即生效、唯讀失敗可重試、取消保留已套用值。Linux 與 Windows 發行包重建及校驗通過，Linux 最高 GLIBC_2.28。Windows 桌面驅動已更新，尚未實測。

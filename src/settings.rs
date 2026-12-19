@@ -281,7 +281,7 @@ impl Settings {
         if signal.pending().is_some() {
             return Ok(Action::None);
         }
-        self.dirty |= matches!(action, Action::Reload | Action::Save);
+        self.dirty |= matches!(action, Action::Reload | Action::Save | Action::Apply);
         if matches!(action, Action::Reload) {
             self.form.reload(&self.path, l);
         }

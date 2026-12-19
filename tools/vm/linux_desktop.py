@@ -93,6 +93,23 @@ def settings(window, lang):
             linux.check(linux.children() == pids | {editor})
             linux.xdo("windowfocus", target)
         linux.check(linux.xdo("getwindowfocus") == target)
+        if action == "ctrl+s":
+            # Apply, then keep editing in the same window and save a second change.
+            bounds = linux.xdo("getwindowgeometry", "--shell", target)
+            height = int(dict(row.split("=") for row in bounds.splitlines())["HEIGHT"])
+            linux.xdo("mousemove", "--window", target, "140", str(height - 20))
+            time.sleep(.25)
+            linux.xdo("click", "1")
+            linux.wait(lambda: tomllib.loads(path.read_text())["ui"].get("show_menu_bar") is True)
+            if not window:
+                linux.wait(lambda: linux.xdo("getwindowname", linux.handle).endswith(
+                    ("— Settings reloaded", "— 設定已重新載入")))
+            linux.check(linux.children() == pids | {editor})
+            linux.check(linux.xdo("getwindowfocus") == target)
+            linux.xdo("mousemove", "--window", target, "185", "187")
+            time.sleep(.25)
+            linux.xdo("click", "1")
+            time.sleep(.3)
         linux.xdo("key", "--delay", "60", action)
         linux.wait(lambda: linux.children() == pids)
         if not window:
@@ -102,7 +119,7 @@ def settings(window, lang):
             linux.check(path.read_text() == config)
         else:
             linux.check(
-                tomllib.loads(path.read_text())["ui"].get("show_menu_bar") is True
+                tomllib.loads(path.read_text())["ui"].get("show_menu_bar") is False
             )
         linux.echo()
         linux.check(linux.children() == pids)

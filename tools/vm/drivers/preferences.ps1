@@ -69,10 +69,19 @@ copy_tab="Ctrl+Shift+D"
         Wait-Settings $true
         Check-File $source
         (Get-Item $file).IsReadOnly = $false
-        Send-Key 17,83
-        Wait-Settings $false 10
+        Click-Point 140 ($size[3]-20)
+        Wait-Condition {
+            $app.Refresh()
+            $app.MainWindowTitle -in 'aconsole — Settings reloaded','aconsole — 設定已重新載入'
+        }
+        Wait-Settings $true
         $edited = [IO.File]::ReadAllText($file)
         if ($edited -notmatch 'about\s*=\s*"F8"') { throw }
+        Click-Point 60 56
+        Click-Point 185 187
+        Send-Key 27
+        Wait-Settings $false 0
+        Check-File $edited
         Send-Key 119
         Wait-Condition { $app.Refresh(); $app.MainWindowTitle -like 'aconsole — aconsole *' }
 
@@ -85,7 +94,7 @@ copy_tab="Ctrl+Shift+D"
         Send-Key 17,83
         Wait-Settings $true
         Check-File $external
-        Click-Point 245 ($size[3]-20)
+        Click-Point 300 ($size[3]-20)
         Click-Point 185 187
         Send-Key 17,83
         Wait-Settings $false 10

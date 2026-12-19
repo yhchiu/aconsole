@@ -72,6 +72,7 @@ def edit(window, config, original):
 
     key("F9")
     editor = wait_window(window, True)
+    xdo("windowmove", editor, "160", "40")  # Keep the terminal partly visible.
     click(editor, 60, 123)  # Shortcuts
     click(editor, 235, 280)  # About
     xdo("type", "--delay", "55", "Ctrl+Shift+C")
@@ -82,18 +83,28 @@ def edit(window, config, original):
     subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"F8", check=True)
     key("ctrl+v")
     time.sleep(.3)
+    geom = xdo("getwindowgeometry", "--shell", editor)
+    height = int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
     config.chmod(0o400)
-    key("ctrl+s")
+    click(editor, 140, height - 20)  # Apply fails, keeping the draft
     wait_window(window, True)
     assert config.read_text() == original
     config.chmod(0o600)
-    key("ctrl+s")
-    wait_window(window, False)
+    click(editor, 140, height - 20)  # Apply without closing
+    assert wait_window(window, True) == editor
     edited = config.read_text()
     assert tomllib.loads(edited)["keys"]["about"] == "F8"
     assert edited.startswith("# hand edited")
+    xdo("windowfocus", window)
     key("F8")
     assert "aconsole — aconsole " in xdo("getwindowname", window)
+    assert wait_window(window, True) == editor
+    click(editor, 60, 56)  # General
+    click(editor, 185, 187)
+    key("Escape")
+    wait_window(window, False)
+    assert config.read_text() == edited
+
     key("F9")
     editor = wait_window(window, True)
     click(editor, 185, 187)
@@ -105,7 +116,7 @@ def edit(window, config, original):
     assert config.read_text() == external
     geom = xdo("getwindowgeometry", "--shell", editor)
     height = int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
-    click(editor, 245, height - 20)  # Reload from disk
+    click(editor, 300, height - 20)  # Reload from disk
     click(editor, 185, 187)
     key("ctrl+s")
     wait_window(window, False)
@@ -113,7 +124,7 @@ def edit(window, config, original):
     assert tomllib.loads(saved)["ui"]["show_menu_bar"] is True
     assert "size = 15.0 # external" in saved
     assert tomllib.loads(saved)["keys"]["about"] == "F8"
-    print("cancel, conflict, retry, reload and save ok", flush=True)
+    print("apply, live shortcut, cancel, conflict, retry, reload and save ok", flush=True)
 
 
 def check(lang):
