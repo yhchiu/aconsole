@@ -3,7 +3,7 @@ import unittest
 from budgets import FIELDS, LIMITS, MIB, validate
 from common import LabError
 from drivers.series import Series, active_tab, saturated, shape
-from provision.measure import decode
+from provision.measure import decode, progress
 from report import public, render
 
 
@@ -46,6 +46,19 @@ def stream(case="steady", quick=False, growth=False):
 
 
 class Soak(unittest.TestCase):
+    def test_interruption_stage_does_not_certify_partial_runs(self):
+        lines = list(stream("rotate"))
+        self.assertEqual(progress(lines[:2], "rotate", False), "warmup")
+        end = lines.index("saturated 10") + 1
+        self.assertEqual(progress(lines[:end], "rotate", False), "saturated")
+        self.assertEqual(
+            progress(lines[: end + 5] + lines[end + 6 :], "rotate", False), "block5"
+        )
+        data = dict(case="rotate", reason="incomplete", stage="block5")
+        self.assertEqual(public(data)["stage"], "block5")
+        self.assertNotIn("metrics", public(data))
+        self.assertNotIn("stage", public(dict(data, stage="private")))
+
     def test_interrupted_windows_run_reports_only_license_flag(self):
         row = public(dict(case="steady", reason="incomplete", licensed=False))
         self.assertIn("未確認", render([row]))

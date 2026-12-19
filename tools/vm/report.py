@@ -486,6 +486,13 @@ def public(raw):
         *(f"batch{i}" for i in range(11)),
     ):
         row["stage"] = raw["stage"]
+    if case in ("steady", "rotate") and raw.get("stage") in (
+        "boot",
+        "warmup",
+        "saturated",
+        *(f"block{i}" for i in range(1, 7 if case == "steady" else 73)),
+    ):
+        row["stage"] = raw["stage"]
     if case == "benchmark" and "metrics" in row and "batches" in raw:
         cycles = next(m for m in row["metrics"] if m["name"] == "cycles")
         row["batches"] = cycle_samples(raw.get("batches", []), cycles)

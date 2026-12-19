@@ -216,6 +216,24 @@ def soak_blocks(lines, case, quick, eligible):
     return metric(case, duration, last, eligible, first), segments
 
 
+def progress(lines, case, quick):
+    """Last whole interval received. Never infer samples for an interruption."""
+    blocks, length, _ = shape(case, quick)
+    expected = 1
+    stage = "boot"
+    for line in lines:
+        if line.startswith("budget ") and stage == "boot":
+            stage = "warmup"
+        if line == ("saturated 1" if case == "steady" else "saturated 10"):
+            stage = "saturated"
+        if line.startswith("block "):
+            if expected > blocks or not line.startswith(f"block {expected * length} "):
+                break
+            stage = f"block{expected}"
+            expected += 1
+    return stage
+
+
 def decode(lines, case, platform, quick, exclusive_run, probe=None):
     lines = list(lines)
     metrics = []
@@ -480,10 +498,17 @@ def measure(req, run):
     while time.monotonic() < deadline:
         now = time.monotonic()
         if now - start >= 3:
-            after = exclusive(owned)
-            check_load(before, after, now - start)
+            try:
+                after = exclusive(owned)
+                check_load(before, after, now - start)
+            except LabError as error:
+                if error.reason == "busy" and case in ("steady", "rotate"):
+                    return dict(result(case, "busy"), stage=stage)
+                raise
             before, start = after, now
         lines = events(slot)
+        if case in ("steady", "rotate"):
+            stage = progress(lines, case, quick)
         for line in lines:
             if case == "benchmark" and line.startswith(("stat ", "cycle ")):
                 stage = (
