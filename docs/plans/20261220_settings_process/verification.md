@@ -25,3 +25,7 @@
 | 2 | 64592 | 198280 | 156220 | 91628 | 339.6 / 58.5 |
 
 前後每秒一筆，兩次開啟各 30 筆、間隔 100 ms，Swap 0。關閉後同版極差 30868 KiB，兩輪增量均超過此值。此為診斷，計時包含 xdotool 送鍵，未涵蓋首幀前峰值。儲存及候選版交錯對照另測。
+
+## 2026-12-20　A2　表單與終端分離
+
+基於 2a86d66。Settings 自持草稿、設定、字型、剪貼簿與重繪期限，保留內嵌轉接。Debian 13 tools/build.sh check 通過 111 項，6 項預設略過。含雙語、重設、快捷鍵、預覽與新增的 8 MiB 邊界測試。沙箱內 XOpenDisplayFailed，改用獨立 Xvfb 跑 `cargo test --locked --bin aconsole rebuild_with_live_sessions -- --ignored` 通過，涵蓋保留草稿、PTY、100 次裝置替換及手動重試。

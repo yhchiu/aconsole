@@ -1006,7 +1006,7 @@ fn strings(ui: &mut Ui, values: &mut Vec<Value>, l: Lang) -> bool {
     changed
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 impl Form {
     pub fn modify_for_test(&mut self) {
         self.edit(&["ui", "language"], Some("zh-TW".into()));
