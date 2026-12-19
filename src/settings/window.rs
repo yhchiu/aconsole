@@ -5,6 +5,9 @@ use winit::{dpi::LogicalSize, event_loop::ControlFlow, keyboard::KeyCode};
 pub fn run(el: EventLoop<()>, editor: Settings, wake: Wake, queued: Arc<AtomicBool>) {
     let mut host = Host::new(editor, wake, queued);
     el.run_app(&mut host).unwrap();
+    if host.focus_request.is_some() && host.saved {
+        std::process::exit(process::SAVED);
+    }
 }
 
 struct Host {
@@ -22,6 +25,8 @@ struct Host {
     occluded: bool,
     resize: bool,
     first: bool,
+    saved: bool,
+    focus_request: Option<Arc<AtomicBool>>,
 }
 
 impl Host {
@@ -29,7 +34,7 @@ impl Host {
         Self {
             watch: reload::Watch::new(&editor.path, &editor.c, wake.clone()).ok(),
             editor,
-            wake,
+            wake: wake.clone(),
             queued,
             window: None,
             gpu: None,
@@ -41,6 +46,8 @@ impl Host {
             occluded: false,
             resize: false,
             first: true,
+            saved: false,
+            focus_request: process::focus_requests(wake),
         }
     }
 
@@ -132,8 +139,9 @@ impl Host {
             window.set_title(&self.title());
         }
         self.recovery = Recovery::Ready;
-        if std::mem::take(&mut self.first) && std::env::var_os("ACONSOLE_BENCH").is_some() {
-            println!("settings_frame");
+        if std::mem::take(&mut self.first) && std::env::var_os(process::FRAME).is_some() {
+            use std::io::Write;
+            let _ = writeln!(std::io::stdout(), "settings_frame");
         }
         Ok(action)
     }
@@ -145,7 +153,7 @@ impl ApplicationHandler for Host {
         if self.window.is_none() {
             let attrs = Window::default_attributes()
                 .with_title(self.title())
-                .with_inner_size(LogicalSize::new(900., 620.));
+                .with_inner_size(LogicalSize::new(960., 620.));
             let window = Arc::new(el.create_window(attrs).expect("settings window"));
             window.set_ime_allowed(true);
             self.window = Some(window);
@@ -164,6 +172,15 @@ impl ApplicationHandler for Host {
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
         self.queued.store(false, Ordering::Release);
+        if let Some(w) = &self.window
+            && self
+                .focus_request
+                .as_ref()
+                .is_some_and(|r| r.swap(false, Ordering::AcqRel))
+        {
+            w.set_minimized(false);
+            w.focus_window();
+        }
         self.check_device();
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
@@ -178,6 +195,7 @@ impl ApplicationHandler for Host {
                         Ok(Action::Reload) => self.refresh_watch(),
                         Ok(Action::Cancel) => el.exit(),
                         Ok(Action::Save) if self.editor.form.save(self.editor.lang).is_some() => {
+                            self.saved = true;
                             el.exit()
                         }
                         _ => (),

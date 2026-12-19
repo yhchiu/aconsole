@@ -2,6 +2,8 @@ use super::*;
 mod window;
 pub use window::run;
 mod form;
+mod process;
+pub use process::Editor;
 mod preview;
 use egui_wgpu::{Renderer, ScreenDescriptor};
 use form::{Action, Form};
@@ -320,7 +322,8 @@ fn paste_limit_and_reset_keep_draft_without_terminal() {
 }
 
 impl App {
-    pub fn open_settings(&mut self) {
+    #[cfg(any(feature = "perf-probes", all(test, target_os = "linux")))]
+    pub fn open_embedded(&mut self) {
         self.focus(false);
         self.reset_input(true);
         self.settings = Some(Box::new(Settings::new(

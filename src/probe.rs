@@ -167,7 +167,7 @@ impl ApplicationHandler for Footprint {
         app.gpu = Some(g);
         for stage in ["pty", "settings", "closed"] {
             match stage {
-                "settings" => app.open_settings(),
+                "settings" => app.open_embedded(),
                 "closed" => assert!(app.settings_event(&WindowEvent::CloseRequested)),
                 _ => {}
             }
@@ -297,7 +297,7 @@ fn startup(mode: &str, size: PhysicalSize<u32>, window: Arc<Window>) {
             assert_eq!(app.recovery, Recovery::Ready);
         }
     }
-    app.open_settings();
+    app.open_embedded();
     app.redraw();
     assert!(app.gpu.is_some());
     checkpoint("open", 0, 0, 1, 1);
@@ -328,7 +328,7 @@ impl Footprint {
             }
             app.pending = Some(size);
             app.redraw();
-            app.open_settings();
+            app.open_embedded();
             app.redraw();
             assert!(app.settings_event(&WindowEvent::CloseRequested));
             app.redraw();

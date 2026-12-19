@@ -73,16 +73,23 @@ impl App {
         if !self.watch.as_mut().is_some_and(|w| w.ready(next)) {
             return;
         }
-        if let Some(s) = &mut self.settings {
-            s.form.external = true;
-        }
+        self.read_settings(false);
+    }
+    pub fn read_settings(&mut self, saved: bool) {
         match Config::load(&self.path) {
             Ok(c) => {
-                self.apply_config(c);
-                self.toast_as(
-                    self.lang.tr("Settings reloaded", "設定已重新載入"),
-                    Tone::Done,
-                )
+                let changed = self.c != c;
+                if changed {
+                    self.apply_config(c);
+                }
+                if saved {
+                    self.toast_as(self.lang.tr("Settings saved", "設定已儲存"), Tone::Done);
+                } else if changed {
+                    self.toast_as(
+                        self.lang.tr("Settings reloaded", "設定已重新載入"),
+                        Tone::Done,
+                    )
+                }
             }
             Err(e) => self.toast_as(
                 &format!(

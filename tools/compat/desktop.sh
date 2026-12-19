@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run in a disposable Debian container. Only a synthetic PTY is used.
 set -eu
-export LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 ACONSOLE_BENCH=1
+export LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 ACONSOLE_BENCH=1 ACONSOLE_SETTINGS_FRAME=1
 bin=$1
 case "${2:-}" in
     x11)
@@ -19,11 +19,13 @@ case "${2:-}" in
         wait_for adapter
         xdotool key F9
         wait_for 'settings_frame$'
+        editor=$(xdotool search --sync --onlyvisible --name 'aconsole — Settings$' | head -1)
+        child=$(xdotool getwindowpid "$editor")
+        test "$child" != "$app"
+        xdotool windowfocus "$editor"
         xdotool key Escape
-        until xdotool getwindowname "$window" | grep -q 'synthetic'; do
-            kill -0 "$app"
-            sleep .1
-        done
+        while test -d "/proc/$child"; do kill -0 "$app"; sleep .1; done
+        xdotool windowfocus "$window"
         xdotool key x
         wait_for submit_us
         xdotool key --delay 60 ctrl+shift+w

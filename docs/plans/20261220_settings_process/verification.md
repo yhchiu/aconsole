@@ -39,3 +39,9 @@
 基於 0de1e8f。Debian 13 tools/build.sh check 通過，含兩個測試行程讀完同版再同步儲存，既有檔與首次建立各恰有一次成功、一次 Changed。另測唯讀後重試、符號連結、模式保留、無效 TOML、手動重載與鍵位檔異動。設定視窗共用 150 ms 監看延遲，提示異動並保留草稿。
 
 同步暫存檔後，Unix 鎖父目錄，Windows 鎖同目錄固定的 .aconsole-settings.lock（保留空檔以免分裂等待者），持鎖複查版本及替換。鎖只協調 aconsole 寫入者，外部程式在最後複查至替換之間的寫入仍可能被覆蓋。Windows 實機待測。
+
+## 2026-12-20　B2　終端啟動、回收與套用
+
+基於 9bacd2a。Debian 13 tools/build.sh check、sh tools/vm/test.sh（68 項）及兩份相容性 shell 腳本語法通過。測試涵蓋未收到監看通知、先後順序、無效檔、兩個終端與原分頁。子行程以 10 表示已儲存，0 表示取消，直啟兩者均為 0。喚回由私有輸入管線通知，實際前景由桌面決定。
+
+獨立 Xvfb 跑 `python3 -B tools/settings.py target/debug/aconsole`。初版 900 點寬導致英文說明換行，測試點擊落空，改為 960×620 後英文及繁中皆通過。涵蓋選單、F9、重複開啟、取消、衝突、重試、重載、快捷鍵套用、崩潰後重開、父行程先關閉後儲存。各以 1920×1200 Xvfb 跑 `python3 -B tools/vm/linux_desktop.py x11 settings --binary target/debug/aconsole` 及 wayland 模式，X11 Cpu 和 Weston Vulkan Cpu 各兩語言，取消及儲存後均確認相同 PTY 與首鍵有序回顯。Windows 驅動已更新，實測待補。

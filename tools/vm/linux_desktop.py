@@ -61,6 +61,7 @@ def settings(window, lang):
     config = (
         f'[ui]\nlanguage="{lang}"\n[keys]\nsettings="F9"\n' + linux.benchmark_config()
     )
+    os.environ["ACONSOLE_SETTINGS_FRAME"] = "1"
     print("settings", lang, *linux.start(config, window))
     path = Path("test.toml")
     linux.wait(lambda: any(Path(".").glob("ready-*")))
@@ -73,17 +74,21 @@ def settings(window, lang):
         linux.xdo("mousemove", "--window", linux.handle, "540", "345")
         linux.key("F9")
         frame = read_line(linux.app.stdout, timeout=20)
-        if frame.startswith("adapter "):
-            print(frame)
-            frame = read_line(linux.app.stdout, timeout=20)
         linux.check(frame == "settings_frame")
+        editor, = linux.children() - pids
+        target = window or linux.xdo("search", "--sync", "--onlyvisible", "--pid", editor)
+        if not window:
+            linux.xdo("windowfocus", target)
         time.sleep(0.4)
-        linux.xdo("mousemove", "--window", linux.handle, "185", "187")
+        linux.xdo("mousemove", "--window", target, "185", "187")
         time.sleep(0.25)
         linux.xdo("click", "1")
         time.sleep(0.3)
-        linux.check(linux.xdo("getwindowfocus") == linux.handle)
+        linux.check(linux.xdo("getwindowfocus") == target)
         linux.xdo("key", "--delay", "60", action)
+        linux.wait(lambda: linux.children() == pids)
+        if not window:
+            linux.xdo("windowfocus", linux.handle)
         time.sleep(0.5)
         if action == "Escape":
             linux.check(path.read_text() == config)
@@ -92,13 +97,7 @@ def settings(window, lang):
                 tomllib.loads(path.read_text())["ui"].get("show_menu_bar") is True
             )
         linux.key("x")
-        for _ in range(100):
-            frame = read_line(linux.app.stdout)
-            if frame != "settings_frame":
-                verified(frame, i)
-                break
-        else:
-            raise RuntimeError("missing echo")
+        verified(read_line(linux.app.stdout), i)
         linux.check(linux.children() == pids)
         print(action, "same PTY and first echo ok")
 

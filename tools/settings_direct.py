@@ -14,7 +14,7 @@ from bench import xdo
 def check(binary, default):
     with tempfile.TemporaryDirectory() as root:
         env = dict(os.environ, XDG_CONFIG_HOME=root, XDG_RUNTIME_DIR=root,
-                   WAYLAND_DISPLAY="missing-compositor", ACONSOLE_BENCH="1")
+                   WAYLAND_DISPLAY="missing-compositor", ACONSOLE_SETTINGS_FRAME="1")
         args = [binary, "--settings"]
         path = Path(root, "aconsole/aconsole.toml" if default else "new dir/設定 檔.toml")
         if not default:

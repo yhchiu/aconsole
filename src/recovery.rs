@@ -242,7 +242,7 @@ fn rebuild_with_live_sessions() {
     app.pump_until(|a| a.tabs.iter().all(|t| t.title == "first"));
     app.scroll(10);
     app.tab().pass = true;
-    app.open_settings();
+    app.open_embedded();
     app.settings.as_mut().unwrap().form.modify_for_test();
     app.redraw();
     assert!(app.gpu.is_some());

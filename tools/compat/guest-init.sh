@@ -17,11 +17,13 @@ if [ "${1:-}" = exercise ]; then
     xdotool windowfocus "$window"
     xdotool key F9
     wait_for settings_frame
+    editor=$(xdotool search --sync --onlyvisible --name 'aconsole — Settings$' | head -1)
+    child=$(xdotool getwindowpid "$editor")
+    test "$child" != "$app"
+    xdotool windowfocus "$editor"
     xdotool key Escape
-    until xdotool getwindowname "$window" | grep -q synthetic; do
-        kill -0 "$app"
-        sleep .3
-    done
+    while test -d "/proc/$child"; do kill -0 "$app"; sleep .1; done
+    xdotool windowfocus "$window"
     xdotool key x
     wait_for submit_us
     echo "egui and PTY echo passed"
@@ -50,7 +52,7 @@ $b mount -t tmpfs tmpfs /dev/shm
 exec >/dev/ttyS0 2>&1
 echo "Booted $(uname -sr) $(getconf GNU_LIBC_VERSION)"
 export HOME=/tmp/guest XDG_RUNTIME_DIR=/run/aconsole XDG_CONFIG_HOME=/tmp/guest
-export LC_ALL=C.UTF-8 ACONSOLE_BENCH=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+export LC_ALL=C.UTF-8 ACONSOLE_BENCH=1 ACONSOLE_SETTINGS_FRAME=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
 mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 cat > /config.toml <<'TOML'
 [window]

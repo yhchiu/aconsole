@@ -71,9 +71,10 @@ function Wait-Condition([scriptblock]$Check, [int]$Seconds=10) {
     }
 }
 function Window {
-    $app.Refresh()
-    $h = $app.MainWindowHandle
-    if ($app.HasExited -or !$h -or [LabInput]::GetForegroundWindow() -ne $h) { throw 'focus' }
+    $target = if ($script:editor) { $script:editor } else { $app }
+    $target.Refresh()
+    $h = $target.MainWindowHandle
+    if ($target.HasExited -or !$h -or [LabInput]::GetForegroundWindow() -ne $h) { throw 'focus' }
     return $h
 }
 function Send-Key([int[]]$Keys) {
@@ -105,7 +106,21 @@ function Wait-Page([string]$Pattern,[int]$Seconds=15) {
 }
 function Wait-Settings([bool]$Visible) {
     $label = if ($language -eq 'en') { 'Settings' } else { '設定' }
-    Wait-Condition { $app.Refresh(); ($app.MainWindowTitle -ceq "aconsole — $label") -eq $Visible }
+    if ($Visible) {
+        Wait-Condition {
+            $owner = [LabInput]::Owner()
+            if ($owner -eq $app.Id) { return $false }
+            $child = Get-CimInstance Win32_Process -Filter "ProcessId=$owner"
+            if ($child.ParentProcessId -ne $app.Id -or $child.Name -ne 'aconsole.exe') { return $false }
+            if (!$script:editor) { $script:editor = Get-Process -Id $owner }
+            $script:editor.Refresh()
+            $script:editor.Id -eq $owner -and $script:editor.MainWindowTitle -ceq "aconsole — $label"
+        }
+    } else {
+        Wait-Condition { $script:editor.HasExited -and [LabInput]::Owner() -eq $app.Id }
+        $script:editor.Dispose()
+        $script:editor = $null
+    }
     Start-Sleep -Milliseconds 350
 }
 function Start-Terminal($Config) {
@@ -116,6 +131,11 @@ function Start-Terminal($Config) {
     return $app
 }
 function Stop-Terminal {
+    if ($script:editor) {
+        if (!$script:editor.HasExited) { $script:editor.Kill(); $script:editor.WaitForExit() }
+        $script:editor.Dispose()
+        $script:editor = $null
+    }
     if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
     $app.Dispose()
 }

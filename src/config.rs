@@ -12,7 +12,7 @@ static DEFAULTS: std::sync::LazyLock<Value> =
 
 macro_rules! model {
     ($name:ident { $($key:ident: $ty:ty),* $(,)? }) => {
-        #[derive(Clone, Debug, Deserialize)]
+        #[derive(Clone, Debug, Deserialize, PartialEq)]
         #[serde(deny_unknown_fields)]
         pub struct $name {
             $(pub $key: $ty),*
@@ -32,7 +32,7 @@ model!(Cursor {
     shape: String,
     blink: bool
 });
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Ui {
     pub language: String,
@@ -120,7 +120,7 @@ model!(Profile {
 program:String,name:Option<String>,args:Option<Vec<String>>,env:Option<Map<String,String>>,working_directory:Option<PathBuf>});
 model!(General {
 default_profile:Option<String>,keymap_file:Option<PathBuf>});
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub ui: Ui,

@@ -16,12 +16,37 @@ def key(*keys):
     time.sleep(.25)
 
 
+def editors(pid):
+    found = []
+    for children in Path("/proc", str(pid), "task").glob("*/children"):
+        try:
+            for child in children.read_text().split():
+                argv = Path("/proc", child, "cmdline").read_bytes().split(b"\0")
+                if argv[1:3] == [b"--settings", b"--config"]:
+                    found.append(child)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return found
+
+
 def wait_window(window, settings):
-    deadline = time.monotonic() + 8
+    pid = xdo("getwindowpid", window)
+    deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        title = xdo("getwindowname", window)
-        if title.endswith(("— Settings", "— 設定")) == settings:
-            return
+        pids = editors(pid)
+        assert len(pids) <= 1
+        if settings and pids:
+            editor = xdo("search", "--sync", "--onlyvisible", "--pid", pids[0])
+            assert xdo("getwindowname", editor).endswith(("— Settings", "— 設定"))
+            xdo("windowfocus", editor)
+            time.sleep(.65)
+            assert xdo("getwindowfocus") == editor
+            return editor
+        if not settings and not pids:
+            xdo("windowfocus", window)
+            time.sleep(.25)
+            assert xdo("getwindowfocus") == window
+            return window
         time.sleep(.05)
     raise AssertionError("Settings focus did not change")
 
@@ -36,19 +61,19 @@ def edit(window, config, original):
     # of the configured terminal typeface.
     geom = xdo("getwindowgeometry", "--shell", window)
     size = dict(line.split("=") for line in geom.splitlines())
-    height = int(size["HEIGHT"])
+
     click(window, int(size["WIDTH"]) - 15, 10)  # Tab bar menu
     key("Left", "Left", "Return")
-    wait_window(window, True)
-    click(window, 185, 187)  # Show menu bar
+    editor = wait_window(window, True)
+    click(editor, 185, 187)  # Show menu bar
     key("Escape")
     wait_window(window, False)
     assert config.read_text() == original
 
     key("F9")
-    wait_window(window, True)
-    click(window, 60, 123)  # Shortcuts
-    click(window, 235, 280)  # About
+    editor = wait_window(window, True)
+    click(editor, 60, 123)  # Shortcuts
+    click(editor, 235, 280)  # About
     xdo("type", "--delay", "55", "Ctrl+Shift+C")
     key("ctrl+s")
     wait_window(window, True)
@@ -69,16 +94,18 @@ def edit(window, config, original):
     key("F8")
     assert "aconsole — aconsole " in xdo("getwindowname", window)
     key("F9")
-    wait_window(window, True)
-    click(window, 185, 187)
+    editor = wait_window(window, True)
+    click(editor, 185, 187)
     external = edited + "\n[font]\nsize = 15.0 # external\n"
     config.write_text(external)
     time.sleep(.6)
     key("ctrl+s")
     wait_window(window, True)
     assert config.read_text() == external
-    click(window, 245, height - 20)  # Reload from disk
-    click(window, 185, 187)
+    geom = xdo("getwindowgeometry", "--shell", editor)
+    height = int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
+    click(editor, 245, height - 20)  # Reload from disk
+    click(editor, 185, 187)
     key("ctrl+s")
     wait_window(window, False)
     saved = config.read_text()
@@ -105,7 +132,7 @@ copy_tab = 'Ctrl+Shift+D'
 """
         config.write_text(source)
         env = dict(os.environ, XDG_RUNTIME_DIR=root, ACONSOLE_BENCH="1")
-        with subprocess.Popen(["target/release/aconsole", "--config", config],
+        with subprocess.Popen([sys.argv[1] if len(sys.argv) > 1 else "target/release/aconsole", "--config", config],
                               env=env, stdout=stats) as p:
             try:
                 proc = Path("/proc") / str(p.pid)
@@ -149,5 +176,57 @@ copy_tab = 'Ctrl+Shift+D'
                     p.terminate()
 
 
-for locale in ("en", "zh-TW"):
-    check(locale)
+def lifecycle(binary):
+    import ctypes
+    import signal
+
+    # Reap the deliberately orphaned editor even on hosts without a real init.
+    assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER
+    with tempfile.TemporaryDirectory() as root:
+        config = Path(root) / "missing 設定.toml"
+        env = dict(os.environ, XDG_RUNTIME_DIR=root)
+        with subprocess.Popen([binary, "--config", config, "-e", "/bin/cat"], env=env) as app:
+            try:
+                main = xdo("search", "--sync", "--onlyvisible", "--pid", str(app.pid))
+                xdo("windowfocus", main)
+                time.sleep(1)
+                shortcut = "ctrl+shift+comma"
+                key(shortcut, shortcut)
+                editor = wait_window(main, True)
+                child = int(xdo("getwindowpid", editor))
+                click(editor, 185, 187)
+                xdo("windowfocus", main)
+                key(shortcut)
+                assert wait_window(main, True) == editor
+                os.kill(child, signal.SIGKILL)
+                wait_window(main, False)
+                assert not config.exists() and not Path("/proc", str(child)).exists()
+                key(shortcut)
+                editor = wait_window(main, True)
+                child = int(xdo("getwindowpid", editor))
+                click(editor, 185, 187)
+                xdo("windowfocus", main)
+                key("ctrl+shift+w", "Right", "Return")
+                assert app.wait(timeout=5) == 0
+                xdo("windowfocus", editor)
+                key("ctrl+s")
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    pid, status = os.waitpid(child, os.WNOHANG)
+                    if pid:
+                        assert os.waitstatus_to_exitcode(status) == 10
+                        break
+                    time.sleep(.05)
+                else:
+                    raise AssertionError("Editor survived save")
+                assert tomllib.loads(config.read_text())["ui"]["show_menu_bar"]
+                print("single editor, crash, reopen and parent exit ok")
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+
+
+if __name__ == "__main__":
+    for locale in ("en", "zh-TW"):
+        check(locale)
+    lifecycle(sys.argv[1] if len(sys.argv) > 1 else "target/release/aconsole")

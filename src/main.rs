@@ -141,6 +141,7 @@ enum Tone {
     Error,
 }
 struct App {
+    editor: Option<settings::Editor>,
     settings: Option<Box<settings::Settings>>,
     composition: Option<u64>,
     ime_active: bool,
@@ -1486,6 +1487,7 @@ impl ApplicationHandler<()> for App {
             trace.wakes += 1;
         }
         self.queued.store(false, Ordering::Release);
+        self.editor_events();
         self.check_device();
         if !self.tabs.is_empty() {
             self.pump();
@@ -1664,6 +1666,7 @@ impl App {
         let size = Size(c.window.initial_columns, c.window.initial_rows);
         let tabs = vec![first];
         Self {
+            editor: None,
             settings: None,
             composition: None,
             ime_active: false,
@@ -2037,7 +2040,7 @@ mod input_tests {
         assert!(app.dialog.is_some());
         app.dialog = None;
         app.recovery = Recovery::Ready;
-        app.open_settings();
+        app.open_embedded();
         app.settings.as_mut().unwrap().form.modify_for_test();
         app.display_fault(Fault::Memory);
         operations(&mut app);
