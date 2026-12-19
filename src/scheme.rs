@@ -1,4 +1,4 @@
-//! Built-in color schemes for `ui.theme`. The palettes are original to aconsole
+//! Built-in color schemes for `ui.theme` and `terminal.theme`. The palettes are original to aconsole
 //! and carry the same license as the rest of the project.
 use crate::config::Colors;
 
@@ -18,9 +18,12 @@ pub fn is_dark(c: &Colors) -> bool {
     let [r, g, b] = c.background.map(f32::from);
     (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255. < 0.5
 }
-pub const DEFAULT: &str = "aconsole-dark";
-/// Scheme ids in menu order: dark first, then light.
-pub const IDS: &[&str] = &[
+pub const DEFAULT_UI: &str = "aconsole-light";
+pub const DEFAULT_TERMINAL: &str = "aconsole-dark";
+pub const FOLLOW_UI: &str = "follow-ui";
+/// Only the terminal can follow another scheme.
+pub const TERMINAL_IDS: &[&str] = &[
+    FOLLOW_UI,
     "aconsole-dark",
     "graphite",
     "high-contrast-dark",
@@ -28,6 +31,7 @@ pub const IDS: &[&str] = &[
     "paper",
     "high-contrast-light",
 ];
+pub const IDS: &[&str] = TERMINAL_IDS.split_at(1).1;
 pub const SCHEMES: &[Scheme] = &[
     Scheme {
         id: "aconsole-dark",
@@ -204,8 +208,16 @@ pub fn get(id: &str) -> Option<&'static Scheme> {
 
 /// Drafts can reference an invalid scheme until the user fixes it.
 /// Configuration validation still rejects unknown IDs on load and save.
-pub fn get_or_default(id: &str) -> &'static Scheme {
-    get(id).unwrap_or_else(|| get(DEFAULT).expect("built-in default scheme"))
+pub fn interface(id: &str) -> &'static Scheme {
+    get(id).unwrap_or_else(|| get(DEFAULT_UI).expect("built-in interface scheme"))
+}
+
+pub fn terminal(id: &str, ui: &str) -> &'static Scheme {
+    if id == FOLLOW_UI {
+        interface(ui)
+    } else {
+        get(id).unwrap_or_else(|| get(DEFAULT_TERMINAL).expect("built-in terminal scheme"))
+    }
 }
 
 #[test]
@@ -214,7 +226,8 @@ fn schemes() {
     for (id, s) in IDS.iter().zip(SCHEMES) {
         assert_eq!(*id, s.id);
     }
-    assert!(get(DEFAULT).unwrap().dark());
+    assert!(!get(DEFAULT_UI).unwrap().dark());
+    assert!(get(DEFAULT_TERMINAL).unwrap().dark());
     let dark = SCHEMES.iter().filter(|s| s.dark()).count();
     assert!(dark >= 2 && SCHEMES.len() - dark >= 2);
     // Dark schemes come first in the menu.

@@ -98,7 +98,8 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         APPEARANCE,
         "外觀",
         &[
-            ("ui.theme", "Color scheme", "配色方案"),
+            ("ui.theme", "Interface color scheme", "介面配色方案"),
+            ("terminal.theme", "Terminal color scheme", "終端機配色方案"),
             ("colors.foreground", "Text", "文字"),
             ("colors.background", "Background", "背景"),
             ("colors.selection", "Selection", "選取範圍"),
@@ -453,12 +454,12 @@ impl Form {
         };
         match self.tab {
             0 => {
+                self.scheme_selectors(ui, fields, l);
                 note(
                     ui,
-                    "The scheme provides defaults for the terminal and interface. Customize each in its own tab.",
-                    "配色方案提供終端機與介面的預設顏色。兩者可分別自訂，互不影響。",
+                    "Follow interface uses the same scheme. Custom colors stay separate.",
+                    "「跟隨介面」會讓終端機使用介面所選的方案，兩邊的自訂色彩仍各自保留。",
                 );
-                self.row(ui, &["ui", "theme"], l.tr("Color scheme", "配色方案"), l);
                 self.scheme_cards(ui, l);
                 self.custom_terminal_note(ui, l);
             }
@@ -477,10 +478,29 @@ impl Form {
             _ => {
                 note(
                     ui,
-                    "Automatic colors follow the scheme and interface text and background. The interface background determines light or dark mode.",
-                    "自動色彩依配色方案與介面文字、背景推算。介面背景決定深淺色模式。",
+                    "Automatic colors use the interface scheme, text and background. The interface background determines light or dark mode.",
+                    "自動色彩依介面方案、文字與背景推算。介面背景決定深淺色模式。",
                 );
                 self.interface_colors(ui, fields, l);
+            }
+        }
+    }
+    fn scheme_selectors(&mut self, ui: &mut Ui, fields: &[Field], l: Lang) {
+        let selectors = fields.iter().filter(|f| f.0.ends_with(".theme"));
+        let mut show = |ui: &mut Ui, (key, en, zh): &Field| {
+            let path = key.split('.').collect::<Vec<_>>();
+            ui.spacing_mut().combo_width = ui.available_width();
+            self.row(ui, &path, l.tr(en, zh), l);
+        };
+        if ui.available_width() >= 480. {
+            ui.columns(2, |cols| {
+                for (col, field) in cols.iter_mut().zip(selectors) {
+                    show(col, field);
+                }
+            });
+        } else {
+            for field in selectors {
+                show(ui, field);
             }
         }
     }
@@ -512,7 +532,7 @@ impl Form {
         self.draft()
             .get(&["ui", "theme"])
             .and_then(Value::as_str)
-            .unwrap_or(scheme::DEFAULT)
+            .unwrap_or(scheme::DEFAULT_UI)
     }
     /// Every built-in scheme as a small preview; a click picks it.
     fn scheme_cards(&mut self, ui: &mut Ui, l: Lang) {
@@ -846,6 +866,7 @@ fn option_label(v: &str, l: Lang) -> String {
         return format!("{} · {tone}", l.tr(s.en, s.zh));
     }
     match v {
+        scheme::FOLLOW_UI => l.tr("Follow interface", "跟隨介面"),
         "zh-TW" => "繁體中文",
         "en" => "English",
         "auto" => l.tr("Automatic", "自動"),
@@ -1118,6 +1139,19 @@ mod tests {
             }
         }
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn only_the_terminal_can_follow_the_interface() {
+        let ui = config::choices("ui.theme");
+        let terminal = config::choices("terminal.theme");
+        assert_eq!(ui.len(), 6);
+        assert_eq!(terminal.split_first(), Some((&scheme::FOLLOW_UI, ui)));
+        assert_eq!(
+            option_label(scheme::FOLLOW_UI, Lang(false)),
+            "Follow interface"
+        );
+        assert_eq!(option_label(scheme::FOLLOW_UI, Lang(true)), "跟隨介面");
     }
 
     #[test]

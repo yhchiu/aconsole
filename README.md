@@ -109,11 +109,24 @@ Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項�
 
 ## 終端機與介面配色
 
-「外觀」中的「終端機」和「介面」各自沿用所選的配色方案，兩邊的自訂顏色互不影響。若要保留淺色分頁列、選單和設定頁，搭配黑底白字的終端機，請選「Aconsole · 淺色」，在「終端機」將文字設為白色、背景設為黑色，並將「介面」各項維持「自動」。以下範例另將終端機的選取範圍設為深藍色，讓選取的白字更清楚。
+在「外觀 → 配色方案」分別選擇介面與終端機的配色。介面預設為「Aconsole · 淺色」，終端機預設為「Aconsole · 深色」。兩者共用六種內建方案。
+
+| 方案 | 淺色 | 深色 |
+|---|---|---|
+| Aconsole | `aconsole-light` | `aconsole-dark` |
+| 紙張、石墨 | `paper` | `graphite` |
+| 高對比 | `high-contrast-light` | `high-contrast-dark` |
+
+終端機另可選「跟隨介面」（`terminal.theme = "follow-ui"`）。切換介面方案時，終端機會跟著切換。兩邊的自訂顏色各自保留，介面的文字、背景或強調色覆寫不會套用到終端機。
+
+若要保留預設的淺色介面，讓終端機顯示純黑底白字，可在「終端機」調整文字與背景，或使用以下設定。範例另將終端機選取範圍設為深藍色。
 
 ~~~toml
 [ui]
 theme = "aconsole-light"
+
+[terminal]
+theme = "aconsole-dark"
 
 [colors]
 foreground = [255, 255, 255]
@@ -121,7 +134,9 @@ background = [0, 0, 0]
 selection = [0, 72, 160]
 ~~~
 
-在「介面」可單獨設定文字（`ui.colors.foreground`）與背景（`ui.colors.background`）。介面背景的亮度決定深淺色模式。分頁列、邊框和次要文字等自動色彩會隨介面文字與背景調整，強調色與提示色等則沿用方案色彩。個別指定的顏色優先，按「改回自動」即可恢復。
+在「介面」可單獨設定文字（`ui.colors.foreground`）與背景（`ui.colors.background`）。介面背景的亮度決定深淺色模式。分頁列、邊框和次要文字等自動色彩會隨介面文字與背景調整，強調色與提示色等則沿用介面方案色彩。
+
+「終端機」各色的「重設」會恢復目前終端機方案的顏色。「介面」各色的「改回自動」會依目前介面方案重新計算。「配色方案」兩個選擇器旁的「重設」只恢復該選擇器的預設方案，保留已自訂的顏色。
 
 ## 終端字型
 
@@ -143,7 +158,7 @@ fallback = ["Noto Sans CJK TC", "Noto Sans TC"]
 
 按 **Ctrl+Shift+M**，在面板的設定組選「偏好設定」。也可連按兩次左方向鍵再按 Enter。也可直接按 **Ctrl+Shift+,**（逗號），可在「快捷鍵」頁修改，或在 TOML 的 `[keys]` 改成例如 `settings = "F9"`。
 
-九個分類涵蓋一般、啟動設定、快捷鍵、分頁、字型與游標、外觀、滑鼠與捲動、剪貼簿和資源。「外觀」分成三頁。「配色方案」可用下拉選單或點選色塊預覽切換方案。「終端機」可覆寫文字、背景、選取範圍和 ANSI 色盤。「介面」可調整文字、背景與個別元件顏色，存檔只寫入有指定的項目。詳見[終端機與介面配色](#終端機與介面配色)。滑鼠停在欄位標題可查看 TOML 名稱。設定頁開啟時，原本的工作階段會繼續執行。
+九個分類涵蓋一般、啟動設定、快捷鍵、分頁、字型與游標、外觀、滑鼠與捲動、剪貼簿和資源。「外觀」分成三頁。「配色方案」可用兩個下拉選單分別切換介面和終端機方案。「終端機」可覆寫文字、背景、選取範圍和 ANSI 色盤。「介面」可調整文字、背景與個別元件顏色，存檔只寫入有指定的項目。詳見[終端機與介面配色](#終端機與介面配色)。滑鼠停在欄位標題可查看 TOML 名稱。設定頁開啟時，原本的工作階段會繼續執行。
 
 - **Ctrl+S** 儲存並套用。快捷鍵重複、Profile 無效或數值超出範圍時，先修正頁面下方列出的問題。變更啟動程式、參數與環境只影響新分頁。
 - **Esc** 取消整份草稿並回到終端。「重設」移除單一欄位的主檔覆寫。快捷鍵留空會解除綁定，按「＋ 按鍵」可替同一個動作再加一組按鍵，重設則恢復從鍵位檔或內建值繼承。
@@ -177,7 +192,7 @@ aconsole --profile dev -e git status --short
 | 全螢幕與診斷 | F11 切換全螢幕。Ctrl+Shift+I 顯示或隱藏用量與峰值 |
 | 復原 | 工作階段異常退出後按 Enter 重啟，視窗標題提示顯示失敗時按 F5 重試 |
 
-[設定範例](examples/aconsole.toml)含完整預設值。ui.theme 選擇內建配色方案：深色有 aconsole-dark（預設）、graphite、high-contrast-dark，淺色有 aconsole-light、paper、high-contrast-light，設定頁的外觀分類可直接切換，選項會標示深色或淺色。這些方案是 aconsole 自己定義的配色。`[colors]` 只需寫要改的項目，其餘沿用所選方案。colors 和 ui.colors 使用 RGB 三個整數，每項介於 0 到 255。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
+[設定範例](examples/aconsole.toml)含完整預設值。`[colors]` 和 `[ui.colors]` 只需寫要改的項目，每個 RGB 色值由三個 0 到 255 的整數組成。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
 
 ## 顯示復原
 

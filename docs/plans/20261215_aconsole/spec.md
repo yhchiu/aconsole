@@ -307,6 +307,9 @@ Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 可設 `menu`
 [ui]
 language = "auto"
 show_menu_bar = false
+theme = "aconsole-light"
+
+[terminal]
 theme = "aconsole-dark"
 
 [window]
@@ -516,7 +519,7 @@ powershell = "Ctrl+Shift+P"
 | CFG-02 | 設定檔熱載入 | 偵測主檔與鍵位檔變動，驗證通過後一次套用。錯誤時保留上一組有效設定。外觀與鍵位即時生效，啟動參數、目錄及環境僅影響新頁。 |
 | CLI-01 | 命令列啟動 | 支援 `--config`、`--profile`、`--working-directory`、`--title`、`-e 程式 參數…`。明確參數優先，`-e` 後整段原樣傳遞給子行程，不另經 shell 重解。單獨使用 `--font-license` 時輸出內建字型授權後結束，不開啟視窗或啟動子行程。參數無效時顯示錯誤。 |
 | DIAG-01 | 資源診斷 | 可開關的文字報表或面板顯示行程私有記憶體、GPU 圖集、工作階段數、待重繪數，以及各頁回捲、讀寫佇列用量與最高水位。使用分頁識別碼，排除終端內容。 |
-| COLOR-01 | 自訂配色 | 終端機 `[colors]` 與介面 `[ui.colors]` 分別繼承 `ui.theme`。終端機可設定文字、背景、選取色及 16 個 ANSI 色，保留應用程式指定的真彩色。介面可單獨設定 `foreground`、`background` 與各元件顏色，依介面背景判斷深淺色模式。 |
+| COLOR-01 | 自訂配色 | 介面與終端機各可選六種內建方案。`[ui.colors]` 繼承 `ui.theme`，可單獨設定文字、背景與元件顏色，依介面背景判斷深淺色模式。`[colors]` 繼承 `terminal.theme`，可設定文字、背景、選取色及 16 個 ANSI 色，保留應用程式指定的真彩色。終端機選 `follow-ui` 時跟隨介面所選方案，兩邊的覆寫仍各自生效。 |
 | CURSOR-01 | 游標外觀 | 支援方塊、直線、底線及閃爍開關，閃爍不得造成背景頁持續重繪。 |
 | FONT-02 | 滾輪縮放 | `Ctrl+滾輪` 調整字級，沿用 FONT-01。啟用滑鼠回報時須加 `Shift` 才在本機縮放。 |
 | WINDOW-01 | 全螢幕 | 預設 `F11` 切換，可改綁。離開時恢復原有大小及位置。 |

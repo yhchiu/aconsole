@@ -3,24 +3,28 @@ language = "auto"
 show_menu_bar = false
 # Built-in color schemes. Dark: aconsole-dark, graphite, high-contrast-dark.
 # Light: aconsole-light, paper, high-contrast-light.
-theme = "aconsole-dark"
+theme = "aconsole-light"
 
-# Interface and terminal colors inherit ui.theme independently. Each RGB entry is optional.
+# Optional interface overrides. Automatic colors start from ui.theme.
 # [ui.colors]
-# foreground = [222, 230, 239] # interface text
-# background = [19, 24, 32]    # base for interface surfaces and light/dark mode
-# bar = [14, 17, 23]        # tab bar and menu bar
-# raised = [37, 43, 51]     # menus, dialogs, find box, statistics panel
-# border = [60, 65, 73]     # outlines and dividers
-# hover = [43, 49, 57]      # item under the pointer
-# muted = [145, 152, 160]   # secondary text such as shortcuts
-# faint = [96, 102, 111]    # disabled items and scrollbar
-# accent = [92, 159, 226]   # active tab edge, find box, default button
-# selection = [47, 91, 133] # highlighted menu item and pressed buttons
-# mark = [103, 88, 55]      # search matches
-# ok = [99, 198, 143]       # copy notice
-# warn = [228, 184, 90]     # activity marks and warnings
-# danger = [231, 93, 103]   # errors and close confirmations
+# foreground = [38, 44, 52]    # interface text
+# background = [250, 250, 248] # base for interface surfaces and light/dark mode
+# bar = [235, 236, 234]        # tab bar and menu bar
+# raised = [254, 254, 253]     # menus, dialogs, find box, statistics panel
+# border = [208, 209, 209]     # outlines and dividers
+# hover = [225, 225, 224]      # item under the pointer
+# muted = [119, 122, 126]      # secondary text such as shortcuts
+# faint = [169, 172, 174]      # disabled items and scrollbar
+# accent = [24, 98, 196]       # active tab edge, find box, default button
+# selection = [198, 218, 242]  # highlighted menu item and pressed buttons
+# mark = [209, 189, 149]       # search matches
+# ok = [28, 124, 62]           # copy notice
+# warn = [148, 98, 0]          # activity marks and warnings
+# danger = [192, 38, 52]       # errors and close confirmations
+
+[terminal]
+# Choose any built-in scheme or "follow-ui" to use ui.theme before interface overrides.
+theme = "aconsole-dark"
 
 [window]
 initial_columns = 80
@@ -129,7 +133,7 @@ max_lines_per_tab = 10000
 max_mib_per_tab = 32
 max_mib_total = 128
 
-# These overrides apply only to the terminal. Omitted entries follow ui.theme.
+# Optional terminal overrides. Omitted entries follow terminal.theme.
 # [colors]
 # foreground = [222, 230, 239]
 # background = [19, 24, 32]

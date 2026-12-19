@@ -193,12 +193,15 @@ mod tests {
         );
     }
     #[test]
-    fn switching_schemes_writes_only_the_name() {
+    fn following_the_interface_preserves_overrides_and_saves_only_explicit_choices() {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("custom.toml");
         fs::write(&file, "[colors]\nbackground = [1, 2, 3]\n").unwrap();
         let mut draft = Draft::open(&file).unwrap();
         draft.edit(&["ui", "theme"], Some("paper".into())).unwrap();
+        draft
+            .edit(&["terminal", "theme"], Some("follow-ui".into()))
+            .unwrap();
         let paper = crate::scheme::get("paper").unwrap().colors;
         assert_eq!(
             draft.get(&["colors", "foreground"]),
@@ -210,10 +213,19 @@ mod tests {
             ("paper", [1, 2, 3])
         );
         let text = fs::read_to_string(&file).unwrap();
-        assert!(text.contains("theme = \"paper\"") && !text.contains("foreground"));
+        assert!(text.contains("theme = \"paper\"") && text.contains("theme = \"follow-ui\""));
+        assert!(!text.contains("foreground") && !text.contains("ansi"));
+        let mut draft = Draft::open(&file).unwrap();
         draft.edit(&["colors"], None).unwrap();
         assert_eq!(draft.save().unwrap().colors, paper);
         assert!(!fs::read_to_string(&file).unwrap().contains("[colors]"));
+        draft.edit(&["ui", "theme"], None).unwrap();
+        assert_eq!(
+            draft.validate().unwrap().colors,
+            crate::scheme::get("aconsole-light").unwrap().colors
+        );
+        draft.edit(&["terminal", "theme"], None).unwrap();
+        assert_eq!(draft.validate().unwrap().colors, Config::safe().colors);
     }
     #[test]
     fn conflict_and_concurrent_changes_do_not_replace_the_file() {

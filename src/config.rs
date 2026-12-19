@@ -1,3 +1,4 @@
+use crate::scheme;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap as Map,
@@ -26,6 +27,7 @@ pub struct Colors {
     pub selection: [u8; 3],
     pub ansi: [[u8; 3]; 16],
 }
+model!(Terminal { theme: String });
 model!(Cursor {
     shape: String,
     blink: bool
@@ -122,6 +124,7 @@ default_profile:Option<String>,keymap_file:Option<PathBuf>});
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub ui: Ui,
+    pub terminal: Terminal,
     pub colors: Colors,
     pub cursor: Cursor,
     pub window: Window,
@@ -150,7 +153,8 @@ pub fn defaults() -> &'static Value {
 pub fn choices(name: &str) -> &'static [&'static str] {
     match name {
         "ui.language" => &["auto", "en", "zh-TW"],
-        "ui.theme" => crate::scheme::IDS,
+        "ui.theme" => scheme::IDS,
+        "terminal.theme" => scheme::TERMINAL_IDS,
         "cursor.shape" => &["block", "bar", "underline"],
         "tabs.position" => &["top", "bottom", "left", "right"],
         "tabs.new_button.position" | "tabs.close_button.position" => {
@@ -271,14 +275,17 @@ impl Config {
             v["mouse"]["middle_click"] = Value::from(middle);
         }
 
-        // Terminal colors start from the chosen scheme; [colors] entries override it.
-        let theme = custom
-            .get("ui")
-            .and_then(|u| u.get("theme"))
-            .and_then(Value::as_str)
-            .unwrap_or(crate::scheme::DEFAULT);
-        let colors = Value::try_from(crate::scheme::get_or_default(theme).colors)
-            .map_err(|e| e.to_string())?;
+        // Follow the interface scheme before applying either set of overrides.
+        let theme = |section: &str| {
+            custom
+                .get(section)
+                .and_then(|s| s.get("theme"))
+                .unwrap_or(&DEFAULTS[section]["theme"])
+                .as_str()
+                .unwrap_or_default()
+        };
+        let terminal = scheme::terminal(theme("terminal"), theme("ui"));
+        let colors = Value::try_from(terminal.colors).map_err(|e| e.to_string())?;
         v.as_table_mut()
             .ok_or("defaults")?
             .insert("colors".into(), colors);
@@ -317,6 +324,7 @@ impl Config {
         let t = &c.tabs;
         for (key, value) in [
             ("ui.theme", &c.ui.theme),
+            ("terminal.theme", &c.terminal.theme),
             ("cursor.shape", &c.cursor.shape),
             ("tabs.position", &t.position),
             ("tabs.new_button.position", &t.new_button.position),
@@ -555,24 +563,31 @@ fn validate() {
         (Some([1, 2, 3]), Some([4, 5, 6]))
     );
     assert_eq!(ui.ui.colors.accent, None);
-    // A scheme supplies [colors]; entries in [colors] still win.
-    assert_eq!(safe.ui.theme, crate::scheme::DEFAULT);
-    assert_eq!(
-        safe.colors,
-        crate::scheme::get(crate::scheme::DEFAULT).unwrap().colors
-    );
-    let paper = crate::scheme::get("paper").unwrap().colors;
-    let c = Config::parse("[ui]\ntheme='paper'\n[colors]\nbackground=[1,2,3]").unwrap();
-    assert_eq!(c.colors.background, [1, 2, 3]);
-    assert_eq!(
-        (c.colors.foreground, c.colors.ansi),
-        (paper.foreground, paper.ansi)
-    );
-    assert!(
-        Config::parse("[ui]\ntheme='nope'")
-            .unwrap_err()
-            .contains("ui.theme")
-    );
+}
+
+#[test]
+fn interface_and_terminal_have_independent_scheme_defaults() {
+    let c = Config::parse("").unwrap();
+    assert_eq!(c.ui.theme, "aconsole-light");
+    assert_eq!(c.terminal.theme, "aconsole-dark");
+    assert_eq!(c.colors, scheme::get("aconsole-dark").unwrap().colors);
+    for s in scheme::SCHEMES {
+        let ui = Config::parse(&format!("[ui]\ntheme='{}'", s.id)).unwrap();
+        assert_eq!(ui.colors, c.colors);
+        let terminal = Config::parse(&format!("[terminal]\ntheme='{}'", s.id)).unwrap();
+        assert_eq!(terminal.ui.theme, c.ui.theme);
+        assert_eq!(terminal.colors, s.colors);
+        let follow = Config::parse(&format!(
+            "[ui]\ntheme='{}'\n[ui.colors]\nforeground=[1,2,3]\nbackground=[4,5,6]\n[terminal]\ntheme='follow-ui'",
+            s.id
+        ))
+        .unwrap();
+        assert_eq!(follow.colors, s.colors);
+    }
+    for (section, id) in [("ui", "nope"), ("ui", "follow-ui"), ("terminal", "nope")] {
+        let err = Config::parse(&format!("[{section}]\ntheme='{id}'")).unwrap_err();
+        assert!(err.contains(&format!("{section}.theme")));
+    }
 }
 #[test]
 fn keymap() {

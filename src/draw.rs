@@ -34,7 +34,7 @@ pub fn luma(c: Rgb) -> f32 {
 }
 impl Theme {
     pub fn automatic(scheme: &str, foreground: Option<Rgb>, background: Option<Rgb>) -> Self {
-        let c = &aconsole::scheme::get_or_default(scheme).colors;
+        let c = &aconsole::scheme::interface(scheme).colors;
         let bg = background.unwrap_or(c.background);
         let fg = foreground.unwrap_or(c.foreground);
         let dark = luma(bg) < 0.5;
@@ -399,6 +399,7 @@ fn light_interface_ignores_terminal_overrides() {
 #[test]
 fn interface_overrides_drive_automatic_colors_and_mode() {
     let mut ui = config::Config::safe().ui;
+    ui.theme = "aconsole-dark".into();
     let dark = Theme::new(&ui);
     assert!(dark.dark && luma(dark.raised) > luma(dark.bg));
     ui.colors.background = Some([250; 3]);
