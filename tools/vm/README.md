@@ -75,6 +75,8 @@ python3 tools/vm/lab.py --config "$LAB" test rdp
 
 ## 獨占量測
 
+一般 `benchmark` 固定使用 120×40 終端、14 點字型並停用游標閃爍。現版產品預設為 12 點，比對舊版報告前請核對測程實際使用的字級。
+
 ~~~sh
 python3 tools/vm/lab.py --config "$LAB" test benchmark --quick
 python3 tools/vm/lab.py --config "$LAB" test benchmark --platform windows

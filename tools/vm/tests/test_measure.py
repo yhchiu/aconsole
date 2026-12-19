@@ -10,6 +10,23 @@ from report import public, render
 
 
 class Measure(TestCase):
+    def test_benchmark_geometry_is_independent_of_user_defaults(self):
+        import sys
+        import tomllib
+
+        drivers = Path(__file__).resolve().parents[1] / "drivers"
+        with patch.object(sys, "path", [str(drivers), *sys.path]):
+            from drivers.linux import benchmark_config
+
+        windows = (drivers / "benchmark.ps1").read_text().split('$config=@"', 1)[1]
+        windows = "[window]" + windows.split("[window]", 1)[1].split('"@', 1)[0]
+        for config in (benchmark_config(), windows):
+            table = tomllib.loads(config)
+            self.assertEqual(table["font"]["size"], 14.0)
+            self.assertIs(table["cursor"]["blink"], False)
+            self.assertEqual(table["window"]["initial_columns"], 120)
+            self.assertEqual(table["window"]["initial_rows"], 40)
+
     def test_interleave(self):
         args = arguments("test benchmark --dry-run".split())
         self.assertEqual(

@@ -112,6 +112,10 @@ args=["-NoProfile","-ExecutionPolicy","Bypass","-File",$(ConvertTo-Json -Compres
 [window]
 initial_columns=120
 initial_rows=40
+[font]
+size=14.0
+[cursor]
+blink=false
 [tabs]
 confirm_close=false
 [profiles.output]

@@ -129,7 +129,7 @@ def settings(window, lang):
 def settings_idle(window, mode, guard):
     visible = str(mode == "bar").lower()
     config = (
-        f'[ui]\nshow_menu_bar={visible}\n[font]\nsize=14.0\n[cursor]\nblink=false\n'
+        f'[ui]\nshow_menu_bar={visible}\n'
         '[keys]\nsettings="F9"\n' + linux.benchmark_config()
     )
     os.environ["ACONSOLE_SETTINGS_FRAME"] = "1"

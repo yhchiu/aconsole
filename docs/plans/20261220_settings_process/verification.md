@@ -86,3 +86,7 @@
 基於 8b1cea8，Debian 13。新增「套用」與「已套用」狀態，使用既有的主檔儲存、版本檢查及終端熱載入。套用成功後保留當前頁面，更新草稿基準並重建監看。取消只捨棄後續未儲存的修改。tools/build.sh check、sh tools/vm/test.sh（71 項）通過，含連續套用、外部衝突、自己的寫入通知與鍵位檔後續變更。
 
 tools/build.sh release 後以獨立 Xvfb 執行 tools/settings.py，並以 1920×1200 Xvfb 跑 tools/vm/linux_desktop.py 的 x11 與 wayland settings。兩種語言皆通過套用選單列後繼續編輯、Ctrl+S、原 PTY 與首鍵回顯。X11 初測終端完全遭遮擋，無法從視窗標題判定快捷鍵效果。錯開視窗後確認設定視窗未關閉時 F8 即生效、唯讀失敗可重試、取消保留已套用值。Linux 與 Windows 發行包重建及校驗通過，Linux 最高 GLIBC_2.28。Windows 桌面驅動已更新，尚未實測。
+
+## 2026-12-20　遠端量測前核對字級
+
+產品版 `5bfba78` 預設 12 點。舊 VM benchmark 驅動只固定 120×40，Windows 另檢查 14 點對應的視窗寬度。兩平台驅動現明定 14 點及關閉游標閃爍，Linux 本機 settings-idle 共用相同設定。已啟動的 12 點 Linux 測程另列，不能用於 14 點驗收。未修改產品程式或門檻。兩平台 tools/build.sh release、windows 建置成功，sh tools/vm/test.sh 通過 72 項，含解析兩平台測試用 TOML 的尺寸、字級與閃爍設定。
