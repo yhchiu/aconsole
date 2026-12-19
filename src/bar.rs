@@ -348,7 +348,7 @@ impl App {
                     let active = i == self.index;
                     if active {
                         active_slot = Some(r);
-                        c.rect(x, y, w, h, mix(th.bar, th.accent, 0.3));
+                        c.rect(x, y, w, h, th.active_tab_fill());
                     } else if hovered {
                         pill(c, th.hover)
                     } else if !bar.vertical {

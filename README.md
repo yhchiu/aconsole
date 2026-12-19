@@ -109,13 +109,13 @@ Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項�
 
 ## 終端機與介面配色
 
-在「外觀 → 配色方案」分別選擇介面與終端機的配色。介面預設為「Aconsole · 淺色」，終端機預設為「Aconsole · 深色」。兩者共用六種內建方案。
+在「外觀 → 配色方案」分別選擇介面與終端機的配色。介面預設為「Aconsole · 淺色」，終端機預設為「Aconsole · 深色」。下方的「搭配預覽」會即時顯示分頁列、終端機文字、背景、選取範圍和 16 個 ANSI 顏色，包含尚未儲存的自訂顏色。按 Ctrl+S 套用，或按 Esc 取消。
 
-| 方案 | 淺色 | 深色 |
-|---|---|---|
-| Aconsole | `aconsole-light` | `aconsole-dark` |
-| 紙張、石墨 | `paper` | `graphite` |
-| 高對比 | `high-contrast-light` | `high-contrast-dark` |
+| 內建淺色方案 | 內建深色方案 |
+|---|---|
+| Aconsole（`aconsole-light`） | Aconsole（`aconsole-dark`） |
+| 紙張（`paper`） | 石墨（`graphite`） |
+| 高對比（`high-contrast-light`） | 高對比（`high-contrast-dark`） |
 
 終端機另可選「跟隨介面」（`terminal.theme = "follow-ui"`）。切換介面方案時，終端機會跟著切換。兩邊的自訂顏色各自保留，介面的文字、背景或強調色覆寫不會套用到終端機。
 

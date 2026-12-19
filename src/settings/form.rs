@@ -7,9 +7,9 @@ use toml::Value;
 
 type Field = (&'static str, &'static str, &'static str);
 const APPEARANCE: &str = "Appearance";
-/// Tabs of the Appearance page: the scheme, terminal overrides and interface overrides.
+/// The two schemes share a preview. Each set of overrides has its own tab.
 const APPEARANCE_TABS: [(&str, &str); 3] = [
-    ("Color scheme", "配色方案"),
+    ("Color schemes", "配色方案"),
     ("Terminal", "終端機"),
     ("Interface", "介面"),
 ];
@@ -386,7 +386,7 @@ impl Form {
         });
         egui::SidePanel::left("pages")
             .resizable(false)
-            .exact_width((ctx.content_rect().width() * 0.2).clamp(88., 168.))
+            .exact_width((ctx.content_rect().width() * 0.2).clamp(136., 168.))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.add_space(8.);
@@ -450,17 +450,26 @@ impl Form {
         });
         ui.separator();
         let note = |ui: &mut Ui, en: &str, zh: &str| {
-            ui.label(RichText::new(l.tr(en, zh)).color(ui.visuals().weak_text_color()));
+            ui.label(l.tr(en, zh));
         };
         match self.tab {
             0 => {
                 self.scheme_selectors(ui, fields, l);
                 note(
                     ui,
-                    "Follow interface uses the same scheme. Custom colors stay separate.",
-                    "「跟隨介面」會讓終端機使用介面所選的方案，兩邊的自訂色彩仍各自保留。",
+                    "“Follow interface” uses the interface scheme and keeps terminal overrides.",
+                    "選「跟隨介面」時，終端機會套用介面所選的方案，並保留終端機的自訂顏色。",
                 );
-                self.scheme_cards(ui, l);
+                ui.add_space(6.);
+                ui.strong(l.tr("Preview", "搭配預覽"));
+                if let Some((theme, colors)) = self.preview_colors() {
+                    preview::show(ui, &theme, &colors, l);
+                } else {
+                    ui.label(l.tr(
+                        "Check the color settings to see a preview.",
+                        "請修正配色設定以顯示預覽。",
+                    ));
+                }
                 self.custom_terminal_note(ui, l);
             }
             1 => {
@@ -515,13 +524,13 @@ impl Form {
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(l.tr(
-                    "Custom terminal colors replace part of this scheme.",
-                    "終端機有自訂色彩，會取代這個方案的部分顏色。",
+                    "Custom terminal colors override the terminal scheme.",
+                    "終端機有自訂顏色，已覆寫部分方案色彩。",
                 ))
                 .color(ui.visuals().warn_fg_color),
             );
             if ui
-                .small_button(l.tr("Use scheme colors", "改用方案色彩"))
+                .small_button(l.tr("Reset terminal colors", "重設終端機顏色"))
                 .clicked()
             {
                 self.edit(&["colors"], None);
@@ -534,28 +543,11 @@ impl Form {
             .and_then(Value::as_str)
             .unwrap_or(scheme::DEFAULT_UI)
     }
-    /// Every built-in scheme as a small preview; a click picks it.
-    fn scheme_cards(&mut self, ui: &mut Ui, l: Lang) {
-        let current = self.scheme_id();
-        let mut pick = None;
-        egui::Grid::new("schemes")
-            .spacing([12., 12.])
-            .show(ui, |ui| {
-                for (i, s) in scheme::SCHEMES.iter().enumerate() {
-                    if scheme_card(ui, s, s.id == current, l).clicked() {
-                        pick = Some(s.id);
-                    }
-                    if i % 3 == 2 {
-                        ui.end_row();
-                    }
-                }
-            });
-        ui.add_space(4.);
-        if let Some(id) = pick
-            && id != current
-        {
-            self.edit(&["ui", "theme"], Some(id.into()));
-        }
+    /// The draft already resolves follow-ui and overlays individual terminal colors.
+    fn preview_colors(&self) -> Option<(Theme, config::Colors)> {
+        let ui = self.draft().get(&["ui"])?.clone().try_into().ok()?;
+        let colors = self.draft().get(&["colors"])?.clone().try_into().ok()?;
+        Some((Theme::new(&ui), colors))
     }
     /// A malformed override should not hide other swatches while editing.
     fn ui_color(&self, name: &str) -> Option<Rgb> {
@@ -920,48 +912,6 @@ fn theme_color(t: &Theme, name: &str) -> [u8; 3] {
         _ => unreachable!("unknown interface color {name}"),
     }
 }
-fn scheme_card(ui: &mut Ui, s: &scheme::Scheme, selected: bool, l: Lang) -> egui::Response {
-    use egui::{Align2, Color32, FontId, Rect, Stroke, StrokeKind, pos2, vec2};
-    let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
-    let (rect, response) = ui.allocate_exact_size(vec2(176., 62.), egui::Sense::click());
-    let k = &s.colors;
-    let preview = Rect::from_min_size(rect.min, vec2(rect.width(), 36.));
-    let p = ui.painter();
-    p.rect_filled(preview, 5., rgb(k.background));
-    p.text(
-        preview.left_center() + vec2(10., 0.),
-        Align2::LEFT_CENTER,
-        "Aa",
-        FontId::monospace(14.),
-        rgb(k.foreground),
-    );
-    for (j, c) in k.ansi[1..7].iter().enumerate() {
-        let x = preview.left() + 42. + j as f32 * 20.;
-        let swatch = Rect::from_min_size(pos2(x, preview.center().y - 6.), vec2(14., 12.));
-        p.rect_filled(swatch, 2., rgb(*c));
-    }
-    let v = ui.visuals();
-    let stroke = if selected {
-        Stroke::new(2.5_f32, v.selection.stroke.color)
-    } else if response.hovered() {
-        v.widgets.hovered.fg_stroke
-    } else {
-        v.widgets.noninteractive.bg_stroke
-    };
-    p.rect_stroke(preview, 5., stroke, StrokeKind::Outside);
-    p.text(
-        pos2(rect.left() + 2., rect.bottom() - 10.),
-        Align2::LEFT_CENTER,
-        option_label(s.id, l),
-        FontId::proportional(13.),
-        if selected {
-            v.strong_text_color()
-        } else {
-            v.text_color()
-        },
-    );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
 fn color_array(ui: &mut Ui, v: &mut Value) -> bool {
     let Ok(mut rgb) = v.clone().try_into::<[u8; 3]>() else {
         return false;
@@ -1152,6 +1102,51 @@ mod tests {
             "Follow interface"
         );
         assert_eq!(option_label(scheme::FOLLOW_UI, Lang(true)), "跟隨介面");
+    }
+
+    #[test]
+    fn preview_matches_the_saved_pair_after_switching_and_resetting_colors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        let (ui, terminal) = form.preview_colors().unwrap();
+        assert!(!ui.dark);
+        assert_eq!(terminal, scheme::get("aconsole-dark").unwrap().colors);
+
+        form.edit(&["terminal", "theme"], Some("graphite".into()));
+        let graphite = scheme::get("graphite").unwrap().colors;
+        assert_eq!(form.preview_colors(), Some((ui, graphite)));
+        form.set_ui_color("bar", Some([10, 20, 30]));
+        form.edit(
+            &["colors", "background"],
+            Some(Value::try_from([1, 2, 3]).unwrap()),
+        );
+        form.edit(&["terminal", "theme"], Some("follow-ui".into()));
+        form.edit(&["ui", "theme"], Some("paper".into()));
+        let paper = scheme::get("paper").unwrap().colors;
+        let (custom, terminal) = form.preview_colors().unwrap();
+        assert_eq!(custom.bar, [10, 20, 30]);
+        assert_eq!(
+            terminal,
+            config::Colors {
+                background: [1, 2, 3],
+                ..paper
+            }
+        );
+        assert!(!path.exists());
+
+        form.edit(&["colors", "background"], None);
+        assert_eq!(form.preview_colors(), Some((custom, paper)));
+        form.set_ui_color("bar", None);
+        let (automatic, terminal) = form.preview_colors().unwrap();
+        assert_ne!(automatic.bar, custom.bar);
+        assert_eq!(terminal, paper);
+        let saved = form.save(Lang(false)).unwrap();
+        assert_eq!(saved.terminal.theme, scheme::FOLLOW_UI);
+        assert_eq!(
+            Form::new(&path).preview_colors(),
+            Some((Theme::new(&saved.ui), saved.colors))
+        );
     }
 
     #[test]

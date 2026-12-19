@@ -33,6 +33,10 @@ pub fn luma(c: Rgb) -> f32 {
     (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.
 }
 impl Theme {
+    pub fn active_tab_fill(&self) -> Rgb {
+        mix(self.bar, self.accent, 0.3)
+    }
+
     pub fn automatic(scheme: &str, foreground: Option<Rgb>, background: Option<Rgb>) -> Self {
         let c = &aconsole::scheme::interface(scheme).colors;
         let bg = background.unwrap_or(c.background);
