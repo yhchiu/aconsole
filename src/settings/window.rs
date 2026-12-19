@@ -284,6 +284,19 @@ impl ApplicationHandler for Host {
 #[ignore = "requires a dedicated X11 display"]
 fn rebuild_editor_with_draft() {
     use winit::platform::x11::EventLoopBuilderExtX11;
+    // The full ignored suite also runs terminal recovery. winit permits a
+    // single event loop per process, just as in the shipped application.
+    const ISOLATED: &str = "ACONSOLE_TEST_EDITOR_RECOVERY";
+    if std::env::var_os(ISOLATED).is_none() {
+        let name = std::thread::current().name().unwrap().to_owned();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--ignored"])
+            .env(ISOLATED, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
     let el = EventLoop::builder()
         .with_x11()
         .with_any_thread(true)

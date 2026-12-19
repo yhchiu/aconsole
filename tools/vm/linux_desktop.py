@@ -11,7 +11,7 @@ from contextlib import contextmanager, chdir
 from pathlib import Path
 
 from artifacts import digest
-from linux_memory import Guard, helpers
+from linux_memory import Guard, helpers, idle
 from provision.measure import exclusive
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "drivers"))
@@ -109,10 +109,48 @@ def settings(window, lang):
         print(action, "same PTY and first echo ok")
 
 
+def settings_idle(window, mode, guard):
+    visible = str(mode == "bar").lower()
+    config = (
+        f'[ui]\nshow_menu_bar={visible}\n[font]\nsize=14.0\n[cursor]\nblink=false\n'
+        '[keys]\nsettings="F9"\n' + linux.benchmark_config()
+    )
+    os.environ["ACONSOLE_SETTINGS_FRAME"] = "1"
+    adapter = ["adapter", *linux.start(config, window)]
+    linux.wait(lambda: any(Path(".").glob("ready-*")))
+    original = linux.children()
+
+    def focused():
+        return linux.xdo("getwindowfocus") == linux.handle
+
+    for phase in ("before", "after"):
+        if phase == "after":
+            linux.key("F9")
+            linux.check(read_line(linux.app.stdout, timeout=20) == "settings_frame")
+            editor, = linux.children() - original
+            target = window or linux.xdo("search", "--sync", "--onlyvisible", "--pid", editor)
+            if not window:
+                linux.xdo("windowfocus", target)
+            time.sleep(.5)
+            linux.check(linux.xdo("getwindowfocus") == target)
+            linux.xdo("key", "Escape")
+            linux.wait(lambda: linux.children() == original)
+            if not window:
+                linux.xdo("windowfocus", linux.handle)
+        idle(linux.app, guard, f"{mode}-{phase}", adapter=adapter, focus=focused)
+        linux.echo()
+        values = []
+        for _ in range(1000):
+            guard.check(linux.app.pid)
+            values.append(linux.echo())
+        linux.check(linux.children() == original)
+        print("echo_ms", mode, phase, len(values), sorted(values)[949], flush=True)
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("display", choices=("x11", "wayland"))
-    parser.add_argument("case", choices=("settings", "menus", "menu-cycles"))
+    parser.add_argument("case", choices=("settings", "settings-idle", "menus", "menu-cycles"))
     parser.add_argument("--binary", type=Path, default=Path("target/release/aconsole"))
     args = parser.parse_args()
     # Never direct xdotool at the caller's desktop.
@@ -120,9 +158,11 @@ def run():
     binary = args.binary.resolve(strict=True)
     print(args.display, args.case, digest(binary))
     idle_frames = []
-    for mode, root in (
-        (("en", 0), ("zh-TW", 0)) if args.case == "settings" else linux.MODES
-    ):
+    modes = {
+        "settings": (("en", 0), ("zh-TW", 0)),
+        "settings-idle": (("hidden", 0), ("bar", 0)),
+    }.get(args.case, linux.MODES)
+    for mode, root in modes:
         with tempfile.TemporaryDirectory() as work, chdir(work):
             Path("aconsole").symlink_to(binary)
             os.environ.update(XDG_RUNTIME_DIR=work, XDG_CONFIG_HOME=work)
@@ -130,7 +170,9 @@ def run():
             guard = None if args.case == "settings" else Guard()
             with desktop(args.display == "wayland", mode == "bar", guard) as window:
                 try:
-                    if guard:
+                    if args.case == "settings-idle":
+                        settings_idle(window, mode, guard)
+                    elif guard:
                         extra = linux.menus(
                             linux.benchmark_config(),
                             args.case == "menu-cycles",

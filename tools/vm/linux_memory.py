@@ -114,11 +114,12 @@ def snapshot(app):
         return mappings(stream)
 
 
-def idle(app, guard, name):
+def idle(app, guard, name, *, adapter=None, focus=None):
     def ticks():
         return sum(map(int, Path(f"/proc/{app.pid}/stat").read_text().split()[13:15]))
 
-    adapter = read_line(app.stdout, 40).split()
+    if adapter is None:
+        adapter = read_line(app.stdout, 40).split()
     require(
         adapter
         in (
@@ -135,6 +136,8 @@ def idle(app, guard, name):
         require(
             app.poll() is None and abs(time.monotonic() - start - i) < 0.85, "samples"
         )
+        if focus:
+            require(focus(), "focus")
         if i == 60:
             before = ticks()
             first = time.monotonic()

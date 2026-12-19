@@ -163,7 +163,7 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 
 自動執行 `tools/build.sh probe-windows`。使用與 release 相同的最佳化和鎖定版本，另放在 diagnostic 目錄。只有啟用 perf-probes 才會編入與取樣器逐步同步的程式。每個變因冷啟一個行程，base、repeat 使用 1460×1006 和 14 點，larger 改用 1510×1100，font 在原尺寸改為 12 點。固定邏輯終端 120×40，不接收自動調欄列事件。
 
-分別觀察空行程、視窗、獨立 Dx12 裝置、釋放、空白 pixels、載字、終端、第一個 ConPTY、設定開關和全部釋放。欄位保留與提交按 VirtualQueryEx 區域狀態加總，提交包含映射。私有駐留按 QueryWorkingSet 非共用頁計，另列 Private Bytes、Working Set、HANDLE、執行緒及 GDI、USER 物件。裝置和 PTY 欄只表示測程持有的物件，不含驅動內部。報告僅接受完整有序的 44 列，無正式門檻判定，結束碼 2。
+分別觀察空行程、視窗、獨立 Dx12 裝置、釋放、空白 pixels、載字、終端、第一個 ConPTY 和全部釋放。欄位保留與提交按 VirtualQueryEx 區域狀態加總，提交包含映射。私有駐留按 QueryWorkingSet 非共用頁計，另列 Private Bytes、Working Set、HANDLE、執行緒及 GDI、USER 物件。裝置和 PTY 欄只表示測程持有的物件，不含驅動內部。報告僅接受完整有序的 36 列，無正式門檻判定，結束碼 2。
 
 ### Windows 首幀與復原診斷
 
@@ -173,7 +173,7 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 
 沿用 diagnostic 建置與相同 120×40 的前景 PowerShell，視窗及第一個 PTY 就緒後，從選擇裝置開始計到第一次繪製返回。依序跑 pixels、legacy、native 再倒序跑一次，每次另開行程。pixels 直接用 Dx12，legacy 建好 pixels 才切 GDI，native 使用目前的選擇路徑。另限定 Gl、Vulkan 嘗試啟動。無可用裝置時檢查 F5 重試後仍保留 shell，表內 unavailable 的零代表沒有樣本。
 
-成功啟動者核對連續縮放、設定中裝置重建、關閉設定、模擬初始化失敗後 F5 及相同子行程。分頁峰值為 Windows PeakPagedMemorySize64，另列首幀後 150 ms、開啟及關閉設定的私有 KiB。此指令不量按鍵 P95，正式延遲及閒置值用未加探針的 benchmark 另測。
+成功啟動者核對連續縮放、終端裝置重建、模擬初始化失敗後 F5 及相同子行程。分頁峰值為 Windows PeakPagedMemorySize64，另列首幀後 150 ms、縮放後及裝置復原後的私有 KiB。此指令不量按鍵 P95，正式延遲及閒置值用未加探針的 benchmark 另測。
 
 ### 選單診斷
 
@@ -223,7 +223,7 @@ done
 
 idle 暖機 60 秒後逐秒取樣 300 秒。摘要前四欄為產物摘要、後端、裝置、樣本數，後六欄為 KiB 中位數，依序為私有總量、匿名映射、檔案映射、繪圖程式庫子集、匿名可執行子集、Swap。最後兩欄為程式和取樣器單核心 CPU 百分比。依 inode 分映射，檔案映射中的寫入時複製頁仍算在該映射。
 
-stages 是同步停點診斷，在各階段名稱後列出同六項 KiB 即時值，再列 glibc 已用、空閒及 mmap、畫布、字形快取的位元組數，最後兩欄為裝置及工作階段數。配置器回報的空間不代表全部已駐留。只有診斷程式在設定頁關閉後呼叫 malloc_trim。此測程不判定正式驗收。
+stages 是同步停點診斷，在各階段名稱後列出同六項 KiB 即時值，再列 glibc 已用、空閒及 mmap、畫布、字形快取的位元組數，最後兩欄為裝置及工作階段數。配置器回報的空間不代表全部已駐留。只有診斷程式在 PTY 停點後呼叫 malloc_trim。此測程不判定正式驗收。
 
 ### Windows 分頁回收診斷
 
@@ -250,7 +250,7 @@ done
 python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --probe rebuild
 ```
 
-隔離測試保持 shell，注入失效訊號，重建 100 次。診斷建置每組重建 500 次，最小組只保留 winit 視窗和 pixels，完整組先開關一次設定頁，再保留一個 PTY 重建。每十次等外部取樣，當下各有一個裝置。Linux 數值依序為輪次、仍存活的過期回呼、待重試、PTY、視窗強參照、裝置配置報告可用性、配置數和位元組、glibc 三欄、上述六欄映射、FD、執行緒。配置報告不可用時後兩欄零不代表沒有配置。Windows 統計預設堆與行程私有執行頁面，另列工作集。僅傳回彙總數字。
+隔離測試保持 shell，注入失效訊號，重建 100 次。診斷建置每組重建 500 次，最小組只保留 winit 視窗和 pixels，完整組保留一個 PTY 重建。每十次等外部取樣，當下各有一個裝置。Linux 數值依序為輪次、仍存活的過期回呼、待重試、PTY、視窗強參照、裝置配置報告可用性、配置數和位元組、glibc 三欄、上述六欄映射、FD、執行緒。配置報告不可用時後兩欄零不代表沒有配置。Windows 統計預設堆與行程私有執行頁面，另列工作集。僅傳回彙總數字。
 
 ### Debian 桌面輸入與選單
 
@@ -269,3 +269,30 @@ done
 僅在 xvfb-run 專屬顯示器送鍵。Wayland 使用巢狀 Weston kiosk 全螢幕，應用程式不繼承 DISPLAY。設定頁以英文與繁中各測取消及儲存，確認原有的子行程與第一鍵有序回顯。選單沿用客體驅動及獨占檢查，工具失敗時整輪作廢。menu_point 依序列出類別、開關次數、字形位元組、私有 KiB、FD、執行緒。menu_check 列出類別、開啟筆數及 P95、回顯筆數及 P95、靜置三秒多餘幀數。各 P95 單位為 μs，須分別 ≤ 16,700，靜置不得持續重繪。menus 僅取暖機後 100 筆開啟診斷。
 
 可用 --binary 指定保存的 release 進行交錯重測。完整測程也會檢查靜置時的多餘幀，並在每個檢查點以 mappings 列出私有總量、匿名、檔案、圖形函式庫、匿名可執行頁及 Swap（KiB）。圖形函式庫包含於檔案，匿名可執行頁包含於匿名。
+
+### 獨立設定視窗
+
+在專用 Xvfb 上驗證直啟與終端啟動。X11 桌面操作需要 xclip。整批執行時，設定視窗的裝置重建測試會另開測試行程，讓每個行程各自建立一個 winit 事件迴圈。
+
+~~~sh
+xvfb-run -a python3 -B tools/settings_direct.py target/release/aconsole
+xvfb-run -a python3 -B tools/settings.py target/release/aconsole
+xvfb-run -a cargo test --locked --bin aconsole rebuild_editor_with_draft -- --ignored
+xvfb-run -a cargo test --locked --bin aconsole rebuild_with_live_sessions -- --ignored
+~~~
+
+診斷前先建好兩版 release。A 指向原版，B 指向候選版。使用獨占檢查，設定子行程另核對父行程與啟動時間。預設測取消，加 --save 會來回切換選單列再儲存。--cycles 需使用候選版。
+
+~~~sh
+xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py "$A" "$B" "$B" "$A"
+xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --save "$A" "$B" "$B" "$A"
+xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --cycles "$B"
+~~~
+
+before、open、after 依序列出私有合計中位、合計峰值、Swap 峰值、主行程與設定行程各自的私有中位（KiB）。啟動列為送鍵至首幀的毫秒數與啟動期間的觀測峰值。cycle 列出次數、終端私有 KiB、Swap KiB、執行緒與 FD。量測範圍和限制見[階段 11 紀錄](../../docs/plans/20261220_settings_process/verification.md)。
+
+同一個 release 終端開關設定前後的完整閒置與回顯測程如下。隱藏和常駐選單各啟動一次，每次量完第一組才開啟並取消設定，確認回到原 PTY。兩組都暖機 60 秒、逐秒取 300 筆，再暖機一鍵、驗證 1,000 筆回顯，echo_ms 列出最近秩 P95。每秒檢查焦點並沿用獨占條件。Wayland 將 x11 改為 wayland。
+
+~~~sh
+xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/linux_desktop.py x11 settings-idle
+~~~

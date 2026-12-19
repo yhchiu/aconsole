@@ -72,3 +72,11 @@
 - 以各兩輪的中位數比較，取消與儲存關閉後分別少 89.7、81.8 MiB，均超過 A1 同版波動 30.1 MiB。B 首次開啟穩定期主行程 30448–30680 KiB、設定 110116–110572 KiB。觀測峰值分別低 56.7、55.4 MiB，受私有頁面共享、B 的獨立 960×620 視窗與 A 的全終端表單尺寸差異影響，無法單獨歸因於行程拆分。可能漏掉送鍵期間及樣本間的尖峰。計時由 xdotool 啟動到首幀訊號，包含送鍵成本。B 每次重建視窗、字型與裝置，重開約多 104 ms。
 - --cycles 兩輪各 100 次取消，每十次查核均只剩原 shell、5 條執行緒、16 FD、Swap 0。第 10 至 100 次各增加 16 KiB。第二輪頭尾私有 64960 → 64976，匿名 18176 → 18192，檔案 46784、繪圖程式庫 31692 不變。小幅階梯成長原因未定，未證明長期上界。另兩輪 busy 作廢。一次儲存測程第二次點擊前指標未移動，關閉逾時，改為先移出再移入。B 儲存有一輪增加 13616 KiB，另測八次儲存最高增加 56 KiB，未重現，保留離群值。
 - 初測 Ctrl+Shift+, 連續開關兩輪首幀逾時，後者焦點在終端且沒有設定子行程。以記錄輸入的 raw PTY 重查兩次各 100 輪通過，第二次並核對無誤送，原因未定。此處僅為 X11 診斷。Windows、Wayland、實體 GPU 對照、修改外觀與精確受理時間待補。
+
+## 2026-12-20　C3　建置與交付檢查，正式驗收未完成
+
+產品程式沿用 e032091，後續僅調整測試與文件。Debian 13 tools/build.sh check 通過、sh tools/vm/test.sh 71 項通過、VM all --dry-run 列出六個工作。設定恢復測試用獨立行程避免 winit 重複建立迴圈，Xvfb 整批 `cargo test --locked --bin aconsole -- --ignored` 四項通過。更新 README、產品規格、VM 操作及開關前後的同終端量測。
+
+- tools/build.sh package-windows 交叉編譯與 ZIP 逐檔核對通過，SHA-256 `194c43ada0c67851467950a0d0e85e8cd2f7cb65b5cb193221b68b6e29da64f9`。Windows 桌面啟動未測。
+- tools/build.sh package-linux 初次 Zig 快取唯讀失敗，取得快取寫入權限後通過。封裝執行檔 SHA-256 `19cbeb39bf5891de99981b08fc61c06e0024bacc6e1ad152aa783ed13c8ea4e4`，sh tools/test-build.sh、sh tools/test-linux-abi.sh target/dist/aconsole 與 SHA256SUMS 通過，最高 GLIBC_2.28。從 target/dist 跑直啟與 X11 雙語儲存、取消、原 PTY 與回顯通過。
+- 獨占主機不足。原生 release 跑 x11 settings-idle 四次（一次暖機前、三次暖機中）、x11 menu-cycles 一次均觸發 busy，沒有完整的正式樣本。主機另有使用者空間工作負載，不調降門檻。設定後單頁兩種選單的 60 + 300 秒私有記憶體與 CPU、各 1,000 筆 P95、十頁增量與十批分頁回收仍待獨占環境重測。C2 的 X11 回收改善只屬診斷結果，無法判定整體驗收。既有 Windows 回顯超標仍列失敗，兩平台 72 小時留待後續，本次未執行長測。
