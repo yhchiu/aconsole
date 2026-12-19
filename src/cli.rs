@@ -68,7 +68,20 @@ impl Cli {
         Ok((name, cmd))
     }
 }
+
+/// Use the invoking terminal for command output without allocating a console.
+pub fn attach_parent_console() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        // SAFETY: the documented parent sentinel needs no handles or pointers.
+        // An absent parent console is normal, e.g. when output goes to a pipe.
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+}
+
 pub fn invalid(opt: &str) -> ! {
+    attach_parent_console();
     let l = Lang::new("auto", &sys_locale::get_locale().unwrap_or_default());
     eprintln!("{} — {opt}", l.tr("Invalid argument", "無效參數"));
     std::process::exit(2)

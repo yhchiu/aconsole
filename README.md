@@ -83,6 +83,8 @@ cargo run --locked --release
 
 在 Windows 上直接執行上述原生建置指令會產生 `target/release/aconsole.exe`。從 Linux 交叉編譯時，請使用[建置版本與執行檔位置](#建置版本與執行檔位置)表中的 Windows 路徑。
 
+Windows 開發版與正式版都使用 GUI 子系統。從檔案總管直接開啟 `aconsole.exe` 時，應只看到 aconsole 視窗，PowerShell 在分頁內執行。若從既有的 Windows Terminal 啟動，原本的視窗會保留。
+
 預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
 
 點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單面板。面板依分頁、編輯、檢視、設定、說明分組，右側顯示快捷鍵，已開啟的狀態會打勾；上下鍵移動，左右鍵跳到上一組或下一組，帶 › 的項目按右鍵或 Enter 展開子選單，Esc 或左鍵返回。「縮放」列可直接點 − 與 +，點百分比還原。開啟「常駐選單列」時，Ctrl+Shift+M 改為開啟選單列的「檔案」。垂直分頁列的 ☰ 固定在最下方。

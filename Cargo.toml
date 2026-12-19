@@ -36,7 +36,7 @@ x11rb = "0.13"
 memory-stats = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_Console"] }
 
 [features]
 perf-probes = []

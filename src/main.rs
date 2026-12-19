@@ -1,3 +1,6 @@
+// A console subsystem executable can open Windows Terminal before main runs.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod benchmark;
 mod cli;
 mod clipboard;
@@ -1582,12 +1585,17 @@ mod probe;
 
 fn main() {
     if std::env::args_os().skip(1).eq(["--font-license"]) {
+        cli::attach_parent_console();
         print!("{}", include_str!("../assets/jetbrains-mono/OFL.txt"));
         return;
     }
     #[cfg(feature = "perf-probes")]
     if let Ok(mode) = std::env::var("ACONSOLE_PROBE") {
+        cli::attach_parent_console();
         return probe::run(&mode);
+    }
+    if std::env::var_os("ACONSOLE_BENCH").is_some() {
+        cli::attach_parent_console();
     }
     let cli = cli::Cli::parse(std::env::args_os().skip(1)).unwrap_or_else(|e| cli::invalid(e));
     let path = cli.file.clone().unwrap_or_else(config::path);
@@ -1617,6 +1625,7 @@ fn main() {
             let error = cmd.exec();
             eprintln!("{error}");
         }
+        cli::attach_parent_console();
         eprintln!("{} — {e}", lang.tr("Cannot open desktop", "無法開啟桌面"));
         std::process::exit(1)
     });
