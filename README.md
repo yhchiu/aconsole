@@ -45,18 +45,30 @@ sh tools/test-linux-abi.sh target/dist/aconsole
 
 以下以 Linux 主機和預設輸出目錄為例。若設定了 `CARGO_TARGET_DIR`，請將路徑開頭的 `target/` 換成指定目錄。Cargo 指定 `--target` 時會在版本目錄前多加一層目標平台名稱。
 
-| 用途 | 指令 | 執行檔 |
+| 用途 | 指令 | 主要產物 |
 |---|---|---|
 | Linux 開發測試 | `sh tools/build.sh dev` | `target/debug/aconsole` |
 | Linux 本機使用 | `sh tools/build.sh` 或 `sh tools/build.sh release` | `target/release/aconsole` |
 | Linux 跨版本部署 | `sh tools/build.sh linux` | `target/x86_64-unknown-linux-gnu/release/aconsole` |
 | Linux 建置並封裝 | `sh tools/build.sh package-linux` | `target/dist/aconsole` |
 | Windows x64 交叉編譯 | `sh tools/build.sh windows` | `target/x86_64-pc-windows-gnu/release/aconsole.exe` |
+| Windows x64 建置並封裝 | `sh tools/build.sh package-windows` | `target/dist/aconsole-windows-x86_64.zip` |
 | Windows x64 交叉編譯開發版 | `cargo build --locked --target x86_64-pc-windows-gnu` | `target/x86_64-pc-windows-gnu/debug/aconsole.exe` |
 
 - **開發版與正式版**。開發版（`debug`）預設不做最佳化，啟用除錯斷言，通常編譯較快。正式版（`release`）預設啟用最佳化、關閉除錯斷言，通常執行較快、檔案較小。
 - **Linux 相容性**。本機版使用建置機的 glibc，較舊系統可能無法啟動。`linux` 和 `package-linux` 使用[上述 Zig 環境](#建置與核對發行包)，以 glibc 2.28 為相容基準。只有 `package-linux` 會同步更新 `target/dist/` 內的 Linux 執行檔、壓縮包和校驗碼。
-- **Windows 交叉編譯**。需安裝 Rust 的 `x86_64-pc-windows-gnu` 目標及 MinGW-w64。`sh tools/build.sh windows` 不會更新 `target/dist/aconsole-windows-x86_64.zip`。若已有 ZIP，內容可能比剛建置的執行檔舊。
+- **Windows 交叉編譯**。需安裝 Rust 的 `x86_64-pc-windows-gnu` 目標及 MinGW-w64。`sh tools/build.sh windows` 只建置執行檔，已有的 ZIP 會保留原版本。
+
+### 建置與核對 Windows ZIP
+
+在 Linux 上另備 Python 3 和 GNU `sha256sum`，從倉庫根目錄執行以下指令即可建置 Windows 正式版、封裝並核對校驗碼。
+
+~~~sh
+sh tools/build.sh package-windows
+(cd "${CARGO_TARGET_DIR:-target}/dist" && sha256sum -c --ignore-missing SHA256SUMS)
+~~~
+
+ZIP 根目錄包含 `aconsole.exe` 和 `README.md`，另附範例設定、字型授權及專案文件。腳本會讀回 ZIP，逐檔比對原始內容，並確認執行檔為 Windows x86-64 GUI 程式。通過後才替換 `aconsole-windows-x86_64.zip` 並更新 `SHA256SUMS` 中對應的項目，保留 Linux 的校驗碼。
 
 ### 檢查、診斷與暫存目錄
 

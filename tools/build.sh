@@ -9,7 +9,7 @@ if ! command -v cargo >/dev/null 2>&1 && [ -n "${CARGO_HOME:-}" ]; then
 fi
 
 usage() {
-    echo 'Usage: tools/build.sh [release|dev|check|windows|probe-windows|probe-heap|probe-linux|linux|package-linux]'
+    echo 'Usage: tools/build.sh [release|dev|check|windows|package-windows|probe-windows|probe-heap|probe-linux|linux|package-linux]'
 }
 
 if [ "$#" -gt 1 ]; then
@@ -25,6 +25,7 @@ case "${1-release}" in
         exec cargo test --locked --all-targets
         ;;
     windows) exec cargo build --locked --release --target x86_64-pc-windows-gnu ;;
+    package-windows) exec sh tools/package-windows.sh ;;
     probe-linux) exec cargo build --locked --profile diagnostic --features perf-probes ;;
     probe-heap) exec cargo build --locked --profile diagnostic --features heap-probes --target x86_64-pc-windows-gnu ;;
     probe-windows) exec cargo build --locked --profile diagnostic --features perf-probes --target x86_64-pc-windows-gnu ;;

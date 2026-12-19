@@ -21,10 +21,10 @@ jobs:
     container: rust:trixie
     steps:
       - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y libwayland-dev pkg-config python3
       - run: sh tools/test-build.sh
-      - run: apt-get update && apt-get install -y libwayland-dev pkg-config
       - run: cargo test --locked --all-targets
-      - run: apt-get install -y weston vim less tmux xvfb xauth xclip xdotool python3 fonts-noto-cjk libxkbcommon-x11-0 mesa-vulkan-drivers
+      - run: apt-get install -y weston vim less tmux xvfb xauth xclip xdotool fonts-noto-cjk libxkbcommon-x11-0 mesa-vulkan-drivers
       - run: cargo build --locked --release
       - run: cargo test --locked --test tui -- --ignored
       - run: timeout 180 xvfb-run -a cargo test --locked --bin aconsole -- --ignored

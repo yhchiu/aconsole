@@ -1,0 +1,60 @@
+#!/bin/sh
+# Build and verify the Windows GUI release before replacing the previous ZIP.
+set -eu
+cd "$(dirname "$0")/.."
+sh tools/build.sh windows
+target=${CARGO_TARGET_DIR:-target}
+bin="$target/x86_64-pc-windows-gnu/release/aconsole.exe"
+dist="$target/dist"
+archive=aconsole-windows-x86_64.zip
+mkdir -p "$dist"
+stage=$(mktemp -d "$dist/.package.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+
+python3 - "$bin" "$stage/$archive" <<'PY'
+from pathlib import Path
+import sys
+from zipfile import ZIP_DEFLATED, ZipFile
+
+
+def check_gui(data):
+    offset = int.from_bytes(data[60:64], "little")
+    pe = data[offset:offset + 24]
+    # The optional header follows the PE signature and 20-byte COFF header.
+    optional = data[offset + 24:offset + 24 + 70]
+    machine = int.from_bytes(pe[4:6], "little")
+    magic = int.from_bytes(optional[:2], "little")
+    subsystem = int.from_bytes(optional[68:70], "little")
+    if not data.startswith(b"MZ") or not pe.startswith(b"PE\0\0"):
+        raise SystemExit("Expected a Windows PE executable")
+    if (machine, magic, subsystem) != (0x8664, 0x20B, 2):
+        raise SystemExit("Expected a Windows x86-64 GUI executable")
+
+
+exe, archive = map(Path, sys.argv[1:])
+plan = Path("docs/plans/20261215_aconsole")
+paths = [Path("README.md"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt")]
+paths.extend(plan / f"{name}.md" for name in ("spec", "plan", "acceptance", "verification"))
+files = {path.as_posix(): path for path in paths}
+files["aconsole.exe"] = exe
+
+with ZipFile(archive, "w", ZIP_DEFLATED) as package:
+    for name, path in files.items():
+        package.write(path, name)
+with ZipFile(archive) as package:
+    if package.namelist() != list(files):
+        raise SystemExit("Unexpected Windows ZIP contents")
+    for name, path in files.items():
+        data = package.read(name)
+        if data != path.read_bytes():
+            raise SystemExit(f"ZIP verification failed for {name}")
+        if name == "aconsole.exe":
+            check_gui(data)
+PY
+
+(cd "$stage" && sha256sum "$archive") >"$stage/SHA256SUMS"
+if [ -f "$dist/SHA256SUMS" ]; then
+    awk -v archive="$archive" '$2 != archive' "$dist/SHA256SUMS" >>"$stage/SHA256SUMS"
+fi
+mv "$stage/$archive" "$stage/SHA256SUMS" "$dist/"
+(cd "$dist" && sha256sum -c --ignore-missing SHA256SUMS)
