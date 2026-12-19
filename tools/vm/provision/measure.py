@@ -19,12 +19,16 @@ from provision.rdp import events
 from provision.viewer import dependencies, launch
 
 
-def exclusive(owned=(), *, local_pid=None):
+def exclusive(owned=(), *, local_pid=None, editor=None):
     outside = {}
     # Also refuse competing jobs outside the lab registry.
     for item in Path("/proc").glob("[0-9]*/comm"):
         try:
             if local_pid is not None and item.parent.name == str(local_pid):
+                continue
+            if editor and item.parent.name == editor[0]:
+                fields = (item.parent / "stat").read_text().rsplit(")", 1)[1].split()
+                require(fields[19] == editor[1] and fields[1] == str(local_pid), "busy")
                 continue
             if owned and (item.parent / "cgroup").read_text() in owned:
                 continue

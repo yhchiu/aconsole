@@ -32,3 +32,17 @@ class SettingsMemory(unittest.TestCase):
     def test_interference(self):
         with self.assertRaises(LabError):
             check_load({}, {(1, 2): 10000}, 3)
+
+    def test_guard_exempts_only_original_child_of_terminal(self):
+        from pathlib import Path
+        from provision.measure import exclusive
+
+        stat = "10 (aconsole) S 9 " + "0 " * 17 + "234"
+        with (
+            patch.object(Path, "glob", return_value=[Path("10/comm")]),
+            patch.object(Path, "read_text", return_value=stat),
+        ):
+            self.assertEqual(exclusive(local_pid=9, editor=("10", "234")), {})
+            for parent, start in [(8, "234"), (9, "235")]:
+                with self.assertRaises(LabError):
+                    exclusive(local_pid=parent, editor=("10", start))

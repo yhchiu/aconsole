@@ -99,10 +99,10 @@ class Guard:
         time.sleep(3)
         self.check()
 
-    def check(self, pid=None):
+    def check(self, pid=None, editor=None):
         now = time.monotonic()
         if now - self.time >= 3:
-            current = exclusive(local_pid=pid)
+            current = exclusive(local_pid=pid, editor=editor)
             # The sampler and its private display are part of the workload.
             outside = {key: v for key, v in current.items() if key not in self.owned}
             check_load(self.last, outside, now - self.time)
