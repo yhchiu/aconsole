@@ -33,3 +33,9 @@
 ## 2026-12-20　A3　獨立設定入口
 
 基於 4d1462e。Debian 13 tools/build.sh check 通過 112 項，6 項略過。新增參數組合及 -e 原樣傳遞測試。執行 `xvfb-run -a python3 -B tools/settings_direct.py target/debug/aconsole`，兩次模擬 Wayland 不可用，回退 X11 後各只有一個可見視窗，無子行程、ptmx 或終端幾何寫入。涵蓋預設路徑取消與中文含空格的相對新路徑儲存。初測未編輯就按 Ctrl+S，因表單停用儲存而逾時，補上實際編輯後通過。
+
+## 2026-12-20　B1　跨行程儲存與外部異動
+
+基於 0de1e8f。Debian 13 tools/build.sh check 通過，含兩個測試行程讀完同版再同步儲存，既有檔與首次建立各恰有一次成功、一次 Changed。另測唯讀後重試、符號連結、模式保留、無效 TOML、手動重載與鍵位檔異動。設定視窗共用 150 ms 監看延遲，提示異動並保留草稿。
+
+同步暫存檔後，Unix 鎖父目錄，Windows 鎖同目錄固定的 .aconsole-settings.lock（保留空檔以免分裂等待者），持鎖複查版本及替換。鎖只協調 aconsole 寫入者，外部程式在最後複查至替換之間的寫入仍可能被覆蓋。Windows 實機待測。

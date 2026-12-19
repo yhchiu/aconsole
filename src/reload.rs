@@ -55,19 +55,24 @@ impl Watch {
             due: None,
         })
     }
+    pub fn ready(&mut self, next: &mut Option<Instant>) -> bool {
+        if self.changed.swap(false, Ordering::AcqRel) {
+            self.due = Some(Instant::now() + Duration::from_millis(150))
+        }
+        let Some(due) = self.due else { return false };
+        if due > Instant::now() {
+            *next = Some(next.map_or(due, |n| n.min(due)));
+            return false;
+        }
+        self.due = None;
+        true
+    }
 }
 impl App {
     pub fn reload(&mut self, next: &mut Option<Instant>) {
-        let Some(w) = &mut self.watch else { return };
-        if w.changed.swap(false, Ordering::AcqRel) {
-            w.due = Some(Instant::now() + Duration::from_millis(150))
-        }
-        let Some(due) = w.due else { return };
-        if due > Instant::now() {
-            *next = Some(next.map_or(due, |n| n.min(due)));
+        if !self.watch.as_mut().is_some_and(|w| w.ready(next)) {
             return;
         }
-        w.due = None;
         if let Some(s) = &mut self.settings {
             s.form.external = true;
         }

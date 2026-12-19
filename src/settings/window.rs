@@ -9,6 +9,7 @@ pub fn run(el: EventLoop<()>, editor: Settings, wake: Wake, queued: Arc<AtomicBo
 
 struct Host {
     editor: Settings,
+    watch: Option<reload::Watch>,
     window: Option<Arc<Window>>,
     gpu: Option<Pixels<'static>>,
     signal: Arc<Signal>,
@@ -26,6 +27,7 @@ struct Host {
 impl Host {
     fn new(editor: Settings, wake: Wake, queued: Arc<AtomicBool>) -> Self {
         Self {
+            watch: reload::Watch::new(&editor.path, &editor.c, wake.clone()).ok(),
             editor,
             wake,
             queued,
@@ -40,6 +42,26 @@ impl Host {
             resize: false,
             first: true,
         }
+    }
+
+    fn refresh_watch(&mut self) {
+        let s = &mut self.editor;
+        if let Ok(c) = Config::load(&s.path) {
+            s.lang = Lang::new(
+                &c.ui.language,
+                &sys_locale::get_locale().unwrap_or_default(),
+            );
+            s.c = c;
+            if self.recovery == Recovery::Ready
+                && let Some(w) = &self.window
+            {
+                w.set_title(&self.title());
+            }
+        }
+        if let Ok(w) = reload::Watch::new(&self.editor.path, &self.editor.c, self.wake.clone()) {
+            self.watch = Some(w);
+        }
+        self.editor.dirty = true;
     }
 
     fn title(&self) -> String {
@@ -153,6 +175,7 @@ impl ApplicationHandler for Host {
                 if self.drawable() && self.recovery.can_draw(Instant::now()) {
                     match self.redraw() {
                         Err(fault) => self.fault(fault),
+                        Ok(Action::Reload) => self.refresh_watch(),
                         Ok(Action::Cancel) => el.exit(),
                         Ok(Action::Save) if self.editor.form.save(self.editor.lang).is_some() => {
                             el.exit()
@@ -207,11 +230,15 @@ impl ApplicationHandler for Host {
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let mut next = None;
+        if self.watch.as_mut().is_some_and(|w| w.ready(&mut next)) {
+            self.editor.form.external = true;
+            self.refresh_watch();
+        }
         if self.drawable() && self.recovery != Recovery::Manual {
             if let Recovery::Timeout(due) = self.recovery
                 && due > Instant::now()
             {
-                next = Some(due);
+                next = Some(next.map_or(due, |n| n.min(due)));
             } else {
                 self.editor.tick(&mut next);
                 if self.editor.dirty {

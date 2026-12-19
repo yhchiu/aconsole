@@ -35,6 +35,22 @@ fn read(file: &Path) -> io::Result<Option<String>> {
     }
 }
 
+// The config inode changes on every successful replacement. Lock a stable
+// object instead. Never unlink the Windows sidecar while waiters may exist.
+fn writer_lock(parent: &Path) -> io::Result<fs::File> {
+    #[cfg(unix)]
+    let lock = fs::File::open(parent)?;
+    #[cfg(not(unix))]
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(parent.join(".aconsole-settings.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 impl Draft {
     pub fn open(file: &Path) -> Result<Self, String> {
         let original = read(file).map_err(|e| e.to_string())?;
@@ -123,6 +139,7 @@ impl Draft {
             tmp.as_file().set_permissions(info.permissions())?;
         }
         tmp.as_file().sync_all()?;
+        let _lock = writer_lock(parent)?;
         // Only replace a revision we actually opened. For a new file, keep
         // no-clobber semantics even if another writer wins after this read.
         if read(&self.file)? != self.original {
@@ -244,7 +261,10 @@ mod tests {
         fs::write(&file, "# external").unwrap();
         assert!(matches!(draft.save(), Err(SaveError::Changed)));
         assert_eq!(fs::read_to_string(&file).unwrap(), "# external");
-        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+        assert!(fs::read_dir(d.path()).unwrap().all(|p| {
+            let path = p.unwrap().path();
+            path == file || path == d.path().join(".aconsole-settings.lock")
+        }));
     }
 
     #[test]
@@ -296,7 +316,29 @@ mod tests {
         fs::set_permissions(&file, ro).unwrap();
         assert!(matches!(draft.save(), Err(SaveError::Io(_))));
         fs::set_permissions(&file, original).unwrap();
-        drop(draft);
-        assert_eq!(fs::read_to_string(file).unwrap(), "[ui]\nlanguage='en'");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "[ui]\nlanguage='en'");
+        assert_eq!(draft.save().unwrap().ui.language, "zh-TW");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reject_symlink_and_preserve_mode_on_retry() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.toml");
+        let target = dir.path().join("target");
+        fs::write(&target, "# original").unwrap();
+        symlink(&target, &file).unwrap();
+        let mut draft = Draft::open(&file).unwrap();
+        draft.edit(&["font", "size"], Some(15.0.into())).unwrap();
+        assert!(matches!(draft.save(), Err(SaveError::Io(_))));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "# original");
+        fs::rename(target, &file).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        draft.save().unwrap();
+        assert_eq!(
+            fs::metadata(file).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
     }
 }
