@@ -39,15 +39,38 @@ sh tools/test-linux-abi.sh target/dist/aconsole
 
 在 Linux 或其他可執行 POSIX shell 的開發環境，使用 `tools/build.sh`。預設每次只執行一項 Cargo 編譯工作，開發與測試建置省略除錯符號。這是本專案在約 4 GiB RAM、無 swap 的 Linux 環境通過的設定。腳本沿用目前的 Rust 工具鏈與快取，若 Cargo 未在 PATH，請先設定 `CARGO_HOME` 及需要的 `RUSTUP_HOME`。
 
-| 指令 | 作用 |
-|---|---|
-| `sh tools/build.sh` | 原生 release，輸出至 `target/release` |
-| `sh tools/build.sh dev` | 開發建置，輸出至 `target/debug` |
-| `sh tools/build.sh check` | 依序檢查格式、Clippy 和全部目標的測試 |
-| `sh tools/build.sh windows` | 交叉建置 Windows GNU x64，需 Rust 的 `x86_64-pc-windows-gnu` 目標及 MinGW-w64 |
-| `sh tools/build.sh linux` 或 `package-linux` | 使用上一節的 Zig 環境，建置或封裝 glibc 2.28 版本 |
-
 建議逐項執行，避免多個建置同時占用記憶體。可用 `CARGO_BUILD_JOBS` 和 `CARGO_PROFILE_DEV_DEBUG` 覆寫預設值。直接執行既有 Linux 發行腳本也預設只用一項編譯工作。
+
+## 建置版本與執行檔位置
+
+以下以 Linux 主機和預設輸出目錄為例。若設定了 `CARGO_TARGET_DIR`，請將路徑開頭的 `target/` 換成指定目錄。Cargo 指定 `--target` 時會在版本目錄前多加一層目標平台名稱。
+
+| 用途 | 指令 | 執行檔 |
+|---|---|---|
+| Linux 開發測試 | `sh tools/build.sh dev` | `target/debug/aconsole` |
+| Linux 本機使用 | `sh tools/build.sh` 或 `sh tools/build.sh release` | `target/release/aconsole` |
+| Linux 跨版本部署 | `sh tools/build.sh linux` | `target/x86_64-unknown-linux-gnu/release/aconsole` |
+| Linux 建置並封裝 | `sh tools/build.sh package-linux` | `target/dist/aconsole` |
+| Windows x64 交叉編譯 | `sh tools/build.sh windows` | `target/x86_64-pc-windows-gnu/release/aconsole.exe` |
+| Windows x64 交叉編譯開發版 | `cargo build --locked --target x86_64-pc-windows-gnu` | `target/x86_64-pc-windows-gnu/debug/aconsole.exe` |
+
+- **開發版與正式版**。開發版（`debug`）預設不做最佳化，啟用除錯斷言，通常編譯較快。正式版（`release`）預設啟用最佳化、關閉除錯斷言，通常執行較快、檔案較小。
+- **Linux 相容性**。本機版使用建置機的 glibc，較舊系統可能無法啟動。`linux` 和 `package-linux` 使用[上述 Zig 環境](#建置與核對發行包)，以 glibc 2.28 為相容基準。只有 `package-linux` 會同步更新 `target/dist/` 內的 Linux 執行檔、壓縮包和校驗碼。
+- **Windows 交叉編譯**。需安裝 Rust 的 `x86_64-pc-windows-gnu` 目標及 MinGW-w64。`sh tools/build.sh windows` 不會更新 `target/dist/aconsole-windows-x86_64.zip`。若已有 ZIP，內容可能比剛建置的執行檔舊。
+
+### 檢查、診斷與暫存目錄
+
+`sh tools/build.sh check` 依序檢查格式、執行 Clippy 和測試所有 Cargo 目標。效能調查則使用繼承 `release` 設定的 `diagnostic` 版本。
+
+| 指令 | 診斷功能 | 執行檔 |
+|---|---|---|
+| `sh tools/build.sh probe-linux` | Linux 效能量測 | `target/diagnostic/aconsole` |
+| `sh tools/build.sh probe-windows` | Windows 效能量測 | `target/x86_64-pc-windows-gnu/diagnostic/aconsole.exe` |
+| `sh tools/build.sh probe-heap` | Windows 效能與堆積記憶體量測 | `target/x86_64-pc-windows-gnu/diagnostic/aconsole.exe` |
+
+兩個 Windows 診斷指令共用輸出路徑。若要保留兩版，請在建置另一版前先複製執行檔。
+
+各版本目錄內的 `deps/`、`build/` 和 `incremental/` 存放 Cargo 相依套件、建置腳本產物與增量編譯快取。`target/` 下也可能有測試環境與結果（`compat/`、`desktop-check/`、`phase9/`、`vm/`）、工具環境與快取（`zig-tools/`、`tool-cache/`）和暫存目錄（`tmp/`）。部署時不需複製這些目錄。
 
 ### 本機開發與 Windows 建置
 
@@ -58,7 +81,9 @@ cargo build --locked --release
 cargo run --locked --release
 ~~~
 
-Linux 本機建置的 `target/release/aconsole` 會使用建置機的 glibc，跨版本部署請使用 `target/dist/aconsole`。Windows 執行 `target/release/aconsole.exe`。預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
+在 Windows 上直接執行上述原生建置指令會產生 `target/release/aconsole.exe`。從 Linux 交叉編譯時，請使用[建置版本與執行檔位置](#建置版本與執行檔位置)表中的 Windows 路徑。
+
+預設啟動系統 shell 或 Windows PowerShell。將[範例](examples/aconsole.toml)複製至 Linux 的 $XDG_CONFIG_HOME/aconsole/aconsole.toml（預設 ~/.config/aconsole/aconsole.toml）或 Windows 的 %APPDATA%\aconsole\aconsole.toml。[規格](docs/plans/20261215_aconsole/spec.md)另有 Git Bash、PowerShell 7 和按鍵設定範例。
 
 點分頁列最右側的 **☰** 或按 Ctrl+Shift+M 開啟主選單面板。面板依分頁、編輯、檢視、設定、說明分組，右側顯示快捷鍵，已開啟的狀態會打勾；上下鍵移動，左右鍵跳到上一組或下一組，帶 › 的項目按右鍵或 Enter 展開子選單，Esc 或左鍵返回。「縮放」列可直接點 − 與 +，點百分比還原。開啟「常駐選單列」時，Ctrl+Shift+M 改為開啟選單列的「檔案」。垂直分頁列的 ☰ 固定在最下方。
 
