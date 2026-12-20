@@ -54,3 +54,7 @@ heap-probes = ["perf-probes", "windows-sys/Win32_System_Memory"]
 
 [profile.diagnostic]
 inherits = "release"
+
+# Backport gfx-rs/wgpu#9302 until pixels and egui-wgpu share a fixed version.
+[patch.crates-io]
+wgpu-hal = { path = "vendor/wgpu-hal" }

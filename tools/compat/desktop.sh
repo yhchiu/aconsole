@@ -19,7 +19,9 @@ case "${2:-}" in
         wait_for adapter
         xdotool key F9
         wait_for 'settings_frame$'
-        editor=$(xdotool search --sync --onlyvisible --name 'aconsole — Settings$' | head -1)
+        # Older xdotool can read the UTF-8 title but miss the em dash in a search.
+        editor=$(xdotool search --sync --onlyvisible --name 'Settings$' | head -1)
+        test "$(xdotool getwindowname "$editor")" = 'aconsole — Settings'
         child=$(xdotool getwindowpid "$editor")
         test "$child" != "$app"
         xdotool windowfocus "$editor"
