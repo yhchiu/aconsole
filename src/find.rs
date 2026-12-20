@@ -288,8 +288,7 @@ impl App {
         let th = self.theme();
         let b = self.find_box();
         let Rect(x, y, w, h) = b.outer;
-        c.shadow(x, y, w, h, th.dark);
-        c.boxed([x, y, w, h], self.px(7.), th.raised, th.border);
+        c.panel([x, y, w, h], self.px(7.), th.raised, th.border, th.dark);
         let small = self.px(5.);
         let Rect(ix, iy, iw, ih) = b.input;
         c.boxed([ix, iy, iw, ih], small, th.bg, th.accent);

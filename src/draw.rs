@@ -245,16 +245,33 @@ impl Canvas<'_> {
         self.round(x, y, w, h, r, border);
         self.round(x + 1, y + 1, w - 2, h - 2, r.saturating_sub(1), fill)
     }
-    /// Soft drop shadow below a floating panel.
-    pub fn shadow(&mut self, x: u32, y: u32, w: u32, h: u32, dark: bool) {
+    /// A floating panel with a two-layer drop shadow.
+    pub fn panel(&mut self, area: [u32; 4], r: u32, fill: Rgb, border: Rgb, dark: bool) {
+        let [x, y, w, h] = area;
         let s = (self.dpi.max(1.)).round() as u32;
         let (c, a) = if dark {
             ([0; 3], 60)
         } else {
             ([60, 70, 90], 34)
         };
-        self.blend(x + s, y + 2 * s, w, h, c, a);
-        self.blend(x + 2 * s, y + 4 * s, w, h, c, a / 2)
+        // Keep the full shadow around the rounded corners. Between them
+        // only the strip past the right edge survives the opaque fill.
+        let cap = r.min(h / 2);
+        for (dx, dy, alpha) in [(s, 2 * s, a), (2 * s, 4 * s, a / 2)] {
+            let top = cap.saturating_sub(dy);
+            let bottom = h.saturating_sub(cap + dy);
+            self.blend(x + dx, y + dy, w, top, c, alpha);
+            self.blend(
+                x + w.max(dx),
+                y + dy + top,
+                w.min(dx),
+                bottom - top,
+                c,
+                alpha,
+            );
+            self.blend(x + dx, y + dy + bottom, w, h - bottom, c, alpha);
+        }
+        self.boxed(area, r, fill, border)
     }
     pub fn dot(&mut self, cx: u32, cy: u32, r: u32, c: Rgb) {
         self.round(
@@ -462,6 +479,55 @@ fn clipped_fill_preserves_neighbouring_pixels_and_row_stride() {
         let color = if bgra { [3, 2, 1, 255] } else { [1, 2, 3, 255] };
         for (i, pixel) in buf.chunks_exact(4).enumerate() {
             assert_eq!(pixel, if i < 13 || i % 13 < 2 { [7; 4] } else { color });
+        }
+    }
+}
+
+#[test]
+fn panel_matches_full_shadow_even_at_clipped_corners() {
+    let config = config::Config::safe();
+    let mut fonts = Fonts::default();
+    for (area, radius) in [
+        ([2, 3, 40, 35], 7),
+        ([24, 30, 40, 30], 3),
+        ([0, 0, 12, 18], 0),
+        ([4, 8, 19, 9], 12),
+        ([1, 1, 1, 30], 2),
+        ([4, 1, 16, 1], 1),
+    ] {
+        for (bgra, dark, dpi) in [(true, true, 1.), (false, false, 1.5), (true, false, 3.)] {
+            let mut frames = [[123; 48 * 48 * 4]; 2];
+            for (i, buf) in frames.iter_mut().enumerate() {
+                let mut canvas = Canvas {
+                    buf,
+                    bgra,
+                    width: 48,
+                    height: 48,
+                    cw: 1,
+                    ch: 1,
+                    dpi,
+                    font: &config.font,
+                    lang: Lang(false),
+                    fonts: &mut fonts,
+                };
+                let fill = [17, 61, 110];
+                let border = [22, 33, 44];
+                if i == 0 {
+                    let [x, y, w, h] = area;
+                    let s = dpi.round() as u32;
+                    let (c, a) = if dark {
+                        ([0; 3], 60)
+                    } else {
+                        ([60, 70, 90], 34)
+                    };
+                    canvas.blend(x + s, y + 2 * s, w, h, c, a);
+                    canvas.blend(x + 2 * s, y + 4 * s, w, h, c, a / 2);
+                    canvas.boxed(area, radius, fill, border);
+                } else {
+                    canvas.panel(area, radius, fill, border, dark);
+                }
+            }
+            assert!(frames[0] == frames[1], "{area:?}, {radius}, {dpi}");
         }
     }
 }

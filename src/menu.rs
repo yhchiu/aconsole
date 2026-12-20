@@ -550,8 +550,7 @@ impl App {
         for (d, l) in m.levels.iter().enumerate() {
             let p = self.place(l);
             let Rect(x, y, w, h) = p.area;
-            c.shadow(x, y, w, h, th.dark);
-            c.boxed([x, y, w, h], self.px(7.), th.raised, th.border);
+            c.panel([x, y, w, h], self.px(7.), th.raised, th.border, th.dark);
             let rows: Vec<(usize, Rect)> = p.rows;
             for &(i, Rect(rx, ry, rw, rh)) in &rows {
                 let k = &l.items[i];

@@ -168,9 +168,8 @@ impl App {
             [0; 3],
             if th.dark { 110 } else { 70 },
         );
-        c.shadow(x, y, w, h, th.dark);
         let r = self.px(8.);
-        c.boxed([x, y, w, h], r, th.raised, th.border);
+        c.panel([x, y, w, h], r, th.raised, th.border, th.dark);
         let pad = self.px(14.);
         c.run(
             x + pad,

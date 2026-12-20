@@ -1407,8 +1407,7 @@ impl App {
         let h = c.ch * lines.len() as u32 + self.px(12.);
         let y = (oy + self.size.1 as u32 * c.ch).saturating_sub(h);
         let fill = mix(th.raised, accent, 0.22);
-        c.shadow(ox, y, w, h, th.dark);
-        c.boxed([ox, y, w, h], self.px(6.), fill, accent);
+        c.panel([ox, y, w, h], self.px(6.), fill, accent, th.dark);
         let r = (c.ch / 6).max(3);
         c.dot(ox + c.cw, y + h / 2, r, accent);
         for (i, line) in lines.iter().enumerate() {
@@ -1433,13 +1432,12 @@ impl App {
         let gap = self.px(10.);
         let x = (ox + room).saturating_sub(w + gap);
         let y = (oy + self.size.1 as u32 * c.ch).saturating_sub(h + gap);
-        c.shadow(x, y, w, h, th.dark);
         let edge = match self.tone {
             Tone::Done => th.ok,
             Tone::Error => th.danger,
             Tone::Info => th.border,
         };
-        c.boxed([x, y, w, h], h / 2, th.raised, edge);
+        c.panel([x, y, w, h], h / 2, th.raised, edge, th.dark);
         match self.tone {
             Tone::Done => c.check(x + c.cw, y + h / 2 - c.cw / 2, c.cw, th.ok),
             Tone::Error => c.label(x + c.cw, y, h, "!", th.danger),
@@ -1463,8 +1461,7 @@ impl App {
         } else {
             py.saturating_sub(h + self.px(4.))
         };
-        c.shadow(x, y, w, h, th.dark);
-        c.boxed([x, y, w, h], self.px(5.), th.raised, th.border);
+        c.panel([x, y, w, h], self.px(5.), th.raised, th.border, th.dark);
         c.text(x + pad, y + pad, &text, th.accent);
         bar::Rect(x, y, w, h)
     }

@@ -90,8 +90,7 @@ impl App {
         let rows = (self.stats.lines.len() as u32).min(self.size.1 as u32);
         let (x, y) = (ox + c.cw, oy + c.ch);
         let (w, h) = (width * c.cw + 2 * pad, rows * c.ch + 2 * pad);
-        c.shadow(x, y, w, h, th.dark);
-        c.boxed([x, y, w, h], self.px(7.), th.raised, th.border);
+        c.panel([x, y, w, h], self.px(7.), th.raised, th.border, th.dark);
         for (i, line) in self.stats.lines.iter().take(rows as usize).enumerate() {
             let color = if i == 0 { th.fg } else { th.muted };
             c.text(
