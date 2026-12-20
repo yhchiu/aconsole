@@ -71,9 +71,9 @@ impl App {
         }
     }
     /// Resource usage in a floating panel at the top left of the terminal.
-    pub fn draw_stats(&self, c: &mut Canvas) {
+    pub fn draw_stats(&self, c: &mut Canvas) -> bar::Rect {
         if self.stats.lines.is_empty() {
-            return;
+            return bar::Rect::default();
         }
         let th = self.theme();
         let (ox, oy, _, _) = self.margins();
@@ -101,6 +101,7 @@ impl App {
                 color,
             )
         }
+        bar::Rect(x, y, w, h)
     }
 }
 #[test]

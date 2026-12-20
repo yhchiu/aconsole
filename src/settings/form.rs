@@ -126,9 +126,10 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         ],
     ),
     (
-        "Mouse & scroll",
-        "滑鼠與捲動",
+        "Mouse",
+        "滑鼠",
         &[
+            ("mouse.cursor", "Mouse pointer shape", "滑鼠指標形狀"),
             ("mouse.right_click", "Right click", "右鍵"),
             ("mouse.middle_click", "Middle click", "中鍵"),
             ("mouse.word_delimiters", "Word delimiters", "單字分隔符號"),
@@ -894,6 +895,8 @@ fn option_label(v: &str, l: Lang) -> String {
         "block" => l.tr("Block", "方塊"),
         "bar" => l.tr("Bar", "直線"),
         "underline" => l.tr("Underline", "底線"),
+        "default" => l.tr("Arrow (default)", "箭頭（預設）"),
+        "text" => l.tr("I-beam (text selection)", "I 字形（文字選取）"),
         "top" => l.tr("Top", "上方"),
         "bottom" => l.tr("Bottom", "下方"),
         "left" => l.tr("Left", "左側"),
@@ -1047,6 +1050,25 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_pointer_choices_are_localized_and_reset_to_arrow() {
+        assert_eq!(config::choices("mouse.cursor"), ["default", "text"]);
+        for (key, en, zh) in [
+            ("default", "Arrow (default)", "箭頭（預設）"),
+            ("text", "I-beam (text selection)", "I 字形（文字選取）"),
+        ] {
+            assert_eq!(option_label(key, Lang(false)), en);
+            assert_eq!(option_label(key, Lang(true)), zh);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut form = Form::new(&dir.path().join("settings.toml"));
+        let path = &["mouse", "cursor"];
+        form.edit(path, Some("text".into()));
+        assert_eq!(form.draft().validate().unwrap().mouse.cursor, "text");
+        form.edit(path, None);
+        assert_eq!(form.draft().validate().unwrap().mouse.cursor, "default");
+    }
 
     #[test]
     fn every_default_has_a_bilingual_control() {

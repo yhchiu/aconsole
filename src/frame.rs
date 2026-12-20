@@ -1,6 +1,6 @@
-//! Native move and resize gestures for terminals without window decorations.
+//! Terminal pointer shapes and native gestures for undecorated windows.
 use super::*;
-use bar::Hit;
+use bar::{Hit, Rect};
 use winit::window::{CursorIcon, ResizeDirection};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +21,10 @@ pub struct Frame {
     pub maximized: bool,
     pressed: Option<Press>,
     pub last_click: Option<(Instant, (u32, u32))>,
-    cursor: Option<ResizeDirection>,
+    cursor: CursorIcon,
+    pub pointer_inside: bool,
+    // Bounds from the last paint, so pointer motion never has to lay out text.
+    pub overlays: [Rect; 5],
 }
 
 fn edge(size: PhysicalSize<u32>, (x, y): (u32, u32), border: u32) -> Option<ResizeDirection> {
@@ -56,10 +59,13 @@ impl App {
     }
 
     fn resize_edge(&self) -> Option<ResizeDirection> {
-        if self.frame.maximized || !self.frameless() {
+        if self.frame.maximized {
             return None;
         }
         let direction = edge(self.extent, self.pointer, self.px(4.).max(1))?;
+        if !self.frameless() {
+            return None;
+        }
         if direction == ResizeDirection::East
             && self.track().is_some_and(|r| r.contains(self.pointer))
         {
@@ -68,29 +74,62 @@ impl App {
         Some(direction)
     }
 
-    fn set_resize_cursor(&mut self, edge: Option<ResizeDirection>) {
-        if self.frame.cursor != edge {
-            self.frame.cursor = edge;
-            if let Some(w) = &self.window {
-                w.set_cursor(edge.map(CursorIcon::from).unwrap_or_default());
-            }
+    fn over_terminal_cells(&self) -> bool {
+        let (x, y, w, h) = self.margins();
+        // Clip the minimum grid size to the available space in very small windows.
+        let width = (self.cell.0 * self.size.0 as u32).min(self.extent.width.saturating_sub(w));
+        let height = (self.cell.1 * self.size.1 as u32).min(self.extent.height.saturating_sub(h));
+        Rect(x, y, width, height).contains(self.pointer)
+            && !(self.find.is_some() && self.find_box().outer.contains(self.pointer))
+            && !self.frame.overlays.iter().any(|r| r.contains(self.pointer))
+    }
+
+    fn pointer_icon(&self) -> CursorIcon {
+        if !self.frame.pointer_inside
+            || self.menu.is_some()
+            || self.dialog.is_some()
+            || self.scrubbing
+            || self.drag.is_some()
+            || self.frame.pressed.is_some()
+            || self.recovery.blocked()
+            || self.tabs.is_empty()
+        {
+            return CursorIcon::Default;
+        }
+        if !self.selecting
+            && self.local_button.is_none()
+            && self.report.is_none()
+            && let Some(edge) = self.resize_edge()
+        {
+            return edge.into();
+        }
+        if self.c.mouse.cursor == "text" && self.over_terminal_cells() {
+            CursorIcon::Text
+        } else {
+            CursorIcon::Default
         }
     }
 
-    pub fn resize_cursor(&mut self) -> bool {
-        let edge = self.resize_edge();
-        self.set_resize_cursor(edge);
-        if edge.is_some() {
-            self.dirty |= self.hover_hit.take().is_some();
-            self.dirty |= self.hover.take().is_some();
+    /// Returns true only when the window needs a different pointer.
+    pub fn refresh_cursor(&mut self) -> bool {
+        let icon = self.pointer_icon();
+        if self.frame.cursor == icon {
+            return false;
         }
-        edge.is_some()
+        self.frame.cursor = icon;
+        if let Some(w) = &self.window {
+            w.set_cursor(icon);
+        }
+        true
+    }
+
+    pub fn has_resize_cursor(&self) -> bool {
+        !matches!(self.frame.cursor, CursorIcon::Default | CursorIcon::Text)
     }
 
     pub fn cancel_frame_input(&mut self) {
         self.frame.last_click = None;
         self.frame.pressed = None;
-        self.set_resize_cursor(None);
     }
 
     fn window_control(&mut self, control: Control) {
@@ -199,24 +238,135 @@ fn resize_borders_have_four_sides_and_four_corners() {
 
 #[cfg(all(test, target_os = "linux"))]
 #[test]
+fn text_pointer_stays_within_the_grid_and_skips_unchanged_icons() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    app.c.mouse.cursor = "text".into();
+    app.c.ui.show_menu_bar = true;
+    app.c.scrolling.show_scrollbar = "always".into();
+    app.frame.pointer_inside = true;
+    for side in ["top", "bottom", "left", "right"] {
+        app.c.tabs.position = side.into();
+        let (x, y, w, h) = app.margins();
+        let right = x + app.cell.0 * app.size.0 as u32;
+        let bottom = y + app.cell.1 * app.size.1 as u32;
+        app.extent = PhysicalSize::new(right - x + w, bottom - y + h);
+        app.pointer = (x, y);
+        assert!(app.refresh_cursor());
+        assert_eq!(app.frame.cursor, CursorIcon::Text);
+        app.pointer = (right - 1, bottom - 1);
+        assert!(!app.refresh_cursor());
+        let Rect(tx, ty, _, _) = app.track().unwrap();
+        let Rect(bx, by, _, _) = app.bar().area;
+        for p in [
+            (x - 1, y),
+            (right, y),
+            (x, bottom),
+            (x, 1),
+            (tx, ty),
+            (bx, by),
+        ] {
+            app.pointer = p;
+            app.refresh_cursor();
+            assert_eq!(app.frame.cursor, CursorIcon::Default, "{side} {p:?}");
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn stationary_pointer_follows_overlays_and_leaving_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    app.extent = PhysicalSize::new(820, 522);
+    app.c.mouse.cursor = "text".into();
+    let Rect(x, y, _, _) = app.find_box().outer;
+    app.pointer = (x + 10, y + 10);
+    app.motion();
+    assert_eq!(app.frame.cursor, CursorIcon::Text);
+    for key in ["search", "show_menu", "rename_tab"] {
+        app.act(key);
+        app.submitted();
+        assert_eq!(app.frame.cursor, CursorIcon::Default, "{key}");
+        app.key("escape", "");
+        app.submitted();
+        assert_eq!(app.frame.cursor, CursorIcon::Text, "{key}");
+    }
+    let (ox, oy, _, _) = app.margins();
+    app.pointer = (ox + 2 * app.cell.0, oy + 2 * app.cell.1);
+    let mut pixels = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    app.act("diagnostics");
+    app.measure(&mut None);
+    app.paint(&mut pixels, true);
+    app.submitted();
+    assert_eq!(app.frame.cursor, CursorIcon::Default);
+    app.act("diagnostics");
+    app.paint(&mut pixels, true);
+    app.submitted();
+    assert_eq!(app.frame.cursor, CursorIcon::Text);
+    app.dispatch(WindowEvent::CursorLeft {
+        device_id: winit::event::DeviceId::dummy(),
+    });
+    assert_eq!(app.frame.cursor, CursorIcon::Default);
+    assert!(!app.refresh_cursor());
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn switching_pointer_preserves_zoom_font_cache_and_tab_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    let mut config = app.c.clone();
+    app.extent = PhysicalSize::new(820, 522);
+    app.act("zoom_in");
+    app.resize();
+    app.pointer = (100, 150);
+    app.motion();
+    let id = app.active().id;
+    let zoom = app.c.font.size;
+    let evictions = app.fonts.evictions;
+    app.active().screen.events.0.borrow_mut().title = Some("pending".into());
+    for (name, icon) in [("text", CursorIcon::Text), ("default", CursorIcon::Default)] {
+        config.mouse.cursor = name.into();
+        assert!(app.apply_config(config.clone()));
+        assert_eq!(app.frame.cursor, icon);
+        assert!(!app.apply_config(config.clone()));
+        assert_eq!(app.c.font.size, zoom);
+        assert_eq!(app.fonts.evictions, evictions);
+        assert_eq!(app.active().id, id);
+        assert_eq!(
+            app.active().screen.events.0.borrow().title.as_deref(),
+            Some("pending")
+        );
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
 fn frame_gestures_respect_scale_scrollbar_and_tab_actions() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
     app.extent = PhysicalSize::new(1640, 1044);
+    app.c.mouse.cursor = "text".into();
     app.pointer = (6, 20);
-    assert!(!app.resize_cursor());
+    app.motion();
+    assert!(!app.has_resize_cursor());
     app.c.window.hide_title_bar = true;
-    assert!(!app.resize_cursor());
+    app.motion();
+    assert!(!app.has_resize_cursor());
     app.scale(2.);
     app.resize();
-    assert!(app.resize_cursor());
+    app.motion();
+    assert!(app.has_resize_cursor());
     app.frame.maximized = true;
-    assert!(!app.resize_cursor());
+    app.motion();
+    assert!(!app.has_resize_cursor());
     app.frame.maximized = false;
     app.c.scrolling.show_scrollbar = "always".into();
     let bar::Rect(x, y, w, _) = app.track().unwrap();
     app.pointer = (x + w - 1, y + 20);
-    assert!(!app.resize_cursor());
+    app.motion();
+    assert!(!app.has_resize_cursor());
     app.click(MouseButton::Left, true);
     assert!(app.scrubbing);
     app.click(MouseButton::Left, false);

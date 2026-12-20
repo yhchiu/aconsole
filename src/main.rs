@@ -405,6 +405,8 @@ impl App {
         }
     }
     fn motion(&mut self) {
+        self.frame.pointer_inside = true;
+        self.refresh_cursor();
         if self.dialog.is_some() {
             return;
         }
@@ -429,7 +431,9 @@ impl App {
         if self.frame_motion() {
             return;
         }
-        if self.report.is_none() && self.resize_cursor() {
+        if self.has_resize_cursor() {
+            self.dirty |= self.hover_hit.take().is_some();
+            self.dirty |= self.hover.take().is_some();
             return;
         }
         self.hover_bar();
@@ -671,6 +675,7 @@ impl App {
                 }
             }
             WindowEvent::Focused(_)
+            | WindowEvent::CursorLeft { .. }
             | WindowEvent::CloseRequested
             | WindowEvent::Moved(_)
             | WindowEvent::Resized(_)
@@ -725,10 +730,15 @@ impl App {
                 self.motion()
             }
             WindowEvent::CursorLeft { .. } => {
+                self.frame.pointer_inside = false;
                 self.cancel_frame_input();
+                self.refresh_cursor();
                 self.dirty |= self.hover_hit.take().is_some();
             }
-            WindowEvent::MouseInput { button, state, .. } => self.click(button, state.is_pressed()),
+            WindowEvent::MouseInput { button, state, .. } => {
+                self.click(button, state.is_pressed());
+                self.refresh_cursor();
+            }
             WindowEvent::Focused(f) => self.focus_changed(f),
             WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
                 winit::event::MouseScrollDelta::LineDelta(_, y) => y,
@@ -1166,6 +1176,10 @@ impl App {
         {
             frame.restore(w, self.c.window.hide_title_bar);
         }
+        // Layout and overlays can change underneath a stationary pointer.
+        if self.frame.pointer_inside {
+            self.refresh_cursor();
+        }
         if let Some(seq) = &mut self.sequence {
             if let Some(trace) = &mut seq.trace {
                 trace.frames += 1;
@@ -1329,19 +1343,21 @@ impl App {
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
+        let mut overlays = [bar::Rect::default(); 5];
         if let Some(e) = &t.error {
-            self.draw_banner(&mut canvas, &self.lang.error(false, e))
+            overlays[0] = self.draw_banner(&mut canvas, &self.lang.error(false, e));
         }
         if !self.notice.is_empty() {
-            self.draw_toast(&mut canvas, &self.notice.clone())
+            overlays[1] = self.draw_toast(&mut canvas, &self.notice);
         }
         if let Some(url) = &self.hover {
-            self.draw_tip(&mut canvas, url)
+            overlays[2] = self.draw_tip(&mut canvas, url);
         }
         if !self.preedit.is_empty() {
-            self.draw_preedit(&mut canvas, x, y)
+            overlays[3] = self.draw_preedit(&mut canvas, x, y);
         }
-        self.draw_stats(&mut canvas);
+        overlays[4] = self.draw_stats(&mut canvas);
+        self.frame.overlays = overlays;
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
         self.fonts = fonts;
@@ -1349,7 +1365,7 @@ impl App {
 }
 impl App {
     /// A full width bar across the bottom of the terminal for session errors.
-    fn draw_banner(&self, c: &mut Canvas, text: &str) {
+    fn draw_banner(&self, c: &mut Canvas, text: &str) -> bar::Rect {
         let th = self.theme();
         let (ox, oy, _, _) = self.margins();
         let w = self.size.0 as u32 * c.cw;
@@ -1360,10 +1376,11 @@ impl App {
         c.boxed([ox, y, w, h], self.px(6.), fill, th.danger);
         let r = (c.ch / 6).max(3);
         c.dot(ox + c.cw, y + h / 2, r, th.danger);
-        c.label(ox + 2 * c.cw, y, h, &ellipsize(text, w / c.cw - 3), th.fg)
+        c.label(ox + 2 * c.cw, y, h, &ellipsize(text, w / c.cw - 3), th.fg);
+        bar::Rect(ox, y, w, h)
     }
     /// A short notice in a pill at the bottom right of the terminal.
-    fn draw_toast(&self, c: &mut Canvas, text: &str) {
+    fn draw_toast(&self, c: &mut Canvas, text: &str) -> bar::Rect {
         let th = self.theme();
         let (ox, oy, _, _) = self.margins();
         let room = self.size.0 as u32 * c.cw;
@@ -1385,10 +1402,11 @@ impl App {
             Tone::Error => c.label(x + c.cw, y, h, "!", th.danger),
             Tone::Info => c.dot(x + c.cw + c.cw / 2, y + h / 2, self.px(3.), th.accent),
         }
-        c.label(x + 2 * c.cw + self.px(4.), y, h, &text, th.fg)
+        c.label(x + 2 * c.cw + self.px(4.), y, h, &text, th.fg);
+        bar::Rect(x, y, w, h)
     }
     /// The link under the pointer, in a tooltip near it.
-    fn draw_tip(&self, c: &mut Canvas, url: &str) {
+    fn draw_tip(&self, c: &mut Canvas, url: &str) -> bar::Rect {
         let th = self.theme();
         let text = ellipsize(url, (c.width / c.cw).saturating_sub(4).min(80));
         let pad = self.px(6.);
@@ -1404,17 +1422,19 @@ impl App {
         };
         c.shadow(x, y, w, h, th.dark);
         c.boxed([x, y, w, h], self.px(5.), th.raised, th.border);
-        c.text(x + pad, y + pad, &text, th.accent)
+        c.text(x + pad, y + pad, &text, th.accent);
+        bar::Rect(x, y, w, h)
     }
     /// Text being composed by the input method, at the caret.
-    fn draw_preedit(&self, c: &mut Canvas, x: u32, y: u32) {
+    fn draw_preedit(&self, c: &mut Canvas, x: u32, y: u32) -> bar::Rect {
         let th = self.theme();
         let pad = self.px(3.);
         let w = (cells(&self.preedit) * c.cw + 2 * pad).min(c.width);
         let x = x.min(c.width.saturating_sub(w));
         c.boxed([x, y, w, c.ch], self.px(3.), th.raised, th.border);
         c.text(x + pad, y, &self.preedit, th.fg);
-        c.rect(x + pad, y + c.ch - 2, w - 2 * pad, 2, th.accent)
+        c.rect(x + pad, y + c.ch - 2, w - 2 * pad, 2, th.accent);
+        bar::Rect(x, y, w, c.ch)
     }
 }
 impl ApplicationHandler<()> for App {

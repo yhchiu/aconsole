@@ -102,6 +102,10 @@ impl App {
         self.watch_config();
     }
     pub fn apply_config(&mut self, c: Config) -> bool {
+        let cursor_changed = self.c.mouse.cursor != c.mouse.cursor;
+        if cursor_changed {
+            self.c.mouse.cursor.clone_from(&c.mouse.cursor);
+        }
         let hide = c.window.hide_title_bar;
         let frame_changed = self.c.window.hide_title_bar != hide;
         if frame_changed {
@@ -115,8 +119,8 @@ impl App {
             }
             self.dirty = true;
         }
-        // Compare file values, excluding temporary zoom. A frame change alone
-        // needs neither font cache eviction nor new options for every PTY.
+        // Frame and pointer changes need neither font eviction nor new PTY options.
+        // Compare the remaining file values without temporary zoom.
         let zoom = std::mem::replace(&mut self.c.font.size, self.base);
         if self.c == c {
             self.c.font.size = zoom;
@@ -127,7 +131,10 @@ impl App {
                     self.open_panel();
                 }
             }
-            return frame_changed;
+            if cursor_changed || frame_changed {
+                self.refresh_cursor();
+            }
+            return frame_changed || cursor_changed;
         }
         self.lang = Lang::new(
             &c.ui.language,

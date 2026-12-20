@@ -198,6 +198,7 @@ impl App {
         self.recovery.fail(fault);
         if !blocked && self.recovery.blocked() {
             self.cancel_window_input();
+            self.refresh_cursor();
         }
         // pixels already retried acquisition once. Reconfigure at the next
         // valid extent, preserving the device unless it is unusable.

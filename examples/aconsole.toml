@@ -48,6 +48,8 @@ confirm_close = true
 new_tab_directory = "inherit"
 
 [mouse]
+# Pointer over terminal cells only: "default" (arrow) or "text" (I-beam).
+cursor = "default"
 right_click = "menu"
 middle_click = "paste"
 word_delimiters = " \t,;()[]{}"

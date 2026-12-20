@@ -82,6 +82,7 @@ model!(Button {
     position: String
 });
 model!(Mouse {
+    cursor: String,
     right_click: String,
     middle_click: String,
     word_delimiters: String
@@ -162,6 +163,7 @@ pub fn choices(name: &str) -> &'static [&'static str] {
             &["start", "end", "after_last"]
         }
         "tabs.new_tab_directory" => &["inherit", "home", "profile"],
+        "mouse.cursor" => &["default", "text"],
         "mouse.right_click" => &["paste", "menu"],
         "mouse.middle_click" => &["paste", "none"],
         "scrolling.show_scrollbar" => &["auto", "never", "always"],
@@ -331,6 +333,7 @@ impl Config {
             ("tabs.new_button.position", &t.new_button.position),
             ("tabs.close_button.position", &t.close_button.position),
             ("tabs.new_tab_directory", &t.new_tab_directory),
+            ("mouse.cursor", &c.mouse.cursor),
             ("mouse.right_click", &c.mouse.right_click),
             ("mouse.middle_click", &c.mouse.middle_click),
             ("scrolling.show_scrollbar", &c.scrolling.show_scrollbar),
@@ -449,6 +452,17 @@ impl Config {
     }
 }
 
+#[test]
+fn mouse_cursor_is_independent_of_the_terminal_caret() {
+    assert_eq!(Config::parse("").unwrap().mouse.cursor, "default");
+    let c = Config::parse("[mouse]\ncursor='text'\n[cursor]\nshape='bar'").unwrap();
+    assert_eq!(c.mouse.cursor, "text");
+    assert_eq!(c.cursor.shape, "bar");
+    assert_eq!(
+        Config::parse("[mouse]\ncursor='bar'").unwrap_err(),
+        "mouse.cursor"
+    );
+}
 #[test]
 fn legacy_paste_buttons_and_explicit_overrides() {
     for (settings, right, middle) in [
