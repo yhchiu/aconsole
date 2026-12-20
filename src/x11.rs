@@ -10,6 +10,14 @@ use x11rb::{
 };
 
 pub const NAME: &str = "X11";
+
+// Let X11 start copying earlier strips while we send the rest of the frame.
+// Respect smaller server limits, including the BIG-REQUESTS length word.
+fn upload_rows(stride: usize, limit: usize) -> usize {
+    const MAX_PAYLOAD: usize = 256 * 1024;
+    limit.saturating_sub(28).min(MAX_PAYLOAD) / stride
+}
+
 pub struct Presenter {
     conn: Box<RustConnection>,
     id: u32,
@@ -110,16 +118,16 @@ impl Presenter {
         }
         let width = u16::try_from(size.width).map_err(|_| Fault::Device)?;
         let stride = usize::from(width) * 4;
-        // Reserve the PutImage header and the BIG-REQUESTS length word.
-        let rows = limit.saturating_sub(28) / stride;
+        let rows = upload_rows(stride, limit);
         if rows == 0
             || size.height > i16::MAX as u32
             || frame.len() != stride * size.height as usize
         {
             return Err(Fault::Device);
         }
-        let mut requests = Vec::new();
-        for (i, chunk) in frame.chunks(rows * stride).enumerate() {
+        let chunks = frame.chunks(rows * stride);
+        let mut requests = Vec::with_capacity(chunks.len());
+        for (i, chunk) in chunks.enumerate() {
             requests.push(
                 self.conn
                     .put_image(
@@ -142,6 +150,15 @@ impl Presenter {
         }
         Ok(true)
     }
+}
+
+#[test]
+fn upload_respects_server_limit_and_keeps_whole_scanlines() {
+    let stride = 1460 * 4;
+    assert_eq!(upload_rows(stride, stride + 27), 0);
+    assert_eq!(upload_rows(stride, 2 * stride + 28), 2);
+    assert_eq!(upload_rows(stride, usize::MAX), 44);
+    assert_eq!(upload_rows(usize::from(u16::MAX) * 4, usize::MAX), 1);
 }
 
 #[test]
