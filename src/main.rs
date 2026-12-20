@@ -1646,7 +1646,7 @@ fn main() {
     let server = if cli.settings {
         match settings::claim(&path) {
             Ok(Some(server)) => Some(server),
-            Ok(None) => return,
+            Ok(None) => return settings::report_reuse(),
             Err(e) => {
                 cli::attach_parent_console();
                 eprintln!("Cannot open settings — {e}");

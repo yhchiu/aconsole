@@ -172,6 +172,15 @@ copy_tab = 'Ctrl+Shift+D'
                 sample(proc, 2)
                 assert start == stats.tell(), "unexpected idle redraw"
                 editor = wait_window(window, True)
+                # With no window manager, users need feedback in the requesting terminal.
+                xdo("windowmove", editor, "160", "40")
+                notice = ("The settings window is already open. Switch to it if needed."
+                          if lang == "en" else "設定視窗已開啟，若未顯示請手動切換。")
+                assert notice not in xdo("getwindowname", window)
+                xdo("windowfocus", window)
+                key("F9")
+                assert notice in xdo("getwindowname", window)
+                assert wait_window(window, True) == editor
                 click(editor, 65, 226)  # Appearance preview
                 xdo("windowsize", editor, "760", "540")
                 time.sleep(.25)

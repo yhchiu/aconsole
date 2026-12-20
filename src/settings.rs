@@ -9,7 +9,7 @@ pub use instance::claim;
 pub use window::run;
 mod form;
 mod process;
-pub use process::Editor;
+pub use process::{Editor, report_reuse};
 mod preview;
 use egui_wgpu::{Renderer, ScreenDescriptor};
 use form::{Action, Form};

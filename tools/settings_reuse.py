@@ -19,14 +19,22 @@ def window(pid):
     return xdo("search", "--sync", "--onlyvisible", "--pid", str(pid)).splitlines()[0]
 
 
+def active(window):
+    try:
+        return xdo("getactivewindow") == window
+    except subprocess.CalledProcessError:
+        # xfwm4 can briefly clear _NET_ACTIVE_WINDOW during a focus change.
+        return False
+
+
 def activate(terminal):
     xdo("windowactivate", "--sync", terminal)
-    wait_for(lambda: xdo("getactivewindow") == terminal, "terminal activation")
+    wait_for(lambda: active(terminal), "terminal activation")
 
 
 def raised(editor):
     # Never assign focus to the editor in this test.
-    wait_for(lambda: xdo("getactivewindow") == editor, "original editor not activated")
+    wait_for(lambda: active(editor), "original editor not activated")
 
 
 def usage(pid):
@@ -72,6 +80,8 @@ def exercise(binary, root):
         activate(b)
         xdo("key", "F9")
         raised(editor)
+        wait_for(lambda: "settings window is already open" in xdo("getwindowname", b),
+                 "missing notice in the second terminal")
         before = usage(pid)
         for i in range(100):
             activate(a if i % 2 else b)
@@ -90,9 +100,16 @@ def exercise(binary, root):
         different = window(other.pid)
         assert different != editor
         raised(different)
-        assert start("--settings", "--config", path.name).wait(timeout=5) == 0
+        reuse = [binary, "--settings", "--config", path.name]
+        direct = subprocess.run(reuse, cwd=root, env=dict(os.environ, LANGUAGE="zh_TW.UTF-8"),
+                                capture_output=True, text=True, timeout=5, check=True)
+        assert "設定視窗已開啟" in direct.stderr and not direct.stdout
         raised(editor)
         assert other.poll() is None
+        # A child that lost the launch race reports reuse to its terminal instead.
+        child = subprocess.run(reuse, cwd=root, env=dict(os.environ, ACONSOLE_SETTINGS_CHILD="1"),
+                               capture_output=True, timeout=5)
+        assert child.returncode == 11 and not child.stderr
 
         first.terminate()
         first.wait(timeout=5)

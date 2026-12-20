@@ -8,7 +8,26 @@ use std::{
 
 pub(super) const CHILD: &str = "ACONSOLE_SETTINGS_CHILD";
 pub(super) const SAVED: i32 = 10;
+const REUSED: i32 = 11;
 pub(super) const FRAME: &str = "ACONSOLE_SETTINGS_FRAME";
+
+fn already_open(lang: Lang) -> &'static str {
+    lang.tr(
+        "The settings window is already open. Switch to it if needed.",
+        "設定視窗已開啟，若未顯示請手動切換。",
+    )
+}
+
+pub fn report_reuse() {
+    // Another editor can claim the endpoint between our parent's check and spawn.
+    if std::env::var_os(CHILD).is_some() {
+        std::process::exit(REUSED);
+    }
+    // Direct --settings calls return before loading the config or opening a display.
+    cli::attach_parent_console();
+    let lang = Lang::new("auto", &sys_locale::get_locale().unwrap_or_default());
+    eprintln!("{}", already_open(lang));
+}
 
 fn command(path: &Path) -> io::Result<Command> {
     let mut cmd = Command::new(std::env::current_exe()?);
@@ -50,7 +69,7 @@ impl Editor {
             let launch = || -> io::Result<Option<i32>> {
                 let endpoint = instance::Endpoint::new(&path)?;
                 if endpoint.notify(token.as_deref())? {
-                    return Ok(Some(0));
+                    return Ok(Some(REUSED));
                 }
                 // The child arbitrates simultaneous launches before creating a window.
                 let mut cmd = command(&path)?;
@@ -79,9 +98,9 @@ impl Editor {
 impl App {
     pub fn open_settings(&mut self) {
         self.editor_events();
-        // A launch or a focus request is already in flight.
+        let opening = self.lang.tr("Opening settings…", "正在開啟設定視窗…");
         if self.editor.as_ref().is_some_and(|e| e.owner.is_none()) {
-            return;
+            return self.toast(opening);
         }
         #[cfg(target_os = "linux")]
         let token = self
@@ -91,8 +110,10 @@ impl App {
         #[cfg(not(target_os = "linux"))]
         let token = None;
         if let Some(owner) = self.editor.as_ref().and_then(|e| e.owner.as_ref()) {
-            if owner.notify(token.as_deref()).is_err() {
-                self.editor_failed();
+            match owner.notify(token.as_deref()) {
+                Ok(true) => self.toast(already_open(self.lang)),
+                Ok(false) => self.toast(opening),
+                Err(_) => self.editor_failed(),
             }
             return;
         }
@@ -123,6 +144,7 @@ impl App {
                     self.editor = None;
                     match code {
                         Some(SAVED) => self.read_settings(true),
+                        Some(REUSED) => self.toast(already_open(self.lang)),
                         Some(0) => (),
                         _ => self.editor_failed(),
                     }
@@ -148,6 +170,36 @@ fn launch_only_passes_settings_and_absolute_main_path() {
     );
 }
 
+#[test]
+fn repeated_open_distinguishes_startup_from_reuse() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.toml");
+    let mut app = App::fixture(path.clone(), "exit 0");
+    let (tx, events) = mpsc::channel();
+    app.editor = Some(Editor {
+        events,
+        owner: None,
+    });
+    app.open_settings();
+    assert_eq!(app.notice, "Opening settings…");
+
+    // A spawned child may not have claimed its endpoint yet.
+    let endpoint = instance::Endpoint::new(&path).unwrap();
+    tx.send(Event::Started(endpoint)).unwrap();
+    app.lang = Lang(true);
+    app.open_settings();
+    assert_eq!(app.notice, "正在開啟設定視窗…");
+    assert!(app.editor.is_some());
+
+    // Another terminal won the launch race. No save or failure occurred.
+    tx.send(Event::Exited(Some(REUSED))).unwrap();
+    app.editor_events();
+    assert!(app.editor.is_none());
+    assert_eq!(app.notice, "設定視窗已開啟，若未顯示請手動切換。");
+    assert_eq!(app.tone, Tone::Info);
+    assert!(app.until.is_some());
+}
+
 #[cfg(all(test, target_os = "linux"))]
 #[test]
 fn exit_and_notify_share_one_reload_and_keep_live_sessions() {
@@ -168,6 +220,7 @@ fn exit_and_notify_share_one_reload_and_keep_live_sessions() {
     };
     std::fs::write(&path, "[font]\nsize=16.0").unwrap();
     exit(&mut a, Some(0));
+    assert!(a.notice.is_empty());
     assert_ne!(a.c.font.size, 16.);
     exit(&mut a, None);
     assert_eq!(a.tone, Tone::Error);
