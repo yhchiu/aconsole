@@ -41,8 +41,35 @@ fn config_key(path: &Path) -> io::Result<u64> {
     Ok(hash.finish())
 }
 
+#[derive(Default)]
+pub struct Focus {
+    #[cfg(target_os = "linux")]
+    pub token: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Pending(std::sync::Mutex<Option<Focus>>);
+
+impl Pending {
+    // Wake once per burst. Preserve the latest compositor permission even
+    // when a command-line invocation without one races the desktop shortcut.
+    fn submit(&self, focus: Focus) -> bool {
+        let mut pending = self.0.lock().unwrap();
+        #[cfg(target_os = "linux")]
+        if pending.is_some() && focus.token.is_none() {
+            return false;
+        }
+        pending.replace(focus).is_none()
+    }
+
+    pub fn take(&self) -> Option<Focus> {
+        self.0.lock().unwrap().take()
+    }
+}
+
 pub fn claim(path: &Path) -> io::Result<Option<Server>> {
     let endpoint = Endpoint::new(path)?;
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     // Only retry during the short gap between owning the name and listening
     // or when the previous owner is exiting. Never poll while editing.
     for delay in [0, 1, 4, 16, 64, 128] {
@@ -52,7 +79,7 @@ pub fn claim(path: &Path) -> io::Result<Option<Server>> {
         if let Some(server) = endpoint.bind()? {
             return Ok(Some(server));
         }
-        if endpoint.notify()? {
+        if endpoint.notify(token.as_deref())? {
             return Ok(None);
         }
     }
@@ -62,14 +89,14 @@ pub fn claim(path: &Path) -> io::Result<Option<Server>> {
     ))
 }
 
-pub fn listen(server: Server, wake: Wake, requested: Arc<AtomicBool>) -> io::Result<()> {
+pub fn listen(server: Server, wake: Wake, requested: Arc<Pending>) -> io::Result<()> {
     std::thread::Builder::new()
         .name("settings-focus".into())
         .spawn(move || {
             loop {
                 match server.receive() {
-                    Ok(()) => {
-                        if !requested.swap(true, Ordering::AcqRel) {
+                    Ok(focus) => {
+                        if requested.submit(focus) {
                             wake();
                         }
                     }
@@ -85,6 +112,32 @@ pub fn listen(server: Server, wake: Wake, requested: Arc<AtomicBool>) -> io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_wakeup_per_burst() {
+        let pending = Pending::default();
+        assert!(pending.submit(Focus::default()));
+        for _ in 0..100 {
+            assert!(!pending.submit(Focus::default()));
+        }
+        assert!(pending.take().is_some());
+        assert!(pending.take().is_none());
+        assert!(pending.submit(Focus::default()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn keep_latest_valid_wayland_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint::new(&dir.path().join("settings.toml")).unwrap();
+        let server = endpoint.bind().unwrap().unwrap();
+        let pending = Pending::default();
+        for value in ["first", "latest", "", "bad\0value", &"a".repeat(8192)] {
+            assert!(endpoint.notify(Some(value)).unwrap());
+            pending.submit(server.receive().unwrap());
+        }
+        assert_eq!(pending.take().unwrap().token.as_deref(), Some("latest"));
+    }
 
     #[test]
     fn same_path_before_and_after_first_save() {

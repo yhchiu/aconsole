@@ -47,6 +47,8 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "url",
+ "wayland-client",
+ "wayland-protocols",
  "windows-sys 0.61.2",
  "winit",
  "winresource",

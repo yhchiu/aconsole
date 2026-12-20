@@ -35,7 +35,9 @@ struct Host {
     retry_gl: bool,
     first: bool,
     saved: bool,
-    focus_request: Arc<AtomicBool>,
+    focus_request: Arc<instance::Pending>,
+    #[cfg(target_os = "linux")]
+    activation: Activation,
 }
 
 impl Host {
@@ -58,16 +60,23 @@ impl Host {
             first: true,
             saved: false,
             focus_request: Arc::default(),
+            #[cfg(target_os = "linux")]
+            activation: Default::default(),
         }
     }
 
-    fn raise_if_requested(&self) {
-        if let Some(w) = &self.window
-            && self.focus_request.swap(false, Ordering::AcqRel)
-        {
-            w.set_minimized(false);
-            w.focus_window();
+    fn raise_if_requested(&mut self) {
+        let Some(w) = &self.window else { return };
+        let Some(_focus) = self.focus_request.take() else {
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        if wayland::is_wayland(w) {
+            self.activation.raise(w, _focus.token);
+            return;
         }
+        w.set_minimized(false);
+        w.focus_window();
     }
 
     fn refresh_watch(&mut self, config: Option<Config>) {
@@ -194,6 +203,8 @@ impl ApplicationHandler for Host {
             let attrs = crate::icon::attributes()
                 .with_title(self.title())
                 .with_inner_size(LogicalSize::new(960., 620.));
+            #[cfg(target_os = "linux")]
+            let attrs = wayland::startup(el, attrs);
             let window = Arc::new(el.create_window(attrs).expect("settings window"));
             window.set_ime_allowed(true);
             self.window = Some(window);
@@ -209,6 +220,10 @@ impl ApplicationHandler for Host {
         self.editor.reset_gpu();
         self.gpu = None;
         self.editor.clipboard = None;
+        #[cfg(target_os = "linux")]
+        {
+            self.activation = Default::default();
+        }
         self.window = None;
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {

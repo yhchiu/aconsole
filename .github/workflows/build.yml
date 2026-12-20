@@ -30,5 +30,6 @@ jobs:
       - run: timeout 180 xvfb-run -a cargo test --locked --bin aconsole -- --ignored
       - run: xvfb-run -a python3 tools/smoke.py
       - run: timeout 150 xvfb-run -a python3 tools/settings.py
+      - run: timeout 100 xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 tools/settings_reuse.py
       - run: timeout 90 xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 tools/titlebar.py
       - run: timeout 45 sh tools/wayland.sh

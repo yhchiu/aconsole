@@ -144,6 +144,8 @@ enum Tone {
 }
 struct App {
     editor: Option<settings::Editor>,
+    #[cfg(target_os = "linux")]
+    settings_activation: settings::Activation,
     composition: Option<u64>,
     ime_active: bool,
     held: input::Held,
@@ -1444,6 +1446,10 @@ impl ApplicationHandler<()> for App {
         // its display connection alive until graphics and window teardown finish.
         self.gpu = None;
         self.clipboard = None;
+        #[cfg(target_os = "linux")]
+        {
+            self.settings_activation = Default::default();
+        }
         self.window = None;
     }
     fn suspended(&mut self, _: &ActiveEventLoop) {
@@ -1680,6 +1686,8 @@ impl App {
         let tabs = vec![first];
         Self {
             editor: None,
+            #[cfg(target_os = "linux")]
+            settings_activation: Default::default(),
             composition: None,
             ime_active: false,
             held: Default::default(),

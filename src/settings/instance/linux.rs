@@ -6,6 +6,9 @@ use rustix::{
 };
 use std::{env, io, os::fd::OwnedFd, path::Path};
 
+// A single bounded packet per connection. Empty tokens request ordinary focus.
+const LIMIT: usize = 4096;
+
 pub struct Endpoint(SocketAddrUnix);
 pub struct Server(OwnedFd);
 
@@ -54,7 +57,7 @@ impl Endpoint {
         }
     }
 
-    pub fn notify(&self) -> io::Result<bool> {
+    pub fn notify(&self, token: Option<&str>) -> io::Result<bool> {
         let fd = socket(SocketFlags::NONBLOCK)?;
         match net::connect(&fd, &self.0) {
             Err(Errno::CONNREFUSED) => return Ok(false),
@@ -66,13 +69,17 @@ impl Endpoint {
         if sockopt::socket_peercred(&fd)?.uid != geteuid() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        net::send(&fd, &[1], net::SendFlags::NOSIGNAL)?;
+        let token = token.filter(|v| v.len() <= LIMIT).unwrap_or_default();
+        let mut packet = [0; LIMIT + 1];
+        packet[0] = 1;
+        packet[1..1 + token.len()].copy_from_slice(token.as_bytes());
+        net::send(&fd, &packet[..1 + token.len()], net::SendFlags::NOSIGNAL)?;
         Ok(true)
     }
 }
 
 impl Server {
-    pub fn receive(&self) -> io::Result<()> {
+    pub fn receive(&self) -> io::Result<super::Focus> {
         loop {
             let client = net::accept_with(&self.0, SocketFlags::CLOEXEC)?;
             if sockopt::socket_peercred(&client)?.uid != geteuid() {
@@ -83,11 +90,17 @@ impl Server {
                 sockopt::Timeout::Recv,
                 Some(std::time::Duration::from_millis(250)),
             )?;
-            let mut data = [0; 1];
-            if let Ok((1, _)) = net::recv(client, &mut data, net::RecvFlags::empty())
-                && data == [1]
+            let mut data = [0; LIMIT + 1];
+            if let Ok((n, total)) = net::recv(client, &mut data, net::RecvFlags::TRUNC)
+                && total == n
+                && n > 0
+                && data[0] == 1
             {
-                return Ok(());
+                let token = std::str::from_utf8(&data[1..n])
+                    .ok()
+                    .filter(|v| !v.is_empty() && !v.contains('\0'))
+                    .map(str::to_owned);
+                return Ok(super::Focus { token });
             }
         }
     }

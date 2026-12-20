@@ -43,17 +43,25 @@ pub struct Editor {
 }
 
 impl Editor {
-    fn launch(path: PathBuf, wake: Wake) -> io::Result<Self> {
+    fn launch(path: PathBuf, wake: Wake, token: Option<String>) -> io::Result<Self> {
         let (sender, events) = mpsc::channel();
         std::thread::Builder::new().spawn(move || {
             // Check outside the event loop: resolving a custom path can do I/O.
             let launch = || -> io::Result<Option<i32>> {
                 let endpoint = instance::Endpoint::new(&path)?;
-                if endpoint.notify()? {
+                if endpoint.notify(token.as_deref())? {
                     return Ok(Some(0));
                 }
                 // The child arbitrates simultaneous launches before creating a window.
-                let mut child = command(&path)?.spawn()?;
+                let mut cmd = command(&path)?;
+                #[cfg(target_os = "linux")]
+                {
+                    cmd.env_remove("XDG_ACTIVATION_TOKEN");
+                    if let Some(value) = &token {
+                        cmd.env("XDG_ACTIVATION_TOKEN", value);
+                    }
+                }
+                let mut child = cmd.spawn()?;
                 let _ = sender.send(Event::Started(endpoint));
                 wake();
                 Ok(child.wait()?.code())
@@ -71,16 +79,24 @@ impl Editor {
 impl App {
     pub fn open_settings(&mut self) {
         self.editor_events();
-        if let Some(editor) = &self.editor {
-            // Coalesce requests while the launch is still in flight.
-            if let Some(owner) = &editor.owner
-                && owner.notify().is_err()
-            {
+        // A launch or a focus request is already in flight.
+        if self.editor.as_ref().is_some_and(|e| e.owner.is_none()) {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        let token = self
+            .window
+            .as_ref()
+            .and_then(|w| self.settings_activation.request(w));
+        #[cfg(not(target_os = "linux"))]
+        let token = None;
+        if let Some(owner) = self.editor.as_ref().and_then(|e| e.owner.as_ref()) {
+            if owner.notify(token.as_deref()).is_err() {
                 self.editor_failed();
             }
             return;
         }
-        match Editor::launch(self.path.clone(), self.wake.clone()) {
+        match Editor::launch(self.path.clone(), self.wake.clone(), token) {
             Ok(editor) => self.editor = Some(editor),
             Err(_) => self.editor_failed(),
         }

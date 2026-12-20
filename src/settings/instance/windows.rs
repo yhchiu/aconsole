@@ -118,7 +118,7 @@ impl Endpoint {
         }
     }
 
-    pub fn notify(&self) -> io::Result<bool> {
+    pub fn notify(&self, _token: Option<&str>) -> io::Result<bool> {
         let mut pipe = match OpenOptions::new()
             .write(true)
             .custom_flags(SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS)
@@ -152,7 +152,7 @@ impl Endpoint {
 }
 
 impl Server {
-    pub fn receive(&self) -> io::Result<()> {
+    pub fn receive(&self) -> io::Result<super::Focus> {
         let handle = self.pipe.as_raw_handle();
         loop {
             // SAFETY: there is one reader and this synchronous pipe remains
@@ -171,7 +171,7 @@ impl Server {
             // SAFETY: release the client before waiting for another request.
             unsafe { DisconnectNamedPipe(handle) };
             if received {
-                return Ok(());
+                return Ok(super::Focus::default());
             }
         }
     }
