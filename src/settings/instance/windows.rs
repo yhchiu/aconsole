@@ -1,7 +1,7 @@
-use super::config_key;
+use super::{Focus, Request, config_key};
 use std::{
     fs::{File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Write},
     os::windows::{
         fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -11,22 +11,24 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_ALREADY_EXISTS, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError,
-        HANDLE, INVALID_HANDLE_VALUE,
+        ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER, ERROR_IO_PENDING, ERROR_NO_DATA,
+        ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, HANDLE,
+        INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     },
     Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_STATISTICS, TokenStatistics},
     Storage::FileSystem::{
-        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND, SECURITY_ANONYMOUS,
-        SECURITY_SQOS_PRESENT,
+        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_INBOUND, ReadFile,
+        SECURITY_ANONYMOUS, SECURITY_SQOS_PRESENT,
     },
     System::{
+        IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
         Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
             PIPE_REJECT_REMOTE_CLIENTS,
         },
         Threading::{
-            CreateMutexW, GetCurrentProcess, OpenProcess, OpenProcessToken,
-            PROCESS_QUERY_LIMITED_INFORMATION,
+            CreateEventW, CreateMutexW, GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken,
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForMultipleObjects,
         },
     },
     UI::WindowsAndMessaging::AllowSetForegroundWindow,
@@ -39,7 +41,24 @@ pub struct Endpoint {
 
 pub struct Server {
     pipe: File,
+    ready: OwnedHandle,
     _mutex: OwnedHandle,
+}
+
+pub fn watch(pid: u32) -> io::Result<Option<OwnedHandle>> {
+    // SAFETY: request only wait access to the specific process. A handle
+    // remains tied to this process even if Windows later recycles its PID.
+    unsafe {
+        let raw = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if raw.is_null() {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+                return Ok(None);
+            }
+            return Err(e);
+        }
+        Ok(Some(OwnedHandle::from_raw_handle(raw)))
+    }
 }
 
 // AuthenticationId identifies the logon even if the same account has several
@@ -86,8 +105,8 @@ impl Endpoint {
         let wide = |name: String| name.encode_utf16().chain([0]).collect::<Vec<_>>();
         let mutex = wide(format!(r"Local\{}", self.name));
         let pipe = wide(self.pipe_name());
-        // SAFETY: both names are NUL-terminated. The handles are synchronous,
-        // non-inheritable and transferred into RAII wrappers on success.
+        // SAFETY: both names are NUL-terminated. Handles are non-inheritable
+        // and transferred into RAII wrappers on success.
         unsafe {
             let raw = CreateMutexW(null(), 0, mutex.as_ptr());
             if raw.is_null() {
@@ -98,13 +117,18 @@ impl Endpoint {
             if exists {
                 return Ok(None);
             }
+            let raw = CreateEventW(null(), 1, 0, null());
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let ready = OwnedHandle::from_raw_handle(raw);
             let raw = CreateNamedPipeW(
                 pipe.as_ptr(),
-                PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
                 PIPE_REJECT_REMOTE_CLIENTS,
                 1,
                 0,
-                1,
+                5,
                 0,
                 null(),
             );
@@ -113,12 +137,13 @@ impl Endpoint {
             }
             Ok(Some(Server {
                 pipe: File::from_raw_handle(raw),
+                ready,
                 _mutex: mutex,
             }))
         }
     }
 
-    pub fn notify(&self, _token: Option<&str>) -> io::Result<bool> {
+    pub fn notify(&self, terminal: Option<u32>, _token: Option<&str>) -> io::Result<bool> {
         let mut pipe = match OpenOptions::new()
             .write(true)
             .custom_flags(SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS)
@@ -126,7 +151,10 @@ impl Endpoint {
         {
             Ok(pipe) => pipe,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => return Ok(true),
+            // A pending raise is sufficient only for a direct CLI request.
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                return Ok(terminal.is_none());
+            }
             Err(e) => return Err(e),
         };
         let mut pid = 0;
@@ -146,32 +174,70 @@ impl Endpoint {
             }
             AllowSetForegroundWindow(pid);
         }
-        pipe.write_all(&[1])?;
+        pipe.write_all(&super::header(terminal))?;
         Ok(true)
     }
 }
 
 impl Server {
-    pub fn receive(&self) -> io::Result<super::Focus> {
+    pub fn receive(&self, terminal: Option<&OwnedHandle>) -> io::Result<Request> {
         let handle = self.pipe.as_raw_handle();
         loop {
-            // SAFETY: there is one reader and this synchronous pipe remains
-            // open for the whole connect/read/disconnect cycle.
-            if unsafe { ConnectNamedPipe(handle, null_mut()) } == 0 {
-                let e = io::Error::last_os_error();
-                if !matches!(
-                    e.raw_os_error().map(|n| n as u32),
-                    Some(ERROR_PIPE_CONNECTED | ERROR_NO_DATA)
-                ) {
-                    return Err(e);
+            let mut op = OVERLAPPED {
+                hEvent: self.ready.as_raw_handle(),
+                ..Default::default()
+            };
+            // SAFETY: a single listener owns all pipe I/O. The OVERLAPPED
+            // and its event remain live until the pending operation finishes.
+            unsafe {
+                if ConnectNamedPipe(handle, &mut op) == 0 {
+                    match GetLastError() {
+                        ERROR_PIPE_CONNECTED => (),
+                        ERROR_NO_DATA => {
+                            DisconnectNamedPipe(handle);
+                            continue;
+                        }
+                        ERROR_IO_PENDING => {
+                            let exited = terminal.is_some_and(|process| {
+                                let handles = [op.hEvent, process.as_raw_handle()];
+                                // Prefer a queued handoff when both handles are ready.
+                                WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE)
+                                    == WAIT_OBJECT_0 + 1
+                            });
+                            if exited {
+                                CancelIoEx(handle, &op);
+                            }
+                            // Even after cancellation, wait for completion before
+                            // releasing op. A racing connection can still succeed.
+                            let mut bytes = 0;
+                            if GetOverlappedResult(handle, &op, &mut bytes, 1) == 0 {
+                                let e = io::Error::last_os_error();
+                                if exited
+                                    && e.raw_os_error() == Some(ERROR_OPERATION_ABORTED as i32)
+                                {
+                                    return Ok(Request::Closed);
+                                }
+                                return Err(e);
+                            }
+                        }
+                        _ => return Err(io::Error::last_os_error()),
+                    }
                 }
-            }
-            let mut byte = [0];
-            let received = (&self.pipe).read_exact(&mut byte).is_ok() && byte == [1];
-            // SAFETY: release the client before waiting for another request.
-            unsafe { DisconnectNamedPipe(handle) };
-            if received {
-                return Ok(super::Focus::default());
+                let mut packet = [0; 5];
+                let mut bytes = 0;
+                let mut read = OVERLAPPED {
+                    hEvent: op.hEvent,
+                    ..Default::default()
+                };
+                let received = ReadFile(handle, packet.as_mut_ptr(), 5, &mut bytes, &mut read) != 0
+                    || GetLastError() == ERROR_IO_PENDING
+                        && GetOverlappedResult(handle, &read, &mut bytes, 1) != 0;
+                DisconnectNamedPipe(handle);
+                if received && bytes == 5 && packet[0] == 2 {
+                    return Ok(Request::Raise(Focus {
+                        terminal: super::requester(&packet),
+                    }));
+                }
             }
         }
     }

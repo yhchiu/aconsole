@@ -255,6 +255,10 @@ pub struct Form {
 }
 
 impl Form {
+    pub(super) fn modified(&self) -> bool {
+        self.state == EditState::Modified
+    }
+
     pub fn new(path: &Path) -> Self {
         let result = Draft::open(path);
         let validation = match &result {
@@ -275,7 +279,7 @@ impl Form {
     }
     pub fn reload(&mut self, path: &Path, l: Lang) {
         let mut fresh = Self::new(path);
-        if self.state == EditState::Modified
+        if self.modified()
             && let Some(e) = &fresh.validation
         {
             self.error = Some(format!(
@@ -377,7 +381,7 @@ impl Form {
                 );
             }
             ui.horizontal_wrapped(|ui| {
-                let ok = self.validation.is_none() && self.state == EditState::Modified;
+                let ok = self.validation.is_none() && self.modified();
                 if ui
                     .add_enabled(
                         ok,

@@ -11,6 +11,14 @@ pub(super) const SAVED: i32 = 10;
 const REUSED: i32 = 11;
 pub(super) const FRAME: &str = "ACONSOLE_SETTINGS_FRAME";
 
+pub(super) fn launcher() -> Option<u32> {
+    std::env::var(CHILD)
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|&pid| pid > 0)
+}
+
 fn already_open(lang: Lang) -> &'static str {
     lang.tr(
         "The settings window is already open. Switch to it if needed.",
@@ -34,7 +42,7 @@ fn command(path: &Path) -> io::Result<Command> {
     cmd.arg("--settings")
         .arg("--config")
         .arg(std::path::absolute(path)?)
-        .env(CHILD, "1")
+        .env(CHILD, std::process::id().to_string())
         .stdin(Stdio::null());
     for key in [
         "ACONSOLE_PROBE",
@@ -68,7 +76,7 @@ impl Editor {
             // Check outside the event loop: resolving a custom path can do I/O.
             let launch = || -> io::Result<Option<i32>> {
                 let endpoint = instance::Endpoint::new(&path)?;
-                if endpoint.notify(token.as_deref())? {
+                if endpoint.notify(Some(std::process::id()), token.as_deref())? {
                     return Ok(Some(REUSED));
                 }
                 // The child arbitrates simultaneous launches before creating a window.
@@ -110,7 +118,7 @@ impl App {
         #[cfg(not(target_os = "linux"))]
         let token = None;
         if let Some(owner) = self.editor.as_ref().and_then(|e| e.owner.as_ref()) {
-            match owner.notify(token.as_deref()) {
+            match owner.notify(Some(std::process::id()), token.as_deref()) {
                 Ok(true) => self.toast(already_open(self.lang)),
                 Ok(false) => self.toast(opening),
                 Err(_) => self.editor_failed(),

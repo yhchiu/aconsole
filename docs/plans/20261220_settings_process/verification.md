@@ -180,3 +180,9 @@ Debian 13 發行版在獨立 Xvfb 下以 X11 CPU 後端、120 × 40、14 點、1
 | 新版 2 | 54,140 | 28,668 | 111,036 | 160 | 54,188 | 139,864 |
 
 三個行程的穩定期 CPU 取樣均為單核心的 0.0%，Swap 為 0。Windows GNU 發行版與測試交叉編譯及 Clippy 通過。未取得原生 Windows 桌面或獨占實驗室配置，本次未執行雙平台完整基準與長期測試。
+
+### 跟隨最近開啟或喚回設定的終端
+
+Linux 與 Windows GNU 發行版建置及 Clippy 通過。`sh tools/build.sh check` 通過，Wine 10 執行 Windows 的六項 `settings::instance` 測試也通過，涵蓋行程結束後繼續接收喚回要求、同時啟動及關聯轉移。Linux 在既有監聽執行緒等待 pidfd 和通訊端，Windows 等待行程控制代碼及具名管線事件。
+
+Xvfb 搭配 xfwm4 執行 `tools/settings_reuse.py`，確認原終端退出後由最近喚回的終端接手、關閉該終端時回收未修改的設定、套用後無新修改時自動回收，以及獨立視窗不跟隨終端關閉。交替喚回 100 次前後均為 24 個檔案描述符和 24 條執行緒。相較先前多一個 pidfd，轉移關聯時會釋放舊的描述符。另通過 `tools/settings_direct.py` 與 `tools/wayland.sh`。

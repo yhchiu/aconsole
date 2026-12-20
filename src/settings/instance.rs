@@ -1,5 +1,5 @@
-//! A settings window owns its endpoint until its process exits, independently
-//! of the terminal that launched it. Writers still use Draft's short save lock.
+//! A settings window owns its endpoint until its process exits. Its listener
+//! also waits for the last requesting terminal, unless launched standalone.
 use super::*;
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -43,26 +43,54 @@ fn config_key(path: &Path) -> io::Result<u64> {
 
 #[derive(Default)]
 pub struct Focus {
+    pub terminal: Option<u32>,
     #[cfg(target_os = "linux")]
     pub token: Option<String>,
 }
 
+// Zero means a direct --settings request. A racing child forwards its parent's
+// PID, never its own short-lived PID. Only a process handle is waited on.
+fn header(terminal: Option<u32>) -> [u8; 5] {
+    let mut bytes = [2; 5];
+    bytes[1..].copy_from_slice(&terminal.unwrap_or_default().to_le_bytes());
+    bytes
+}
+
+fn requester(bytes: &[u8]) -> Option<u32> {
+    let pid = u32::from_le_bytes(bytes[1..5].try_into().unwrap());
+    (pid != 0).then_some(pid)
+}
+
+pub enum Request {
+    Raise(Focus),
+    Closed,
+}
+
 #[derive(Default)]
-pub struct Pending(std::sync::Mutex<Option<Focus>>);
+pub struct Pending(std::sync::Mutex<Option<Request>>);
 
 impl Pending {
     // Wake once per burst. Preserve the latest compositor permission even
     // when a command-line invocation without one races the desktop shortcut.
-    fn submit(&self, focus: Focus) -> bool {
+    fn submit(&self, mut request: Request) -> bool {
         let mut pending = self.0.lock().unwrap();
-        #[cfg(target_os = "linux")]
-        if pending.is_some() && focus.token.is_none() {
-            return false;
+        if let Request::Raise(next) = &mut request {
+            match pending.as_mut() {
+                Some(Request::Closed) if next.terminal.is_none() => return false,
+                Some(Request::Raise(old)) => {
+                    next.terminal = next.terminal.or(old.terminal);
+                    #[cfg(target_os = "linux")]
+                    if next.token.is_none() {
+                        next.token = old.token.take();
+                    }
+                }
+                _ => (),
+            }
         }
-        pending.replace(focus).is_none()
+        pending.replace(request).is_none()
     }
 
-    pub fn take(&self) -> Option<Focus> {
+    pub fn take(&self) -> Option<Request> {
         self.0.lock().unwrap().take()
     }
 }
@@ -79,7 +107,7 @@ pub fn claim(path: &Path) -> io::Result<Option<Server>> {
         if let Some(server) = endpoint.bind()? {
             return Ok(Some(server));
         }
-        if endpoint.notify(token.as_deref())? {
+        if endpoint.notify(process::launcher(), token.as_deref())? {
             return Ok(None);
         }
     }
@@ -90,15 +118,40 @@ pub fn claim(path: &Path) -> io::Result<Option<Server>> {
 }
 
 pub fn listen(server: Server, wake: Wake, requested: Arc<Pending>) -> io::Result<()> {
+    let launcher = process::launcher();
     std::thread::Builder::new()
         .name("settings-focus".into())
         .spawn(move || {
+            let send = |event| {
+                if requested.submit(event) {
+                    wake();
+                }
+            };
+            // On a platform without process notifications, keep the editor
+            // open. Only a confirmed exit can discard an unmodified form.
+            let watch = |pid| match platform::watch(pid) {
+                Ok(Some(handle)) => Some(handle),
+                Ok(None) => {
+                    send(Request::Closed);
+                    None
+                }
+                Err(_) => None,
+            };
+            let mut terminal = launcher.and_then(watch);
             loop {
-                match server.receive() {
-                    Ok(focus) => {
-                        if requested.submit(focus) {
-                            wake();
+                match server.receive(terminal.as_ref()) {
+                    Ok(Request::Raise(focus)) => {
+                        let pid = focus.terminal;
+                        send(Request::Raise(focus));
+                        if launcher.is_some()
+                            && let Some(pid) = pid
+                        {
+                            terminal = watch(pid);
                         }
+                    }
+                    Ok(Request::Closed) => {
+                        terminal = None;
+                        send(Request::Closed);
                     }
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     // Do not relinquish the name while the editor is still alive.
@@ -116,13 +169,72 @@ mod tests {
     #[test]
     fn one_wakeup_per_burst() {
         let pending = Pending::default();
-        assert!(pending.submit(Focus::default()));
+        assert!(pending.submit(Request::Raise(Focus::default())));
         for _ in 0..100 {
-            assert!(!pending.submit(Focus::default()));
+            assert!(!pending.submit(Request::Raise(Focus::default())));
         }
         assert!(pending.take().is_some());
         assert!(pending.take().is_none());
-        assert!(pending.submit(Focus::default()));
+        assert!(pending.submit(Request::Raise(Focus::default())));
+    }
+
+    #[test]
+    fn handoff_supersedes_a_queued_exit_but_a_cli_request_does_not() {
+        let pending = Pending::default();
+        assert!(pending.submit(Request::Closed));
+        assert!(!pending.submit(Request::Raise(Focus::default())));
+        assert!(matches!(pending.take(), Some(Request::Closed)));
+        assert!(pending.submit(Request::Closed));
+        let request = Focus {
+            terminal: Some(123),
+            #[cfg(target_os = "linux")]
+            token: None,
+        };
+        assert!(!pending.submit(Request::Raise(request)));
+        assert!(!pending.submit(Request::Raise(Focus::default())));
+        assert!(matches!(
+            pending.take(),
+            Some(Request::Raise(Focus {
+                terminal: Some(123),
+                ..
+            }))
+        ));
+    }
+
+    #[test]
+    fn listener_wakes_on_process_exit_and_can_accept_another_request() {
+        use std::process::{Command, Stdio};
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint::new(&dir.path().join("settings.toml")).unwrap();
+        let server = endpoint.bind().unwrap().unwrap();
+        let mut command = if cfg!(windows) {
+            Command::new("cmd.exe")
+        } else {
+            Command::new("/bin/cat")
+        };
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let owner = platform::watch(child.id()).unwrap().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let listener = std::thread::spawn(move || {
+            tx.send(server.receive(Some(&owner)).unwrap()).unwrap();
+            tx.send(server.receive(None).unwrap()).unwrap();
+        });
+        child.wait().unwrap();
+        let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(next(), Request::Closed));
+        assert!(endpoint.notify(Some(456), None).unwrap());
+        assert!(matches!(
+            next(),
+            Request::Raise(Focus {
+                terminal: Some(456),
+                ..
+            })
+        ));
+        listener.join().unwrap();
     }
 
     #[cfg(target_os = "linux")]
@@ -133,10 +245,14 @@ mod tests {
         let server = endpoint.bind().unwrap().unwrap();
         let pending = Pending::default();
         for value in ["first", "latest", "", "bad\0value", &"a".repeat(8192)] {
-            assert!(endpoint.notify(Some(value)).unwrap());
-            pending.submit(server.receive().unwrap());
+            assert!(endpoint.notify(Some(123), Some(value)).unwrap());
+            pending.submit(server.receive(None).unwrap());
         }
-        assert_eq!(pending.take().unwrap().token.as_deref(), Some("latest"));
+        let Some(Request::Raise(focus)) = pending.take() else {
+            panic!()
+        };
+        assert_eq!(focus.token.as_deref(), Some("latest"));
+        assert_eq!(focus.terminal, Some(123));
     }
 
     #[test]
@@ -161,7 +277,7 @@ mod tests {
         let owner = claim(&path).unwrap().unwrap();
         assert!(claim(&dir.path().join("two.toml")).unwrap().is_some());
         let (tx, rx) = std::sync::mpsc::channel();
-        let listener = std::thread::spawn(move || tx.send(owner.receive()).unwrap());
+        let listener = std::thread::spawn(move || tx.send(owner.receive(None)).unwrap());
         assert!(claim(&path).unwrap().is_none());
         rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
         listener.join().unwrap();

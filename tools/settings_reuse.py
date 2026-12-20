@@ -107,10 +107,15 @@ def exercise(binary, root):
         raised(editor)
         assert other.poll() is None
         # A child that lost the launch race reports reuse to its terminal instead.
-        child = subprocess.run(reuse, cwd=root, env=dict(os.environ, ACONSOLE_SETTINGS_CHILD="1"),
+        activate(different)
+        child = subprocess.run(reuse, cwd=root, env=dict(os.environ, ACONSOLE_SETTINGS_CHILD=str(first.pid)),
                                capture_output=True, timeout=5)
         assert child.returncode == 11 and not child.stderr
+        raised(editor)
 
+        activate(b)
+        xdo("key", "F9")
+        raised(editor)
         first.terminate()
         first.wait(timeout=5)
         activate(b)
@@ -121,6 +126,57 @@ def exercise(binary, root):
         wait_for(lambda: os.waitpid(int(pid), os.WNOHANG)[0] == int(pid), "orphan save")
         assert tomllib.loads(path.read_text())["ui"]["show_menu_bar"] is True
         print("concurrent launch, crash, restore, foreground, direct reuse and draft ok")
+
+        def terminal(config):
+            app = start("--config", config, "-e", "/bin/cat")
+            activate(window(app.pid))
+            xdo("key", "ctrl+shift+comma")
+            return app
+
+        # Direct launches stay independent even after a terminal raises them.
+        caller = terminal("other.toml")
+        raised(different)
+        caller.terminate()
+        caller.wait(timeout=5)
+        time.sleep(.4)
+        assert other.poll() is None
+
+        # The most recent terminal takes over a clean editor. Closing the
+        # original launcher first must not close the shared settings window.
+        clean = terminal("clean.toml")
+        wait_for(lambda: len(editors(clean.pid)) == 1, "clean editor")
+        clean_pid, = editors(clean.pid)
+        clean_window = window(clean_pid)
+        raised(clean_window)
+        latest = terminal("clean.toml")
+        raised(clean_window)
+        clean.terminate()
+        clean.wait(timeout=5)
+        time.sleep(.4)
+        assert active(clean_window)
+        activate(window(latest.pid))
+        xdo("key", "ctrl+shift+w", "Right", "Return")
+        assert latest.wait(timeout=5) == 0
+        wait_for(lambda: os.waitpid(int(clean_pid), os.WNOHANG)[0] == int(clean_pid),
+                 "clean editor survived the associated terminal")
+        assert not (root / "clean.toml").exists()
+        assert second.poll() is None
+
+        applied = terminal("applied.toml")
+        wait_for(lambda: len(editors(applied.pid)) == 1, "applied editor")
+        applied_pid, = editors(applied.pid)
+        applied_window = window(applied_pid)
+        raised(applied_window)
+        time.sleep(.8)
+        click(applied_window, 185, 187)
+        click(applied_window, 140, 600)
+        wait_for(lambda: (root / "applied.toml").exists(), "apply")
+        assert editors(applied.pid) == [applied_pid]
+        applied.terminate()
+        applied.wait(timeout=5)
+        wait_for(lambda: os.waitpid(int(applied_pid), os.WNOHANG)[0] == int(applied_pid),
+                 "applied editor survived the associated terminal")
+        print("independent editor, terminal handoff, clean and applied exit ok")
     finally:
         for proc in processes:
             if proc.poll() is None:

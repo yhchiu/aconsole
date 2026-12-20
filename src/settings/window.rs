@@ -65,10 +65,13 @@ impl Host {
         }
     }
 
-    fn raise_if_requested(&mut self) {
+    fn handle_request(&mut self, el: &ActiveEventLoop) {
         let Some(w) = &self.window else { return };
-        let Some(_focus) = self.focus_request.take() else {
-            return;
+        let _focus = match self.focus_request.take() {
+            Some(instance::Request::Raise(focus)) => focus,
+            Some(instance::Request::Closed) if !self.editor.form.modified() => return el.exit(),
+            Some(instance::Request::Closed) => instance::Focus::default(),
+            None => return,
         };
         #[cfg(target_os = "linux")]
         if wayland::is_wayland(w) {
@@ -209,7 +212,7 @@ impl ApplicationHandler for Host {
             window.set_ime_allowed(true);
             self.window = Some(window);
         }
-        self.raise_if_requested();
+        self.handle_request(el);
         self.resize = true;
         self.editor.dirty = true;
     }
@@ -226,9 +229,9 @@ impl ApplicationHandler for Host {
         }
         self.window = None;
     }
-    fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
+    fn user_event(&mut self, el: &ActiveEventLoop, _: ()) {
         self.queued.store(false, Ordering::Release);
-        self.raise_if_requested();
+        self.handle_request(el);
         self.check_device();
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
