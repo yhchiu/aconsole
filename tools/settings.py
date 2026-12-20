@@ -9,6 +9,7 @@ import tomllib
 
 sys.dont_write_bytecode = True
 from bench import sample, xdo
+from titlebar import wait_for
 
 
 def key(*keys):
@@ -52,8 +53,10 @@ def wait_window(window, settings):
 
 
 def click(window, x, y):
-    xdo("mousemove", "--window", window, str(x), str(y), "click", "1")
-    time.sleep(.25)
+    # Deliver motion, press and release across frames on software-rendered Xvfb.
+    xdo("mousemove", "--window", window, str(x), str(y), "sleep", ".08",
+        "mousedown", "1", "sleep", ".07", "mouseup", "1")
+    time.sleep(.20)
 
 
 def edit(window, config, original):
@@ -123,7 +126,7 @@ def edit(window, config, original):
     click(editor, 218, 505)  # Always close
     click(editor, 60, 260)  # Mouse
     click(editor, 211, 110)  # Mouse pointer shape
-    click(editor, 214, 165)  # I-beam
+    click(editor, 214, 172)  # I-beam
     key("ctrl+s")
     wait_window(window, False)
     saved = config.read_text()
@@ -247,7 +250,12 @@ def lifecycle(binary):
                 xdo("windowfocus", main)
                 key("ctrl+shift+w", "Right", "Return")
                 assert app.wait(timeout=5) == 0
+                wait_for(lambda: xdo("getwindowname", editor).endswith(
+                    ("— Unsaved settings", "— 尚未儲存的設定")), "unsaved settings dialog")
                 xdo("windowfocus", editor)
+                key("Return")  # Continue editing by default.
+                assert xdo("getwindowname", editor).endswith(("— Settings", "— 設定"))
+                assert not config.exists()
                 key("ctrl+s")
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:

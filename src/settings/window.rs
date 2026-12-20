@@ -65,14 +65,40 @@ impl Host {
         }
     }
 
+    fn confirm_close(&mut self, show: bool) {
+        if self.editor.form.confirm_close == show {
+            return;
+        }
+        self.editor.form.confirm_close = show;
+        self.editor.dirty = true;
+        // A held Escape that dismissed the prompt must not cancel the draft.
+        self.held.clear();
+        if self.recovery == Recovery::Ready
+            && let Some(w) = &self.window
+        {
+            w.set_title(&self.title());
+        }
+    }
+
     fn handle_request(&mut self, el: &ActiveEventLoop) {
-        let Some(w) = &self.window else { return };
+        if self.window.is_none() {
+            return;
+        }
         let _focus = match self.focus_request.take() {
-            Some(instance::Request::Raise(focus)) => focus,
+            Some(instance::Request::Raise(focus)) => {
+                if focus.terminal.is_some() {
+                    self.confirm_close(false);
+                }
+                focus
+            }
             Some(instance::Request::Closed) if !self.editor.form.modified() => return el.exit(),
-            Some(instance::Request::Closed) => instance::Focus::default(),
+            Some(instance::Request::Closed) => {
+                self.confirm_close(true);
+                instance::Focus::default()
+            }
             None => return,
         };
+        let w = self.window.as_ref().unwrap();
         #[cfg(target_os = "linux")]
         if wayland::is_wayland(w) {
             self.activation.raise(w, _focus.token);
@@ -115,7 +141,12 @@ impl Host {
     }
 
     fn title(&self) -> String {
-        format!("aconsole — {}", self.editor.lang.tr("Settings", "設定"))
+        let label = if self.editor.form.confirm_close {
+            Form::prompt_title(self.editor.lang)
+        } else {
+            self.editor.lang.tr("Settings", "設定")
+        };
+        format!("aconsole — {label}")
     }
 
     fn fault(&mut self, fault: Fault) {
@@ -238,6 +269,9 @@ impl ApplicationHandler for Host {
         self.check_device();
         let w = self.window.as_ref().unwrap();
         match &e {
+            WindowEvent::CloseRequested if self.editor.form.confirm_close => {
+                return self.confirm_close(false);
+            }
             WindowEvent::CloseRequested | WindowEvent::Destroyed => return el.exit(),
             WindowEvent::RedrawRequested => {
                 if self.drawable() && self.recovery.can_draw(Instant::now()) {
@@ -245,10 +279,16 @@ impl ApplicationHandler for Host {
                         Err(fault) => self.fault(fault),
                         Ok(Action::Reload) => self.reload_config(),
                         Ok(Action::Cancel) => el.exit(),
+                        Ok(Action::Continue) => self.confirm_close(false),
                         Ok(Action::Apply) => self.apply(),
-                        Ok(Action::Save) if self.editor.form.save(self.editor.lang).is_some() => {
-                            self.saved = true;
-                            el.exit()
+                        Ok(Action::Save) => {
+                            if self.editor.form.save(self.editor.lang).is_some() {
+                                self.saved = true;
+                                el.exit()
+                            } else {
+                                // Return to the draft so the validation or I/O error is visible.
+                                self.confirm_close(false);
+                            }
                         }
                         _ => (),
                     }

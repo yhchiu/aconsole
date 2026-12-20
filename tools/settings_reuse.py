@@ -177,6 +177,64 @@ def exercise(binary, root):
         wait_for(lambda: os.waitpid(int(applied_pid), os.WNOHANG)[0] == int(applied_pid),
                  "applied editor survived the associated terminal")
         print("independent editor, terminal handoff, clean and applied exit ok")
+
+        for lang, normal, prompt in [("en", "Settings", "Unsaved settings"),
+                                     ("zh-TW", "設定", "尚未儲存的設定")]:
+            config = root / (lang + ".toml")
+            source = f'[ui]\nlanguage="{lang}"\n'
+            config.write_text(source)
+            caller = terminal(config)
+            wait_for(lambda: len(editors(caller.pid)) == 1, "editable window")
+            draft_pid, = editors(caller.pid)
+            draft = window(draft_pid)
+            raised(draft)
+            time.sleep(.8)
+            click(draft, 185, 187)
+
+            def expect(title):
+                wait_for(lambda: xdo("getwindowname", draft) == "aconsole — " + title, title)
+                raised(draft)
+                time.sleep(.2)
+
+            def close_owner(app):
+                xdo("windowminimize", "--sync", draft)
+                app.terminate()
+                app.wait(timeout=5)
+                expect(prompt)
+
+            close_owner(caller)
+            if lang == "en":
+                config.chmod(0o400)
+                xdo("key", "ctrl+s")  # Saving fails, returning to the intact draft.
+                expect(normal)
+                config.chmod(0o600)
+            else:
+                xdo("keydown", "Escape")
+                try:
+                    time.sleep(1.2)
+                finally:
+                    xdo("keyup", "Escape")
+                expect(normal)
+            assert config.read_text() == source
+            # The same draft can be linked again. A new owner supersedes
+            # an unanswered prompt from a previous terminal.
+            for _ in range(2):
+                caller = terminal(config)
+                expect(normal)
+                close_owner(caller)
+            xdo("key", "Tab" if lang == "en" else "shift+Tab")
+            time.sleep(.2)
+            xdo("key", "Return")
+            wait_for(lambda: os.waitid(os.P_PID, int(draft_pid),
+                                      os.WEXITED | os.WNOWAIT | os.WNOHANG), "dialog exit")
+            _, status = os.waitpid(int(draft_pid), 0)
+            if lang == "en":
+                assert os.waitstatus_to_exitcode(status) == 10
+                assert tomllib.loads(config.read_text())["ui"]["show_menu_bar"] is True
+            else:
+                assert os.waitstatus_to_exitcode(status) == 0
+                assert config.read_text() == source
+        print("unsaved dialog, failed save, held Escape, handoff, save and discard ok")
     finally:
         for proc in processes:
             if proc.poll() is None:
