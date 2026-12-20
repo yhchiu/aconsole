@@ -60,7 +60,7 @@ show_scrollbar = "auto"
 
 [clipboard]
 default_copy_format = "plain"
-copy_on_select = false
+copy_on_select = true
 osc52_write = true
 osc52_background = false
 confirm_multiline_paste = true
@@ -68,7 +68,7 @@ confirm_large_paste = true
 large_paste_threshold = 65536
 # Ctrl+C copies when text is selected (otherwise it interrupts as usual) and Ctrl+V pastes.
 # "platform" turns this on for Windows and off for Linux; "on" and "off" force it.
-ctrl_copy_paste = "platform"
+ctrl_copy_paste = "off"
 
 [keys]
 # A shortcut is one key or a list of keys, such as ["Ctrl+Shift+C", "Ctrl+Insert"].

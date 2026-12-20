@@ -206,7 +206,7 @@ aconsole --profile dev -e git status --short
 | 直通前景程式 | Ctrl+Shift+F12，再按一次退出。選單以括號標記暫停攔截的鍵位 |
 | 複製選取文字 | Ctrl+Shift+C 或 Ctrl+Insert，或 Ctrl+Shift+1、2、3 分別選用純文字、ANSI、HTML |
 | 貼上 | Ctrl+Shift+V 或 Shift+Insert |
-| Ctrl+C 複製、Ctrl+V 貼上 | 有選取文字時 Ctrl+C 複製並取消選取，沒有選取時照常送出中斷；Ctrl+V 貼上。由 clipboard.ctrl_copy_paste 控制，預設 platform 在 Windows 開啟、Linux 關閉，也可設為 on 或 off，設定頁的剪貼簿分類可切換 |
+| Ctrl+C 複製、Ctrl+V 貼上 | 預設關閉。將 `clipboard.ctrl_copy_paste` 設為 `"on"` 後，有選取文字時 Ctrl+C 複製並取消選取，沒有選取時照常送出中斷。Ctrl+V 則會貼上。設為 `"platform"` 時，Windows 開啟、Linux 關閉。也可在設定頁的「剪貼簿」切換 |
 | 捲動回看 | Shift+PageUp、Shift+PageDown 捲動一頁，Ctrl+Shift+Home、Ctrl+Shift+End 捲到最上或最下面。vim、less 等全螢幕程式執行時，這些按鍵會交給程式 |
 | 複製分頁含回捲 | 從選單的編輯組選用，預設沒有快捷鍵 |
 | 搜尋 | Ctrl+Shift+F 開啟右上角搜尋框，顯示目前位置與總數，畫面上的其他結果會一併標示。Ctrl+R 或點 .* 切換正規表示式。Enter、Shift+Enter 或點 ↑ ↓ 導覽，Esc 或點 × 離開 |
@@ -215,7 +215,9 @@ aconsole --profile dev -e git status --short
 | 全螢幕與診斷 | F11 切換全螢幕。Ctrl+Shift+I 顯示或隱藏用量與峰值 |
 | 復原 | 工作階段異常退出後按 Enter 重啟，視窗標題提示顯示失敗時按 F5 重試 |
 
-[設定範例](examples/aconsole.toml)含完整預設值。`[colors]` 和 `[ui.colors]` 只需寫要改的項目，每個 RGB 色值由三個 0 到 255 的整數組成。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。clipboard.copy_on_select 和 window.remember 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
+[設定範例](examples/aconsole.toml)含完整預設值。`[colors]` 和 `[ui.colors]` 只需寫要改的項目，每個 RGB 色值由三個 0 到 255 的整數組成。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。選取文字後預設自動複製，可將 `clipboard.copy_on_select` 設為 `false` 關閉。
+
+`window.remember` 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
 
 ## 顯示復原
 

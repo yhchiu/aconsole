@@ -157,13 +157,11 @@ impl App {
     }
 }
 #[test]
-fn opt_in() {
-    assert!(!Config::safe().clipboard.copy_on_select);
+fn copy_on_select_defaults_to_on_unless_disabled() {
+    let disabled = Config::parse("[clipboard]\ncopy_on_select=false").unwrap();
+    assert!(!disabled.clipboard.copy_on_select);
     for fmt in ["plain", "html", "ansi"] {
-        let c = Config::parse(&format!(
-            "[clipboard]\ncopy_on_select=true\ndefault_copy_format='{fmt}'"
-        ))
-        .unwrap();
+        let c = Config::parse(&format!("[clipboard]\ndefault_copy_format='{fmt}'")).unwrap();
         assert!(c.clipboard.copy_on_select);
         assert_eq!(c.clipboard.default_copy_format, fmt)
     }

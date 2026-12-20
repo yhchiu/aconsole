@@ -560,8 +560,9 @@ fn validate() {
     assert_eq!(own.bindings["ctrl+shift+d"], "copy_tab");
     assert_eq!(own.bindings["ctrl+comma"], "settings");
     assert_eq!(own.bindings["alt+shift+1"], "select_tab.11");
-    assert_eq!(d.clipboard.ctrl_copy_paste(), cfg!(windows));
-    for (v, on) in [("on", true), ("off", false)] {
+    assert_eq!(d.clipboard.ctrl_copy_paste, "off");
+    assert!(!d.clipboard.ctrl_copy_paste());
+    for (v, on) in [("on", true), ("off", false), ("platform", cfg!(windows))] {
         let c = Config::parse(&format!("[clipboard]\nctrl_copy_paste='{v}'")).unwrap();
         assert_eq!(c.clipboard.ctrl_copy_paste(), on);
     }
