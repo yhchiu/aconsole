@@ -1,4 +1,120 @@
 use super::*;
+use winit::keyboard::KeyCode;
+
+#[test]
+fn exit_banner_wraps_without_losing_either_action() {
+    for lang in [Lang(true), Lang(false)] {
+        let text = lang.session_end(&Ok(u32::MAX));
+        for cols in [37, 77] {
+            let lines = banner_lines(&text, cols, 3);
+            assert_eq!(lines.join(" "), text);
+            assert!(lines.iter().all(|line| cells(line) <= cols));
+        }
+        assert_eq!(banner_lines(&text, 0, 1), [""]);
+    }
+}
+
+#[test]
+fn escape_dismisses_the_top_layer_then_closes_only_one_finished_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exit 0");
+    app.c.tabs.close_on_exit = "never".into();
+    assert!(app.c.tabs.confirm_close);
+    let first = app.active().id;
+    let second = Tab::spawn(
+        &app.c,
+        app.size,
+        app.wake.clone(),
+        String::new(),
+        app.active().command.clone(),
+    );
+    let next = second.id;
+    app.tabs.push(second);
+    app.pump_until(|a| a.tabs.iter().all(|t| t.io.is_none()));
+    assert_eq!(app.active().id, first);
+    assert_eq!(app.tabs[1].activity, "× ");
+
+    let esc = KeyCode::Escape.into();
+    let dismiss = |app: &mut App| {
+        assert!(app.accept_key(esc, true, false));
+        app.key("escape", "");
+        assert!(!app.accept_key(esc, true, true));
+        assert!(app.accept_key(esc, false, false));
+        assert_eq!(app.active().id, first);
+    };
+    selection::all(&mut app.tab().screen);
+    app.act("search");
+    dismiss(&mut app);
+    assert!(app.find.is_none());
+    app.popup(0, 0, 0);
+    dismiss(&mut app);
+    assert!(app.menu.is_none());
+    app.close(false);
+    assert!(app.dialog.is_some());
+    dismiss(&mut app);
+    assert!(app.dialog.is_none());
+    assert!(selection::range(&app.active().screen).is_some());
+    dismiss(&mut app);
+    assert!(app.active().screen.term.selection.is_none());
+
+    app.select();
+    app.click(MouseButton::Left, false);
+    assert!(selection::range(&app.active().screen).is_none());
+    assert!(app.accept_key(esc, true, false));
+    app.key("escape", "");
+    assert!(app.dialog.is_none());
+    assert_eq!(app.active().id, next);
+    for _ in 0..10 {
+        assert!(!app.accept_key(esc, true, true));
+    }
+    assert!(app.accept_key(esc, false, false));
+    assert!(app.accept_key(esc, true, false));
+    app.key("escape", "");
+    assert!(app.tabs.is_empty());
+}
+
+#[test]
+fn enter_restarts_the_same_command_in_a_fresh_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exit 7");
+    app.tab().name = "Build".into();
+    app.tab().color = 2;
+    app.pump_until(|a| a.active().io.is_none());
+    let id = app.active().id;
+    app.key("enter", "");
+    assert_ne!(app.active().id, id);
+    assert!(app.active().io.is_some() && app.active().finished.is_none());
+    assert_eq!(app.active().name, "Build");
+    assert_eq!(app.active().color, 2);
+    app.pump_until(|a| a.active().io.is_none());
+    assert_eq!(app.active().finished, Some(Ok(7)));
+}
+
+#[test]
+fn always_keeps_startup_and_pty_failures_restartable() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exit 7");
+    app.c.tabs.close_on_exit = "always".into();
+    let failure = Err("PTY write failed".into());
+    assert!(!app.tabs[0].finish(failure.clone(), &app.c.tabs));
+    assert!(app.active().io.is_none());
+    assert_eq!(app.active().finished, Some(failure));
+    app.key("enter", "");
+    assert!(app.active().io.is_some());
+    app.pump_until(|a| a.tabs.is_empty());
+
+    let cmd = portable_pty::CommandBuilder::new(dir.path().join("missing-program"));
+    let tab = Tab::spawn(&app.c, app.size, app.wake.clone(), String::new(), cmd);
+    let id = tab.id;
+    app.tabs.push(tab);
+    app.pump();
+    assert!(matches!(app.active().finished, Some(Err(_))));
+    app.key("enter", "");
+    assert_ne!(app.active().id, id);
+    assert!(matches!(app.active().finished, Some(Err(_))));
+    app.key("escape", "");
+    assert!(app.tabs.is_empty());
+}
 
 #[test]
 fn close_policy_releases_both_pty_queues() {
@@ -21,7 +137,7 @@ fn close_policy_releases_both_pty_queues() {
         assert_eq!(app.tabs.is_empty(), closes, "{policy} {code}");
         assert!(app.dialog.is_none());
         if !closes {
-            assert_eq!(app.active().error, Some(code.to_string()));
+            assert_eq!(app.active().finished, Some(Ok(code)));
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         while input.strong_count() != 0 || output.strong_count() != 0 {
@@ -45,7 +161,7 @@ fn retained_screen_includes_last_output() {
         app.c.tabs.close_on_exit = "never".into();
         app.pump_until(|a| a.active().io.is_none());
         let tab = app.active();
-        assert_eq!(tab.error, Some(code.to_string()));
+        assert_eq!(tab.finished, Some(Ok(code)));
         let text: String = tab.screen.term.grid().display_iter().map(|c| c.c).collect();
         assert!(
             text.contains("FINAL"),
@@ -78,5 +194,5 @@ fn hot_reload_applies_to_running_sessions_and_leaves_retained_output_alone() {
     assert!(app.apply_config(config));
     app.pump();
     assert_eq!(app.active().id, id);
-    assert_eq!(app.active().error.as_deref(), Some("0"));
+    assert_eq!(app.active().finished, Some(Ok(0)));
 }

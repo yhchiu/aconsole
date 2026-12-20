@@ -147,6 +147,14 @@ xvfb-run -a -s "-screen 0 1600x1100x24" python3 tools/bench.py --warm 5 --second
 
 Linux 與 Windows GNU 正式版均包含兩個原始字型檔及授權全文，各一份。Windows 本次只做交叉編譯及執行檔內容核對，未驗證實機顯示。首次使用字型時仍載入系統字型庫，避免首次輸出中文時才同步掃描。
 
+## SESSION-01　工作階段結束後的分頁
+
+2026-12-20，Debian 13 開發版。以 `tools/build.sh check` 測試三種 `tabs.close_on_exit` 選項與結束碼 0、7 的組合，確認最後輸出、讀寫佇列釋放、啟動失敗、模擬 PTY 錯誤及熱更新。以 Xvfb 執行 `tools/smoke.py` 與 `tools/settings.py`，核對中英文選項與存檔、結束提示、文字複製、長按 Esc、Enter 重啟和最後一頁關閉。
+
+在 X11 開啟游標閃爍，選 `never`，以同一分頁啟動 shell、等待輸入並回傳 0。執行中有 5 條執行緒、16 個檔案描述符。保留畫面時降至 2 條和 12 個，重啟再退出 20 次後數量相同，沒有子行程或 PTY 主端。保留畫面的私有記憶體從 26,136 KiB 變成 26,024 KiB，最後 5 秒閒置單核心 CPU 取樣為 0.0%。此為短測。
+
+Windows GNU 目標交叉編譯與 Clippy 通過。在 Wine 執行 Windows 測試，結束碼處理、佇列釋放、提示、設定、重啟和 Esc 優先順序均通過。Wine 的 ConPTY 未傳回 `cmd.exe` 的最後一行，獨立呼叫 ConPTY 也出現相同現象。保留 `retained_screen_includes_last_output` 供原生 Windows CI 執行，本次未能在原生 Windows 確認。
+
 ## 實作邊界與待驗項目
 
 - 字形由 cosmic-text 在 CPU 產生遮罩，應用程式快取按估計容量 64 MiB 或 8,192 筆清理，透過 pixels 與 wgpu 呈現。連字目前只處理部分符號對。中日韓文字仍需對應的系統字型。自繪選單沒有原生螢幕閱讀器語意。

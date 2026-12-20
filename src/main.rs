@@ -80,7 +80,8 @@ struct Tab {
     budget: Budget,
     io: Option<Session>,
     title: String,
-    error: Option<String>,
+    // Keep the exit code or diagnostic independent of the current UI language.
+    finished: Option<Result<u32, String>>,
 }
 impl Tab {
     fn label(&self) -> &str {
@@ -104,7 +105,10 @@ impl Tab {
         shell: String,
         cmd: portable_pty::CommandBuilder,
     ) -> Self {
-        let result = Session::start(cmd.clone(), size, w);
+        let (io, finished) = match Session::start(cmd.clone(), size, w) {
+            Ok(session) => (Some(session), None),
+            Err(e) => (None, Some(Err(e))),
+        };
         let mut screen = Screen::new(
             size,
             c.scrollback.max_lines_per_tab,
@@ -117,7 +121,6 @@ impl Tab {
             c.scrollback.max_mib_per_tab.saturating_mul(MIB),
             c.scrollback.max_lines_per_tab,
         );
-        let error = result.as_ref().err().cloned();
         Self {
             id: next_id(),
             command: cmd,
@@ -129,10 +132,22 @@ impl Tab {
             dir: None,
             screen,
             budget,
-            io: result.ok(),
+            io,
             title: shell,
-            error,
+            finished,
         }
+    }
+
+    /// A removed tab drops the entire session. A retained tab drops only
+    /// its PTY and pending input, keeping the terminal grid and command.
+    fn finish(&mut self, status: Result<u32, String>, tabs: &config::Tabs) -> bool {
+        if matches!(status, Ok(code) if tabs.should_close_on_exit(code)) {
+            return true;
+        }
+        self.paste = None;
+        self.io = None;
+        self.finished = Some(status);
+        false
     }
 }
 /// How a notice reads: a finished action, plain information or a failure.
@@ -645,6 +660,14 @@ impl App {
             }
             return false;
         }
+        // A repeat after dismissing a layer must not close the tab underneath.
+        if down
+            && repeat
+            && key == winit::keyboard::KeyCode::Escape
+            && self.active().finished.is_some()
+        {
+            return false;
+        }
         let name = input::name(key);
         if repeat
             && down
@@ -810,15 +833,25 @@ impl App {
             }
             return self.find_key(k, text);
         }
-        if k == "escape" && self.tab().screen.term.selection.take().is_some() {
-            self.dirty = true;
-            return;
+        if k == "escape" {
+            let finished = self.active().finished.is_some();
+            // A click without a drag leaves an empty selection anchor.
+            if let Some(selection) = self.tab().screen.term.selection.take()
+                && (!finished || !selection.is_empty())
+            {
+                self.dirty = true;
+                return;
+            }
+            if finished && self.mods.is_empty() {
+                self.remove(&[self.active().id]);
+                return;
+            }
         }
         if self.until.is_none() && !self.notice.is_empty() {
             self.notice.clear();
             self.dirty = true
         }
-        if self.active().error.is_some() && k == "enter" {
+        if self.active().finished.is_some() && matches!(k, "enter" | "numpadenter") {
             let old = self.active();
             let mut t = Tab::spawn(
                 &self.c,
@@ -886,7 +919,7 @@ impl App {
         let h = &self.c.scrollback;
         let mut ended = Vec::new();
         let mut remote = None;
-        let mut active_failed = false;
+        let mut active_finished = false;
         let available = self.display_available();
         for (i, t) in self.tabs.iter_mut().enumerate() {
             let Some(io) = &t.io else { continue };
@@ -966,21 +999,14 @@ impl App {
                 }
             }
             if let Some(exit) = io.status() {
-                match exit {
-                    Ok(code) if self.c.tabs.should_close_on_exit(code) => ended.push(t.id),
-                    other => {
-                        t.error = Some(match other {
-                            Ok(n) => n.to_string(),
-                            Err(e) => e,
-                        });
-                        if i != self.index {
-                            t.activity = activity(t.activity, false, true)
-                        }
-                        t.paste = None;
-                        active_failed |= i == self.index;
-                        t.io = None;
-                        self.dirty = true;
+                if t.finish(exit, &self.c.tabs) {
+                    ended.push(t.id);
+                } else {
+                    if i != self.index {
+                        t.activity = activity(t.activity, false, true)
                     }
+                    active_finished |= i == self.index;
+                    self.dirty = true;
                 }
             }
         }
@@ -994,7 +1020,7 @@ impl App {
         if let Some(run) = &mut self.soak {
             run.observe(&self.tabs);
         }
-        if active_failed {
+        if active_finished {
             self.cancel_input();
         }
         let background = ended.iter().any(|&id| id != self.active().id);
@@ -1088,8 +1114,8 @@ impl App {
         }
         let ext = self.extent;
         let win = self.window.as_ref().unwrap().clone();
-        let label = if let Some(e) = &self.active().error {
-            self.lang.error(false, e)
+        let label = if let Some(status) = &self.active().finished {
+            self.lang.session_end(status)
         } else if !self.notice.is_empty() {
             self.notice.clone()
         } else {
@@ -1282,16 +1308,15 @@ impl App {
                 }
             }
         }
+        let show_cursor =
+            self.cursor_on && t.io.is_some() && term.mode().contains(TermMode::SHOW_CURSOR);
         let mut skip = 0;
         for item in grid.display_iter().skip(reused * self.size.0) {
             let cell = item.cell;
             let col = item.point.column.0;
             let (x, y) = position(item.point);
             let (mut fg, bg) = colors(cell, item.point);
-            if self.cursor_on
-                && term.mode().contains(TermMode::SHOW_CURSOR)
-                && grid.cursor.point == item.point
-            {
+            if show_cursor && grid.cursor.point == item.point {
                 match self.c.cursor.shape.as_str() {
                     "bar" => canvas.rect(x, y, 2, ch, fg),
                     "underline" => canvas.rect(x, y + ch - 2, cw, 2, fg),
@@ -1346,8 +1371,8 @@ impl App {
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
         let mut overlays = [bar::Rect::default(); 5];
-        if let Some(e) = &t.error {
-            overlays[0] = self.draw_banner(&mut canvas, &self.lang.error(false, e));
+        if let Some(status) = &t.finished {
+            overlays[0] = self.draw_banner(&mut canvas, status);
         }
         if !self.notice.is_empty() {
             overlays[1] = self.draw_toast(&mut canvas, &self.notice);
@@ -1366,19 +1391,35 @@ impl App {
     }
 }
 impl App {
-    /// A full width bar across the bottom of the terminal for session errors.
-    fn draw_banner(&self, c: &mut Canvas, text: &str) -> bar::Rect {
+    /// Leave room for both key hints on narrower terminals.
+    fn draw_banner(&self, c: &mut Canvas, status: &Result<u32, String>) -> bar::Rect {
         let th = self.theme();
+        let accent = if matches!(status, Ok(0)) {
+            th.ok
+        } else {
+            th.danger
+        };
+        let text = self.lang.session_end(status);
         let (ox, oy, _, _) = self.margins();
         let w = self.size.0 as u32 * c.cw;
-        let h = c.ch + self.px(12.);
+        let cols = (w / c.cw).saturating_sub(3);
+        let lines = banner_lines(&text, cols, self.size.1.saturating_sub(1).clamp(1, 3));
+        let h = c.ch * lines.len() as u32 + self.px(12.);
         let y = (oy + self.size.1 as u32 * c.ch).saturating_sub(h);
-        let fill = mix(th.raised, th.danger, 0.22);
+        let fill = mix(th.raised, accent, 0.22);
         c.shadow(ox, y, w, h, th.dark);
-        c.boxed([ox, y, w, h], self.px(6.), fill, th.danger);
+        c.boxed([ox, y, w, h], self.px(6.), fill, accent);
         let r = (c.ch / 6).max(3);
-        c.dot(ox + c.cw, y + h / 2, r, th.danger);
-        c.label(ox + 2 * c.cw, y, h, &ellipsize(text, w / c.cw - 3), th.fg);
+        c.dot(ox + c.cw, y + h / 2, r, accent);
+        for (i, line) in lines.iter().enumerate() {
+            c.label(
+                ox + 2 * c.cw,
+                y + self.px(6.) + i as u32 * c.ch,
+                c.ch,
+                line,
+                th.fg,
+            );
+        }
         bar::Rect(ox, y, w, h)
     }
     /// A short notice in a pill at the bottom right of the terminal.
@@ -1811,6 +1852,33 @@ impl App {
         }
     }
 }
+fn banner_lines(mut text: &str, cols: u32, rows: usize) -> Vec<String> {
+    let mut lines = Vec::with_capacity(rows);
+    while lines.len() + 1 < rows && cells(text) > cols {
+        let mut width = 0;
+        let mut end = 0;
+        for (i, ch) in text.char_indices() {
+            width += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0) as u32;
+            if width > cols {
+                break;
+            }
+            end = i + ch.len_utf8();
+        }
+        if end == 0 {
+            break;
+        }
+        if !text[end..].starts_with(' ')
+            && let Some(space) = text[..end].rfind(' ')
+        {
+            end = space;
+        }
+        lines.push(text[..end].into());
+        text = text[end..].trim_start();
+    }
+    lines.push(ellipsize(text, cols));
+    lines
+}
+
 fn ordinal(k: &str) -> Option<usize> {
     k.strip_prefix("select_tab.")?
         .parse::<usize>()
@@ -1862,6 +1930,20 @@ mod input_tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn escape_and_its_repeats_still_reach_a_live_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.c.tabs.close_on_exit = "always".into();
+        let esc = winit::keyboard::KeyCode::Escape.into();
+        for repeat in [false, true] {
+            assert!(app.accept_key(esc, true, repeat));
+            app.key("escape", "");
+        }
+        received(&dir, b"\x1b\x1b");
+        assert!(app.active().io.is_some());
     }
 
     #[test]
@@ -2147,7 +2229,7 @@ mod input_tests {
         app.receive();
         received(&dir, b"new");
         let tx = request(&mut app);
-        app.tab().error = Some("exit".into());
+        assert!(!app.tabs[0].finish(Ok(1), &app.c.tabs));
         app.key("enter", "");
         assert_ne!(id, app.active().id);
         assert!(tx.send(Ok("old".into())).is_err());

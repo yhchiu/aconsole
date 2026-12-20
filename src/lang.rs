@@ -23,11 +23,39 @@ impl Lang {
             )
         } else {
             self.tr(
-                "Session ended. Press Enter to restart",
-                "工作階段結束，按 Enter 重新啟動",
+                "Session error. Press Enter to restart or Esc to close.",
+                "工作階段錯誤，按 Enter 重新啟動，按 Esc 關閉。",
             )
         };
         format!("{text} — {detail}")
+    }
+    pub fn session_end(self, status: &Result<u32, String>) -> String {
+        match status {
+            Ok(code) if self.0 => {
+                format!("工作階段已結束（結束碼 {code}），按 Enter 重新啟動，按 Esc 關閉。")
+            }
+            Ok(code) => {
+                format!("Session ended (exit code {code}). Press Enter to restart or Esc to close.")
+            }
+            Err(detail) => self.error(false, detail),
+        }
+    }
+}
+#[test]
+fn exit_code_and_failure_messages() {
+    assert_eq!(
+        Lang(false).session_end(&Ok(1)),
+        "Session ended (exit code 1). Press Enter to restart or Esc to close."
+    );
+    assert_eq!(
+        Lang(true).session_end(&Ok(1)),
+        "工作階段已結束（結束碼 1），按 Enter 重新啟動，按 Esc 關閉。"
+    );
+    for lang in [Lang(false), Lang(true)] {
+        let message = lang.session_end(&Err("PTY unavailable".into()));
+        assert!(message.contains("PTY unavailable"));
+        assert!(message.contains("Enter") && message.contains("Esc"));
+        assert!(!message.contains("exit code") && !message.contains("結束碼"));
     }
 }
 #[test]

@@ -2,8 +2,11 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
+
+binary = sys.argv[1] if len(sys.argv) > 1 else "target/release/aconsole"
 
 def run(*args):
     return subprocess.check_output(args, timeout=10)
@@ -32,7 +35,7 @@ initial_rows = 24
 copy_tab = "Ctrl+Shift+D"
 """)
         env = dict(os.environ, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root)
-        with subprocess.Popen(["target/release/aconsole"], env=env) as p:
+        with subprocess.Popen([binary], env=env) as p:
             try:
                 window = run("xdotool", "search", "--sync", "--pid", str(p.pid)).splitlines()[0]
                 run("xdotool", "windowfocus", window)
@@ -65,8 +68,73 @@ copy_tab = "Ctrl+Shift+D"
                 if p.poll() is None:
                     p.terminate()
 
+def session_exit(lang):
+    with tempfile.TemporaryDirectory() as root:
+        config = Path(root) / "config.toml"
+        source = f"""
+[ui]
+language = "{lang}"
+[shell]
+program = "/bin/sh"
+args = ["-c", "exit 0"]
+[tabs]
+close_on_exit = "never"
+"""
+        config.write_text(source)
+        env = dict(os.environ, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root)
+        script = r"printf '\033]2;ready\007'; read line; printf FINAL; exit 7"
+        with subprocess.Popen([binary, "--config", config, "-e", "/bin/sh", "-c", script],
+                              env=env) as app:
+            try:
+                window = run("xdotool", "search", "--sync", "--pid", str(app.pid)).splitlines()[0]
+                run("xdotool", "windowfocus", window)
+
+                def title(expected):
+                    deadline = time.monotonic() + 8
+                    while time.monotonic() < deadline:
+                        actual = run("xdotool", "getwindowname", window).decode()
+                        if expected in actual:
+                            return
+                        time.sleep(.05)
+                    raise AssertionError((expected, actual))
+
+                message = ("Session ended (exit code {}). Press Enter to restart or Esc to close."
+                           if lang == "en" else "工作階段已結束（結束碼 {}），按 Enter 重新啟動，按 Esc 關閉。")
+                title("ready")
+                key("Return")
+                title(message.format(7))
+                key("ctrl+shift+a")
+                assert b"FINAL" in clipboard()
+                key("Escape", "ctrl+shift+t")
+                title(message.format(0))
+                # A click to focus the window does not select any text.
+                run("xdotool", "mousemove", "--window", window, "200", "150", "click", "1")
+                run("xdotool", "keydown", "Escape")
+                try:
+                    time.sleep(1.2)  # Allow X11 keyboard auto-repeat.
+                finally:
+                    run("xdotool", "keyup", "Escape")
+                title(message.format(7))
+                key("Return")
+                title("ready")
+                if lang == "en":
+                    config.write_text(source.replace('"never"', '"always"'))
+                    title("Settings reloaded")
+                    key("Return")
+                else:
+                    key("Return")
+                    title(message.format(7))
+                    key("Escape")
+                assert app.wait(timeout=5) == 0
+                print(lang, "exit, hold Escape, restart and last tab ok")
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+
+
 for locale in ("en", "zh-TW"):
     smoke(locale)
+    session_exit(locale)
 
 def reload_and_restore():
     import tomllib
@@ -86,7 +154,7 @@ copy_tab = 'F7'
         file.write_text(config)
         mapping.write_text("[keys]\ncopy_screen='F6'")
         env = dict(os.environ, XDG_RUNTIME_DIR=root)
-        command = ["target/release/aconsole", "--config", file, "--title", "Synthetic",
+        command = [binary, "--config", file, "--title", "Synthetic",
                    "--profile", "demo", "--working-directory", root, "-e", "/bin/sh", "-c",
                    "printf '%s' \"$1\"; exec /bin/cat", "fixture", "--flag two"]
         for first in (True, False):
@@ -136,7 +204,7 @@ def unavailable_display():
         for lang in ("en", "zh-TW"):
             config = Path(root) / "test.toml"
             config.write_text(f'[ui]\nlanguage="{lang}"')
-            with subprocess.Popen(["target/release/aconsole", "--config", config,
+            with subprocess.Popen([binary, "--config", config,
                                    "-e", "/bin/cat"], env=env) as app:
                 try:
                     w = run("xdotool", "search", "--sync", "--pid", str(app.pid)).splitlines()[0]
