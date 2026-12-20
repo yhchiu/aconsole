@@ -967,7 +967,7 @@ impl App {
             }
             if let Some(exit) = io.status() {
                 match exit {
-                    Ok(0) => ended.push(t.id),
+                    Ok(code) if self.c.tabs.should_close_on_exit(code) => ended.push(t.id),
                     other => {
                         t.error = Some(match other {
                             Ok(n) => n.to_string(),
@@ -1535,6 +1535,7 @@ impl ApplicationHandler<()> for App {
             && self.focused
             && self.drawable()
             && !self.tabs.is_empty()
+            && self.active().io.is_some()
             && self
                 .active()
                 .screen
@@ -1771,22 +1772,32 @@ impl App {
         }
     }
 }
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+mod session_tests;
+
+#[cfg(test)]
 impl App {
     fn fixture(path: PathBuf, script: &str) -> Self {
         let mut c = Config::safe();
         c.window.initial_columns = 80;
         c.window.initial_rows = 24;
         let wake: Wake = Arc::new(|| {});
-        let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
-        cmd.args(["-c", script]);
+        let mut cmd = if cfg!(windows) {
+            let mut cmd = portable_pty::CommandBuilder::new("cmd.exe");
+            cmd.args(["/d", "/c", script]);
+            cmd
+        } else {
+            let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
+            cmd.args(["-c", script]);
+            cmd
+        };
         cmd.cwd(path.parent().unwrap());
         let first = Tab::spawn(&c, Size(80, 24), wake.clone(), String::new(), cmd);
         assert!(first.io.is_some());
         Self::new(c, path, Lang(false), first, wake, Arc::default())
     }
     fn pump_until(&mut self, ready: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(if cfg!(windows) { 30 } else { 5 });
         loop {
             self.pump();
             if ready(self) {

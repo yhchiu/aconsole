@@ -45,6 +45,8 @@ number_format = "[{n}] "
 new_button = { visible = true, position = "after_last" }
 close_button = { visible = true, position = "end" }
 confirm_close = true
+# Close on exit code 0 ("success"), on any exit ("always"), or keep the screen ("never").
+close_on_exit = "success"
 new_tab_directory = "inherit"
 
 [mouse]

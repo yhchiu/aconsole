@@ -28,6 +28,11 @@ const PAGES: &[(&str, &str, &[Field])] = &[
             ),
             ("window.initial_columns", "Initial columns", "啟動欄數"),
             ("window.initial_rows", "Initial rows", "啟動列數"),
+            (
+                "tabs.close_on_exit",
+                "When a session ends",
+                "工作階段結束時",
+            ),
         ],
     ),
     (
@@ -659,11 +664,11 @@ impl Form {
                 let mut current = value.as_str().unwrap_or("").to_owned();
                 let mut selected = false;
                 egui::ComboBox::from_id_salt("choice")
-                    .selected_text(option_label(&current, l))
+                    .selected_text(option_label(&name, &current, l))
                     .show_ui(ui, |ui| {
                         for &v in options {
                             selected |= ui
-                                .selectable_value(&mut current, v.into(), option_label(v, l))
+                                .selectable_value(&mut current, v.into(), option_label(&name, v, l))
                                 .changed();
                         }
                     });
@@ -876,7 +881,7 @@ impl Form {
     }
 }
 
-fn option_label(v: &str, l: Lang) -> String {
+fn option_label(field: &str, v: &str, l: Lang) -> String {
     if let Some(s) = aconsole::scheme::get(v) {
         let tone = if s.dark() {
             l.tr("Dark", "深色")
@@ -890,6 +895,12 @@ fn option_label(v: &str, l: Lang) -> String {
         "zh-TW" => "繁體中文",
         "en" => "English",
         "auto" => l.tr("Automatic", "自動"),
+        "success" => l.tr(
+            "Close only on success (default)",
+            "僅正常結束時關閉（預設）",
+        ),
+        "always" if field == "tabs.close_on_exit" => l.tr("Always close", "一律自動關閉"),
+        "never" if field == "tabs.close_on_exit" => l.tr("Always keep the screen", "一律保留畫面"),
         "always" => l.tr("Always", "一律顯示"),
         "never" => l.tr("Never", "永不顯示"),
         "block" => l.tr("Block", "方塊"),
@@ -1052,14 +1063,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn general_exit_choices_are_distinct_from_scrollbar_choices() {
+        let field = "tabs.close_on_exit";
+        assert!(
+            PAGES[0]
+                .2
+                .contains(&(field, "When a session ends", "工作階段結束時"))
+        );
+        assert_eq!(config::choices(field), ["success", "always", "never"]);
+        for (key, en, zh) in [
+            (
+                "success",
+                "Close only on success (default)",
+                "僅正常結束時關閉（預設）",
+            ),
+            ("always", "Always close", "一律自動關閉"),
+            ("never", "Always keep the screen", "一律保留畫面"),
+        ] {
+            assert_eq!(option_label(field, key, Lang(false)), en);
+            assert_eq!(option_label(field, key, Lang(true)), zh);
+        }
+        assert_eq!(
+            option_label("scrolling.show_scrollbar", "never", Lang(true)),
+            "永不顯示"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let mut form = Form::new(&dir.path().join("settings.toml"));
+        let path = &["tabs", "close_on_exit"];
+        form.edit(path, Some("never".into()));
+        assert_eq!(form.draft().validate().unwrap().tabs.close_on_exit, "never");
+        form.edit(path, None);
+        assert_eq!(
+            form.draft().validate().unwrap().tabs.close_on_exit,
+            "success"
+        );
+    }
+
+    #[test]
     fn mouse_pointer_choices_are_localized_and_reset_to_arrow() {
         assert_eq!(config::choices("mouse.cursor"), ["default", "text"]);
         for (key, en, zh) in [
             ("default", "Arrow (default)", "箭頭（預設）"),
             ("text", "I-beam (text selection)", "I 字形（文字選取）"),
         ] {
-            assert_eq!(option_label(key, Lang(false)), en);
-            assert_eq!(option_label(key, Lang(true)), zh);
+            assert_eq!(option_label("mouse.cursor", key, Lang(false)), en);
+            assert_eq!(option_label("mouse.cursor", key, Lang(true)), zh);
         }
         let dir = tempfile::tempdir().unwrap();
         let mut form = Form::new(&dir.path().join("settings.toml"));
@@ -1147,10 +1195,13 @@ mod tests {
         assert_eq!(ui.len(), 6);
         assert_eq!(terminal.split_first(), Some((&scheme::FOLLOW_UI, ui)));
         assert_eq!(
-            option_label(scheme::FOLLOW_UI, Lang(false)),
+            option_label("terminal.theme", scheme::FOLLOW_UI, Lang(false)),
             "Follow interface"
         );
-        assert_eq!(option_label(scheme::FOLLOW_UI, Lang(true)), "跟隨介面");
+        assert_eq!(
+            option_label("terminal.theme", scheme::FOLLOW_UI, Lang(true)),
+            "跟隨介面"
+        );
     }
 
     #[test]

@@ -75,8 +75,18 @@ model!(Tabs {
     new_button: Button,
     close_button: Button,
     confirm_close: bool,
+    close_on_exit: String,
     new_tab_directory: String
 });
+impl Tabs {
+    pub fn should_close_on_exit(&self, code: u32) -> bool {
+        match self.close_on_exit.as_str() {
+            "always" => true,
+            "never" => false,
+            _ => code == 0,
+        }
+    }
+}
 model!(Button {
     visible: bool,
     position: String
@@ -163,6 +173,7 @@ pub fn choices(name: &str) -> &'static [&'static str] {
             &["start", "end", "after_last"]
         }
         "tabs.new_tab_directory" => &["inherit", "home", "profile"],
+        "tabs.close_on_exit" => &["success", "always", "never"],
         "mouse.cursor" => &["default", "text"],
         "mouse.right_click" => &["paste", "menu"],
         "mouse.middle_click" => &["paste", "none"],
@@ -333,6 +344,7 @@ impl Config {
             ("tabs.new_button.position", &t.new_button.position),
             ("tabs.close_button.position", &t.close_button.position),
             ("tabs.new_tab_directory", &t.new_tab_directory),
+            ("tabs.close_on_exit", &t.close_on_exit),
             ("mouse.cursor", &c.mouse.cursor),
             ("mouse.right_click", &c.mouse.right_click),
             ("mouse.middle_click", &c.mouse.middle_click),
@@ -452,6 +464,24 @@ impl Config {
     }
 }
 
+#[test]
+fn close_on_exit_defaults_and_validation() {
+    assert_eq!(Config::parse("").unwrap().tabs.close_on_exit, "success");
+    for (value, zero, nonzero) in [
+        ("success", true, false),
+        ("always", true, true),
+        ("never", false, false),
+    ] {
+        let c = Config::parse(&format!("[tabs]\nclose_on_exit='{value}'")).unwrap();
+        assert_eq!(c.tabs.should_close_on_exit(0), zero);
+        assert_eq!(c.tabs.should_close_on_exit(1), nonzero);
+        assert_eq!(c.tabs.should_close_on_exit(u32::MAX), nonzero);
+    }
+    assert_eq!(
+        Config::parse("[tabs]\nclose_on_exit='auto'").unwrap_err(),
+        "tabs.close_on_exit"
+    );
+}
 #[test]
 fn mouse_cursor_is_independent_of_the_terminal_caret() {
     assert_eq!(Config::parse("").unwrap().mouse.cursor, "default");

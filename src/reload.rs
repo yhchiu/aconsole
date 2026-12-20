@@ -102,6 +102,12 @@ impl App {
         self.watch_config();
     }
     pub fn apply_config(&mut self, c: Config) -> bool {
+        // Only consult the policy when a session actually ends. Keep any
+        // already retained output until the user closes or restarts its tab.
+        let exit_changed = self.c.tabs.close_on_exit != c.tabs.close_on_exit;
+        if exit_changed {
+            self.c.tabs.close_on_exit.clone_from(&c.tabs.close_on_exit);
+        }
         let cursor_changed = self.c.mouse.cursor != c.mouse.cursor;
         if cursor_changed {
             self.c.mouse.cursor.clone_from(&c.mouse.cursor);
@@ -119,7 +125,7 @@ impl App {
             }
             self.dirty = true;
         }
-        // Frame and pointer changes need neither font eviction nor new PTY options.
+        // These changes need neither font eviction nor new PTY options.
         // Compare the remaining file values without temporary zoom.
         let zoom = std::mem::replace(&mut self.c.font.size, self.base);
         if self.c == c {
@@ -134,7 +140,7 @@ impl App {
             if cursor_changed || frame_changed {
                 self.refresh_cursor();
             }
-            return frame_changed || cursor_changed;
+            return frame_changed || cursor_changed || exit_changed;
         }
         self.lang = Lang::new(
             &c.ui.language,
