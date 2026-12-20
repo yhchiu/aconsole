@@ -202,6 +202,20 @@ mod tests {
     }
 
     #[test]
+    fn keep_a_request_sent_before_the_listener_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint::new(&dir.path().join("settings.toml")).unwrap();
+        let server = endpoint.bind().unwrap().unwrap();
+        let pid = std::process::id();
+        assert!(endpoint.notify(Some(pid), None).unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let listener = std::thread::spawn(move || tx.send(server.receive(None)).unwrap());
+        let request = rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        listener.join().unwrap();
+        assert!(matches!(request, Request::Raise(Focus { terminal: Some(id), .. }) if id == pid));
+    }
+
+    #[test]
     fn listener_wakes_on_process_exit_and_can_accept_another_request() {
         use std::process::{Command, Stdio};
         let dir = tempfile::tempdir().unwrap();

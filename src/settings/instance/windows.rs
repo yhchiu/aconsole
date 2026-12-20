@@ -192,11 +192,10 @@ impl Server {
             unsafe {
                 if ConnectNamedPipe(handle, &mut op) == 0 {
                     match GetLastError() {
-                        ERROR_PIPE_CONNECTED => (),
-                        ERROR_NO_DATA => {
-                            DisconnectNamedPipe(handle);
-                            continue;
-                        }
+                        // A short-lived client can finish writing and close
+                        // before ConnectNamedPipe. Drain the buffered request
+                        // before DisconnectNamedPipe discards unread bytes.
+                        ERROR_PIPE_CONNECTED | ERROR_NO_DATA => (),
                         ERROR_IO_PENDING => {
                             let exited = terminal.is_some_and(|process| {
                                 let handles = [op.hEvent, process.as_raw_handle()];
