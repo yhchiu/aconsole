@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>aconsole</title>
+  <defs>
+    <linearGradient id="a-frame" x2=".3" y2="1">
+      <stop stop-color="#627c92"/>
+      <stop offset=".4" stop-color="#273747"/>
+      <stop offset="1" stop-color="#080f1a"/>
+    </linearGradient>
+    <linearGradient id="a-face" x2=".45" y2="1">
+      <stop stop-color="#344b60"/>
+      <stop offset=".55" stop-color="#192738"/>
+      <stop offset="1" stop-color="#131820"/>
+    </linearGradient>
+    <linearGradient id="a-fold" x1=".25" y1=".2" x2=".65" y2="1">
+      <stop stop-color="#076796"/>
+      <stop offset=".54" stop-color="#0c9ed4"/>
+      <stop offset="1" stop-color="#4382ff"/>
+    </linearGradient>
+    <linearGradient id="a-rise" x1=".2" y1="1" x2=".8" y2="0">
+      <stop stop-color="#22b6ed"/>
+      <stop offset=".55" stop-color="#2ee4db"/>
+      <stop offset="1" stop-color="#96ffdf"/>
+    </linearGradient>
+    <linearGradient id="a-cursor" x2="1" y2=".3">
+      <stop stop-color="#55e4f6"/>
+      <stop offset="1" stop-color="#a1ffda"/>
+    </linearGradient>
+  </defs>
+  <g id="mark-A">
+    <rect x="16" y="16" width="224" height="224" rx="56" fill="url(#a-frame)"/>
+    <rect x="19" y="19" width="218" height="214" rx="53" fill="url(#a-face)"/>
+    <path d="M22 87V73q0-51 52-51h108q52 0 52 51v14" fill="none" stroke="#a4d8ff" stroke-width="2" opacity=".12"/>
+    <path d="M104 84 123 68H133L141 81l33 73h-39Z" fill="url(#a-fold)"/>
+    <path d="M44 178 97 72q6-13 20-13t20 13l4 9q-11-16-22 7l-43 94q-2 5-8 5H50q-10 0-6-9Z" fill="url(#a-rise)"/>
+    <path d="M49 174 99 73q6-12 18-12" fill="none" stroke="#ddfff9" stroke-width="2" opacity=".42"/>
+    <rect x="122" y="165" width="87" height="22" rx="6" fill="url(#a-cursor)"/>
+  </g>
+</svg>
