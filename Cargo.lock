@@ -37,6 +37,7 @@ dependencies = [
  "pollster",
  "portable-pty",
  "regex",
+ "rustix 1.1.6",
  "serde",
  "sys-locale",
  "tempfile",

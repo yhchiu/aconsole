@@ -1,12 +1,12 @@
 use super::*;
 use std::{
-    io::{self, Read, Write},
+    io,
     path::Path,
-    process::{ChildStdin, Command, Stdio},
+    process::{Command, Stdio},
     sync::mpsc::{self, Receiver},
 };
 
-const CHILD: &str = "ACONSOLE_SETTINGS_CHILD";
+pub(super) const CHILD: &str = "ACONSOLE_SETTINGS_CHILD";
 pub(super) const SAVED: i32 = 10;
 pub(super) const FRAME: &str = "ACONSOLE_SETTINGS_FRAME";
 
@@ -16,7 +16,7 @@ fn command(path: &Path) -> io::Result<Command> {
         .arg("--config")
         .arg(std::path::absolute(path)?)
         .env(CHILD, "1")
-        .stdin(Stdio::piped());
+        .stdin(Stdio::null());
     for key in [
         "ACONSOLE_PROBE",
         "ACONSOLE_COST",
@@ -32,48 +32,38 @@ fn command(path: &Path) -> io::Result<Command> {
     Ok(cmd)
 }
 
-// The pipe carries only requests to raise the existing window. EOF means the
-// terminal exited. The editor can still save or discard its own draft.
-pub(super) fn focus_requests(wake: Wake) -> Option<Arc<AtomicBool>> {
-    std::env::var_os(CHILD)?;
-    let requested = Arc::new(AtomicBool::new(false));
-    let flag = requested.clone();
-    std::thread::spawn(move || {
-        let mut pipe = io::stdin().lock();
-        while pipe.read_exact(&mut [0]).is_ok() {
-            if !flag.swap(true, Ordering::AcqRel) {
-                wake();
-            }
-        }
-    });
-    Some(requested)
-}
-
 enum Event {
-    Started(ChildStdin),
+    Started(instance::Endpoint),
     Exited(Option<i32>),
 }
 
 pub struct Editor {
     events: Receiver<Event>,
-    input: Option<ChildStdin>,
+    owner: Option<instance::Endpoint>,
 }
 
 impl Editor {
-    fn launch(mut cmd: Command, wake: Wake) -> io::Result<Self> {
+    fn launch(path: PathBuf, wake: Wake) -> io::Result<Self> {
         let (sender, events) = mpsc::channel();
         std::thread::Builder::new().spawn(move || {
-            let result = cmd.spawn().and_then(|mut child| {
-                let _ = sender.send(Event::Started(child.stdin.take().unwrap()));
+            // Check outside the event loop: resolving a custom path can do I/O.
+            let launch = || -> io::Result<Option<i32>> {
+                let endpoint = instance::Endpoint::new(&path)?;
+                if endpoint.notify()? {
+                    return Ok(Some(0));
+                }
+                // The child arbitrates simultaneous launches before creating a window.
+                let mut child = command(&path)?.spawn()?;
+                let _ = sender.send(Event::Started(endpoint));
                 wake();
-                child.wait()
-            });
-            let _ = sender.send(Event::Exited(result.ok().and_then(|s| s.code())));
+                Ok(child.wait()?.code())
+            };
+            let _ = sender.send(Event::Exited(launch().ok().flatten()));
             wake();
         })?;
         Ok(Self {
             events,
-            input: None,
+            owner: None,
         })
     }
 }
@@ -81,13 +71,16 @@ impl Editor {
 impl App {
     pub fn open_settings(&mut self) {
         self.editor_events();
-        if let Some(editor) = &mut self.editor {
-            if let Some(input) = &mut editor.input {
-                let _ = input.write_all(&[1]);
+        if let Some(editor) = &self.editor {
+            // Coalesce requests while the launch is still in flight.
+            if let Some(owner) = &editor.owner
+                && owner.notify().is_err()
+            {
+                self.editor_failed();
             }
             return;
         }
-        match command(&self.path).and_then(|cmd| Editor::launch(cmd, self.wake.clone())) {
+        match Editor::launch(self.path.clone(), self.wake.clone()) {
             Ok(editor) => self.editor = Some(editor),
             Err(_) => self.editor_failed(),
         }
@@ -109,7 +102,7 @@ impl App {
         };
         while let Ok(event) = editor.events.try_recv() {
             match event {
-                Event::Started(input) => editor.input = Some(input),
+                Event::Started(owner) => editor.owner = Some(owner),
                 Event::Exited(code) => {
                     self.editor = None;
                     match code {
@@ -151,7 +144,7 @@ fn exit_and_notify_share_one_reload_and_keep_live_sessions() {
         let (tx, events) = mpsc::channel();
         app.editor = Some(Editor {
             events,
-            input: None,
+            owner: None,
         });
         tx.send(Event::Exited(code)).unwrap();
         app.editor_events();

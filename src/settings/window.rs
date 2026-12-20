@@ -2,10 +2,18 @@
 use super::*;
 use winit::{dpi::LogicalSize, event_loop::ControlFlow, keyboard::KeyCode};
 
-pub fn run(el: EventLoop<()>, editor: Settings, wake: Wake, queued: Arc<AtomicBool>) {
+pub fn run(
+    el: EventLoop<()>,
+    editor: Settings,
+    wake: Wake,
+    queued: Arc<AtomicBool>,
+    server: instance::Server,
+) {
     let mut host = Host::new(editor, wake, queued);
+    instance::listen(server, host.wake.clone(), host.focus_request.clone())
+        .expect("settings listener");
     el.run_app(&mut host).unwrap();
-    if host.focus_request.is_some() && host.saved {
+    if host.saved && std::env::var_os(process::CHILD).is_some() {
         std::process::exit(process::SAVED);
     }
 }
@@ -27,7 +35,7 @@ struct Host {
     retry_gl: bool,
     first: bool,
     saved: bool,
-    focus_request: Option<Arc<AtomicBool>>,
+    focus_request: Arc<AtomicBool>,
 }
 
 impl Host {
@@ -35,7 +43,7 @@ impl Host {
         Self {
             watch: reload::Watch::new(&editor.path, &editor.c, wake.clone()).ok(),
             editor,
-            wake: wake.clone(),
+            wake,
             queued,
             window: None,
             gpu: None,
@@ -49,7 +57,16 @@ impl Host {
             retry_gl: false,
             first: true,
             saved: false,
-            focus_request: process::focus_requests(wake),
+            focus_request: Arc::default(),
+        }
+    }
+
+    fn raise_if_requested(&self) {
+        if let Some(w) = &self.window
+            && self.focus_request.swap(false, Ordering::AcqRel)
+        {
+            w.set_minimized(false);
+            w.focus_window();
         }
     }
 
@@ -181,6 +198,7 @@ impl ApplicationHandler for Host {
             window.set_ime_allowed(true);
             self.window = Some(window);
         }
+        self.raise_if_requested();
         self.resize = true;
         self.editor.dirty = true;
     }
@@ -195,15 +213,7 @@ impl ApplicationHandler for Host {
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
         self.queued.store(false, Ordering::Release);
-        if let Some(w) = &self.window
-            && self
-                .focus_request
-                .as_ref()
-                .is_some_and(|r| r.swap(false, Ordering::AcqRel))
-        {
-            w.set_minimized(false);
-            w.focus_window();
-        }
+        self.raise_if_requested();
         self.check_device();
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {

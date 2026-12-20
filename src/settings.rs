@@ -1,5 +1,7 @@
 use super::*;
+mod instance;
 mod window;
+pub use instance::claim;
 pub use window::run;
 mod form;
 mod process;

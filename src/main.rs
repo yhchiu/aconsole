@@ -1593,6 +1593,21 @@ fn main() {
     }
     let cli = cli::Cli::parse(std::env::args_os().skip(1)).unwrap_or_else(|e| cli::invalid(e));
     let path = cli.file.clone().unwrap_or_else(config::path);
+    // Direct invocations and simultaneous terminal launches rendezvous before
+    // loading the configuration, opening a display or allocating graphics state.
+    let server = if cli.settings {
+        match settings::claim(&path) {
+            Ok(Some(server)) => Some(server),
+            Ok(None) => return,
+            Err(e) => {
+                cli::attach_parent_console();
+                eprintln!("Cannot open settings — {e}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     let result = Config::load(&path);
     let error = result.as_ref().err().cloned();
     let c = result.unwrap_or_else(|_| Config::safe());
@@ -1631,7 +1646,13 @@ fn main() {
         }
     });
     let Some((shell, cmd)) = command else {
-        return settings::run(el, settings::Settings::new(path, c, lang), wake, queued);
+        return settings::run(
+            el,
+            settings::Settings::new(path, c, lang),
+            wake,
+            queued,
+            server.unwrap(),
+        );
     };
     let size = Size(c.window.initial_columns, c.window.initial_rows);
     let mut first = Tab::spawn(&c, size, wake.clone(), shell, cmd);
