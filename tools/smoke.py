@@ -98,23 +98,26 @@ close_on_exit = "never"
                         time.sleep(.05)
                     raise AssertionError((expected, actual))
 
-                message = ("Session ended (exit code {}). Press Enter to restart or Esc to close."
-                           if lang == "en" else "工作階段已結束（結束碼 {}），按 Enter 重新啟動，按 Esc 關閉。")
+                message = ("Session ended (exit code {}). Press Enter to restart or Ctrl+D to close."
+                           if lang == "en" else "工作階段已結束（結束碼 {}），按 Enter 重新啟動，按 Ctrl+D 關閉。")
+                def hold_ctrl_d(expected_code):
+                    run("xdotool", "keydown", "ctrl+d")
+                    try:
+                        title(message.format(expected_code))
+                        time.sleep(1.2)  # Allow X11 keyboard auto-repeat on the retained tab.
+                        title(message.format(expected_code))
+                    finally:
+                        run("xdotool", "keyup", "ctrl+d")
+
                 title("ready")
-                key("Return")
-                title(message.format(7))
+                hold_ctrl_d(7)  # EOF ends the shell, but must not close its tab.
                 key("ctrl+shift+a")
                 assert b"FINAL" in clipboard()
-                key("Escape", "ctrl+shift+t")
-                title(message.format(0))
-                # A click to focus the window does not select any text.
-                run("xdotool", "mousemove", "--window", window, "200", "150", "click", "1")
-                run("xdotool", "keydown", "Escape")
-                try:
-                    time.sleep(1.2)  # Allow X11 keyboard auto-repeat.
-                finally:
-                    run("xdotool", "keyup", "Escape")
+                key("Escape", "Escape")
                 title(message.format(7))
+                key("ctrl+shift+t")
+                title(message.format(0))
+                hold_ctrl_d(7)  # A new press closes only the second tab.
                 key("Return")
                 title("ready")
                 if lang == "en":
@@ -124,9 +127,9 @@ close_on_exit = "never"
                 else:
                     key("Return")
                     title(message.format(7))
-                    key("Escape")
+                    key("ctrl+d")
                 assert app.wait(timeout=5) == 0
-                print(lang, "exit, hold Escape, restart and last tab ok")
+                print(lang, "EOF, hold Ctrl+D, Escape, restart and last tab ok")
             finally:
                 if app.poll() is None:
                     app.terminate()

@@ -164,6 +164,7 @@ struct App {
     composition: Option<u64>,
     ime_active: bool,
     held: input::Held,
+    d_down: bool,
     canceled_ime: bool,
     recovery: Recovery,
     recovery_frame: Option<recovery::RecoveryFrame>,
@@ -263,6 +264,7 @@ impl App {
     }
     fn cancel_window_input(&mut self) {
         self.mods = Mods::empty();
+        self.d_down = false;
         self.cancel_input();
     }
     fn cancel_input(&mut self) {
@@ -660,13 +662,17 @@ impl App {
             }
             return false;
         }
-        // A repeat after dismissing a layer must not close the tab underneath.
-        if down
-            && repeat
-            && key == winit::keyboard::KeyCode::Escape
-            && self.active().finished.is_some()
-        {
-            return false;
+        // Tab changes and EOF clear self.held. Remember D until key-up so
+        // the same press cannot both end the shell and close its output.
+        if key == winit::keyboard::KeyCode::KeyD {
+            let was_down = std::mem::replace(&mut self.d_down, down);
+            if down
+                && (repeat || was_down)
+                && self.mods == Mods::CONTROL
+                && self.active().finished.is_some()
+            {
+                return false;
+            }
         }
         let name = input::name(key);
         if repeat
@@ -833,19 +839,13 @@ impl App {
             }
             return self.find_key(k, text);
         }
-        if k == "escape" {
-            let finished = self.active().finished.is_some();
-            // A click without a drag leaves an empty selection anchor.
-            if let Some(selection) = self.tab().screen.term.selection.take()
-                && (!finished || !selection.is_empty())
-            {
-                self.dirty = true;
-                return;
-            }
-            if finished && self.mods.is_empty() {
-                self.remove(&[self.active().id]);
-                return;
-            }
+        if k == "escape" && self.tab().screen.term.selection.take().is_some() {
+            self.dirty = true;
+            return;
+        }
+        if k == "d" && self.mods == Mods::CONTROL && self.active().finished.is_some() {
+            self.remove(&[self.active().id]);
+            return;
         }
         if self.until.is_none() && !self.notice.is_empty() {
             self.notice.clear();
@@ -1733,6 +1733,7 @@ impl App {
             composition: None,
             ime_active: false,
             held: Default::default(),
+            d_down: false,
             canceled_ime: false,
             recovery: Recovery::default(),
             recovery_frame: None,

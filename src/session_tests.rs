@@ -15,7 +15,42 @@ fn exit_banner_wraps_without_losing_either_action() {
 }
 
 #[test]
-fn escape_dismisses_the_top_layer_then_closes_only_one_finished_tab() {
+fn escape_only_dismisses_ui_and_selection_on_finished_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exit 7");
+    app.pump_until(|a| a.active().finished.is_some());
+    let id = app.active().id;
+    let dismiss = |app: &mut App| {
+        app.mods = Mods::CONTROL;
+        app.key("d", "\x04");
+        app.mods = Mods::empty();
+        app.key("escape", "");
+        assert_eq!(app.active().id, id);
+    };
+    selection::all(&mut app.tab().screen);
+    app.act("search");
+    dismiss(&mut app);
+    assert!(app.find.is_none());
+    app.popup(0, 0, 0);
+    dismiss(&mut app);
+    assert!(app.menu.is_none());
+    app.close(false);
+    assert!(app.dialog.is_some());
+    dismiss(&mut app);
+    assert!(app.dialog.is_none());
+    assert!(selection::range(&app.active().screen).is_some());
+
+    let esc = KeyCode::Escape.into();
+    for repeat in [false, true] {
+        assert!(app.accept_key(esc, true, repeat));
+        app.key("escape", "");
+        assert_eq!(app.active().id, id);
+        assert!(app.active().screen.term.selection.is_none());
+    }
+}
+
+#[test]
+fn ctrl_d_closes_one_finished_tab_per_press_without_confirmation() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::fixture(dir.path().join("test.toml"), "exit 0");
     app.c.tabs.close_on_exit = "never".into();
@@ -34,42 +69,52 @@ fn escape_dismisses_the_top_layer_then_closes_only_one_finished_tab() {
     assert_eq!(app.active().id, first);
     assert_eq!(app.tabs[1].activity, "× ");
 
-    let esc = KeyCode::Escape.into();
-    let dismiss = |app: &mut App| {
-        assert!(app.accept_key(esc, true, false));
-        app.key("escape", "");
-        assert!(!app.accept_key(esc, true, true));
-        assert!(app.accept_key(esc, false, false));
+    let d = KeyCode::KeyD.into();
+    for mods in [
+        Mods::empty(),
+        Mods::CONTROL | Mods::SHIFT,
+        Mods::CONTROL | Mods::ALT,
+        Mods::CONTROL | Mods::SUPER,
+    ] {
+        app.mods = mods;
+        assert!(app.accept_key(d, true, false));
+        app.key("d", "d");
+        assert!(app.accept_key(d, false, false));
         assert_eq!(app.active().id, first);
-    };
-    selection::all(&mut app.tab().screen);
-    app.act("search");
-    dismiss(&mut app);
-    assert!(app.find.is_none());
-    app.popup(0, 0, 0);
-    dismiss(&mut app);
-    assert!(app.menu.is_none());
-    app.close(false);
-    assert!(app.dialog.is_some());
-    dismiss(&mut app);
-    assert!(app.dialog.is_none());
-    assert!(selection::range(&app.active().screen).is_some());
-    dismiss(&mut app);
-    assert!(app.active().screen.term.selection.is_none());
+    }
 
-    app.select();
-    app.click(MouseButton::Left, false);
-    assert!(selection::range(&app.active().screen).is_none());
-    assert!(app.accept_key(esc, true, false));
-    app.key("escape", "");
+    app.mods = Mods::CONTROL;
+    assert!(app.accept_key(d, true, false));
+    app.key("d", "\x04");
     assert!(app.dialog.is_none());
     assert_eq!(app.active().id, next);
-    for _ in 0..10 {
-        assert!(!app.accept_key(esc, true, true));
+    for repeat in [true, true, false] {
+        assert!(!app.accept_key(d, true, repeat));
     }
-    assert!(app.accept_key(esc, false, false));
-    assert!(app.accept_key(esc, true, false));
-    app.key("escape", "");
+    assert!(app.accept_key(d, false, false));
+    assert!(app.accept_key(d, true, false));
+    app.key("d", "\x04");
+    assert!(app.tabs.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ctrl_d_that_sent_eof_must_be_released_before_closing_the_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "read line || exit 7");
+    let d = KeyCode::KeyD.into();
+    app.mods = Mods::CONTROL;
+    assert!(app.accept_key(d, true, false));
+    app.key("d", "\x04");
+    app.pump_until(|a| a.active().finished.is_some());
+    assert_eq!(app.active().finished, Some(Ok(7)));
+    assert!(!app.accept_key(d, true, true));
+    // A second key-down without a release is not a fresh press, even when
+    // the backend did not flag it as a repeat.
+    assert!(!app.accept_key(d, true, false));
+    assert!(app.accept_key(d, false, false));
+    assert!(app.accept_key(d, true, false));
+    app.key("d", "\x04");
     assert!(app.tabs.is_empty());
 }
 
@@ -113,6 +158,9 @@ fn always_keeps_startup_and_pty_failures_restartable() {
     assert_ne!(app.active().id, id);
     assert!(matches!(app.active().finished, Some(Err(_))));
     app.key("escape", "");
+    assert!(app.active().finished.is_some());
+    app.mods = Mods::CONTROL;
+    app.key("d", "\x04");
     assert!(app.tabs.is_empty());
 }
 

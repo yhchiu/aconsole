@@ -149,11 +149,13 @@ Linux 與 Windows GNU 正式版均包含兩個原始字型檔及授權全文，�
 
 ## SESSION-01　工作階段結束後的分頁
 
-2026-12-20，Debian 13 開發版。以 `tools/build.sh check` 測試三種 `tabs.close_on_exit` 選項與結束碼 0、7 的組合，確認最後輸出、讀寫佇列釋放、啟動失敗、模擬 PTY 錯誤及熱更新。以 Xvfb 執行 `tools/smoke.py` 與 `tools/settings.py`，核對中英文選項與存檔、結束提示、文字複製、長按 Esc、Enter 重啟和最後一頁關閉。
+2026-12-20，Debian 13 開發版。以 `tools/build.sh check` 測試三種 `tabs.close_on_exit` 選項與結束碼 0、7 的組合，確認最後輸出、讀寫佇列釋放、啟動失敗、模擬 PTY 錯誤及熱更新。以 Xvfb 執行 `tools/settings.py`，核對中英文選項與存檔。
+
+改用 Ctrl+D 後，在 Xvfb 執行 `tools/smoke.py`，中英文介面均通過。長按 Ctrl+D 讓 shell 收到 EOF，結束碼 7 的畫面仍可複製最後輸出。連按兩次 Esc 不會關頁。另開一個已結束的分頁後再次長按 Ctrl+D，只關閉新分頁。原分頁仍可按 Enter 重啟，最後一頁可按 Ctrl+D 關閉。自動測試也涵蓋未標記為連發的重複按下事件。
 
 在 X11 開啟游標閃爍，選 `never`，以同一分頁啟動 shell、等待輸入並回傳 0。執行中有 5 條執行緒、16 個檔案描述符。保留畫面時降至 2 條和 12 個，重啟再退出 20 次後數量相同，沒有子行程或 PTY 主端。保留畫面的私有記憶體從 26,136 KiB 變成 26,024 KiB，最後 5 秒閒置單核心 CPU 取樣為 0.0%。此為短測。
 
-Windows GNU 目標交叉編譯與 Clippy 通過。在 Wine 執行 Windows 測試，結束碼處理、佇列釋放、提示、設定、重啟和 Esc 優先順序均通過。Wine 的 ConPTY 未傳回 `cmd.exe` 的最後一行，獨立呼叫 ConPTY 也出現相同現象。保留 `retained_screen_includes_last_output` 供原生 Windows CI 執行，本次未能在原生 Windows 確認。
+Windows GNU 目標交叉編譯與 Clippy 通過。先前在 Wine 執行 `3e9b5cf` 的 Windows 測試，結束碼處理、佇列釋放、提示、設定、重啟和 Esc 優先順序均通過。Wine 的 ConPTY 未傳回 `cmd.exe` 的最後一行，獨立呼叫 ConPTY 也出現相同現象。`retained_screen_includes_last_output` 和 Ctrl+D 的按鍵行為仍待原生 Windows 驗證。
 
 ## 實作邊界與待驗項目
 
