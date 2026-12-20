@@ -1,6 +1,15 @@
 # <img src="assets/icon/aconsole.png" width="40" height="40" alt=""> aconsole
 
-以 Rust、winit、wgpu、cosmic-text 和 alacritty_terminal 建立的桌面終端機。仍在開發中，[驗收計畫](docs/plans/20261215_aconsole/acceptance.md)列出實機與長時間負載要求。
+aconsole 是一款支援 Windows 與 Linux 的輕量桌面終端機，設計目標是在長時間使用多個分頁時，仍能維持低 CPU 與低記憶體用量。
+
+## 核心特色
+
+- **降低閒置 CPU 用量** — 閒置時等待事件，畫面有變化時合併重繪請求，減少重複繪製。
+- **輕量多分頁** — 同一視窗的分頁共用字型庫與繪圖資源，減少新增分頁時的記憶體開銷。
+- **控制記憶體成長** — 回捲歷史、字形快取與終端輸入輸出佇列各有容量上限，避免資料隨使用時間無限累積。
+- **按需載入設定** — 開啟設定視窗時才啟動獨立行程。關閉視窗後，該行程隨即結束並釋放字型與繪圖資源。
+
+aconsole 以 Rust 編寫，使用 winit、wgpu、cosmic-text 和 alacritty_terminal。專案仍在開發中，Windows 與 Linux 的 72 小時多分頁測試尚待完成，測試條件詳見[驗收計畫](docs/plans/20261215_aconsole/acceptance.md)。
 
 ## Debian 10 至 13 共用發行版
 
