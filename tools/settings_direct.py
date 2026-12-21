@@ -7,8 +7,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 from bench import xdo
+from titlebar import wait_for
 
 
 def check(binary, default):
@@ -38,9 +40,15 @@ def check(binary, default):
                     time.sleep(.2)
                     xdo("click", "1")
                     time.sleep(.3)
+                    xdo("key", "Escape")
+                    wait_for(lambda: xdo("getwindowname", wins[0]).endswith(
+                        ("— Unsaved settings", "— 尚未儲存的設定")), "close prompt")
+                    assert not path.exists()
                 xdo("key", "Escape" if default else "ctrl+s")
                 assert app.wait(timeout=10) == 0
                 assert path.exists() and not path.with_name("aconsole-window.toml").exists()
+                if not default:
+                    assert tomllib.loads(path.read_text())["ui"]["show_menu_bar"] is True
             finally:
                 if app.poll() is None:
                     app.kill()

@@ -111,6 +111,12 @@ def settings(window, lang):
             linux.xdo("click", "1")
             time.sleep(.3)
         linux.xdo("key", "--delay", "60", action)
+        if action == "Escape":
+            if not window:
+                linux.wait(lambda: linux.xdo("getwindowname", target).endswith(
+                    ("— Unsaved settings", "— 尚未儲存的設定")))
+            time.sleep(.3)
+            linux.xdo("key", "--delay", "60", "shift+Tab", "Return")
         linux.wait(lambda: linux.children() == pids)
         if not window:
             linux.xdo("windowfocus", linux.handle)

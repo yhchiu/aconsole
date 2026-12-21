@@ -1,5 +1,6 @@
 //! Standalone editor. No terminal, PTY or persisted terminal geometry.
 use super::*;
+use form::ClosePrompt;
 use winit::{dpi::LogicalSize, event_loop::ControlFlow, keyboard::KeyCode};
 
 pub fn run(
@@ -65,11 +66,11 @@ impl Host {
         }
     }
 
-    fn confirm_close(&mut self, show: bool) {
-        if self.editor.form.confirm_close == show {
+    fn set_prompt(&mut self, prompt: Option<ClosePrompt>) {
+        if self.editor.form.close_prompt == prompt {
             return;
         }
-        self.editor.form.confirm_close = show;
+        self.editor.form.close_prompt = prompt;
         self.editor.dirty = true;
         // A held Escape that dismissed the prompt must not cancel the draft.
         self.held.clear();
@@ -80,20 +81,33 @@ impl Host {
         }
     }
 
+    fn request_close(&mut self, el: &ActiveEventLoop) {
+        if self.editor.form.close_prompt.is_some() {
+            // Closing the confirmation itself always keeps the draft.
+            self.set_prompt(None);
+        } else if self.editor.form.modified() {
+            self.set_prompt(Some(ClosePrompt::Settings));
+        } else {
+            el.exit();
+        }
+    }
+
     fn handle_request(&mut self, el: &ActiveEventLoop) {
         if self.window.is_none() {
             return;
         }
         let _focus = match self.focus_request.take() {
             Some(instance::Request::Raise(focus)) => {
-                if focus.terminal.is_some() {
-                    self.confirm_close(false);
+                if focus.terminal.is_some()
+                    && self.editor.form.close_prompt == Some(ClosePrompt::TerminalClosed)
+                {
+                    self.set_prompt(None);
                 }
                 focus
             }
             Some(instance::Request::Closed) if !self.editor.form.modified() => return el.exit(),
             Some(instance::Request::Closed) => {
-                self.confirm_close(true);
+                self.set_prompt(Some(ClosePrompt::TerminalClosed));
                 instance::Focus::default()
             }
             None => return,
@@ -141,7 +155,7 @@ impl Host {
     }
 
     fn title(&self) -> String {
-        let label = if self.editor.form.confirm_close {
+        let label = if self.editor.form.close_prompt.is_some() {
             Form::prompt_title(self.editor.lang)
         } else {
             self.editor.lang.tr("Settings", "設定")
@@ -269,17 +283,16 @@ impl ApplicationHandler for Host {
         self.check_device();
         let w = self.window.as_ref().unwrap();
         match &e {
-            WindowEvent::CloseRequested if self.editor.form.confirm_close => {
-                return self.confirm_close(false);
-            }
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => return el.exit(),
+            WindowEvent::CloseRequested => return self.request_close(el),
+            WindowEvent::Destroyed => return el.exit(),
             WindowEvent::RedrawRequested => {
                 if self.drawable() && self.recovery.can_draw(Instant::now()) {
                     match self.redraw() {
                         Err(fault) => self.fault(fault),
                         Ok(Action::Reload) => self.reload_config(),
-                        Ok(Action::Cancel) => el.exit(),
-                        Ok(Action::Continue) => self.confirm_close(false),
+                        Ok(Action::Close) => self.request_close(el),
+                        Ok(Action::Discard) => el.exit(),
+                        Ok(Action::Continue) => self.set_prompt(None),
                         Ok(Action::Apply) => self.apply(),
                         Ok(Action::Save) => {
                             if self.editor.form.save(self.editor.lang).is_some() {
@@ -287,7 +300,7 @@ impl ApplicationHandler for Host {
                                 el.exit()
                             } else {
                                 // Return to the draft so the validation or I/O error is visible.
-                                self.confirm_close(false);
+                                self.set_prompt(None);
                             }
                         }
                         _ => (),

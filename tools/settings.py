@@ -59,6 +59,16 @@ def click(window, x, y):
     time.sleep(.20)
 
 
+def expect_unsaved(editor):
+    wait_for(lambda: xdo("getwindowname", editor).endswith(
+        ("— Unsaved settings", "— 尚未儲存的設定")), "unsaved settings dialog")
+
+
+def editor_height(editor):
+    geom = xdo("getwindowgeometry", "--shell", editor)
+    return int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
+
+
 def edit(window, config, original):
     # Fixed Xvfb scale, 80 x 24 terminal. The settings page is independent
     # of the configured terminal typeface.
@@ -70,6 +80,12 @@ def edit(window, config, original):
     editor = wait_window(window, True)
     click(editor, 185, 187)  # Show menu bar
     key("Escape")
+    expect_unsaved(editor)
+    key("Return")  # Keep editing by default.
+    assert wait_window(window, True) == editor
+    click(editor, 213, editor_height(editor) - 20)  # Cancel
+    expect_unsaved(editor)
+    key("shift+Tab", "Return")  # Discard and close
     wait_window(window, False)
     assert config.read_text() == original
 
@@ -86,8 +102,7 @@ def edit(window, config, original):
     subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"F8", check=True)
     key("ctrl+v")
     time.sleep(.3)
-    geom = xdo("getwindowgeometry", "--shell", editor)
-    height = int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
+    height = editor_height(editor)
     config.chmod(0o400)
     click(editor, 140, height - 20)  # Apply fails, keeping the draft
     wait_window(window, True)
@@ -105,6 +120,8 @@ def edit(window, config, original):
     click(editor, 60, 56)  # General
     click(editor, 185, 187)
     key("Escape")
+    expect_unsaved(editor)
+    key("shift+Tab", "Return")
     wait_window(window, False)
     assert config.read_text() == edited
 
@@ -117,8 +134,7 @@ def edit(window, config, original):
     key("ctrl+s")
     wait_window(window, True)
     assert config.read_text() == external
-    geom = xdo("getwindowgeometry", "--shell", editor)
-    height = int(dict(line.split("=") for line in geom.splitlines())["HEIGHT"])
+    height = editor_height(editor)
     click(editor, 300, height - 20)  # Reload from disk
     click(editor, 185, 187)
     click(editor, 185, 260)  # Hide title bar
@@ -250,8 +266,7 @@ def lifecycle(binary):
                 xdo("windowfocus", main)
                 key("ctrl+shift+w", "Right", "Return")
                 assert app.wait(timeout=5) == 0
-                wait_for(lambda: xdo("getwindowname", editor).endswith(
-                    ("— Unsaved settings", "— 尚未儲存的設定")), "unsaved settings dialog")
+                expect_unsaved(editor)
                 xdo("windowfocus", editor)
                 key("Return")  # Continue editing by default.
                 assert xdo("getwindowname", editor).endswith(("— Settings", "— 設定"))

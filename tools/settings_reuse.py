@@ -202,6 +202,11 @@ def exercise(binary, root):
                 app.wait(timeout=5)
                 expect(prompt)
 
+            xdo("key", "alt+F4")
+            expect(prompt)
+            xdo("key", "Escape")
+            expect(normal)
+            assert config.read_text() == source
             close_owner(caller)
             if lang == "en":
                 config.chmod(0o400)

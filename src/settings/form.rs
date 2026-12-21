@@ -234,11 +234,33 @@ const PAGES: &[(&str, &str, &[Field])] = &[
 pub enum Action {
     #[default]
     None,
-    Cancel,
+    Close,
+    Discard,
     Continue,
     Save,
     Apply,
     Reload,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ClosePrompt {
+    Settings,
+    TerminalClosed,
+}
+
+impl ClosePrompt {
+    fn question(self, l: Lang) -> &'static str {
+        match self {
+            Self::Settings => l.tr(
+                "Save your changes before closing settings?",
+                "要先儲存變更再關閉設定視窗嗎？",
+            ),
+            Self::TerminalClosed => l.tr(
+                "The terminal window closed.\nSave your changes before closing settings?",
+                "終端視窗已關閉。要先儲存變更再關閉設定視窗嗎？",
+            ),
+        }
+    }
 }
 
 #[derive(PartialEq)]
@@ -257,7 +279,7 @@ pub struct Form {
     new_profile: String,
     new_variable: String,
     state: EditState,
-    pub(super) confirm_close: bool,
+    pub(super) close_prompt: Option<ClosePrompt>,
     pub external: bool,
 }
 
@@ -281,7 +303,7 @@ impl Form {
             new_profile: String::new(),
             new_variable: String::new(),
             state: EditState::Clean,
-            confirm_close: false,
+            close_prompt: None,
             external: false,
         }
     }
@@ -349,19 +371,16 @@ impl Form {
         l.tr("Unsaved settings", "尚未儲存的設定")
     }
 
-    fn close_dialog(ctx: &egui::Context, l: Lang) -> Action {
+    fn close_dialog(ctx: &egui::Context, l: Lang, prompt: ClosePrompt) -> Action {
         let mut action = Action::None;
         let frame = egui::Frame::popup(&ctx.style()).inner_margin(16);
-        egui::Modal::new("terminal_closed".into())
+        egui::Modal::new("unsaved_settings".into())
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_max_width(440.);
                 ui.heading(Self::prompt_title(l));
                 ui.add_space(6.);
-                ui.label(l.tr(
-                    "The terminal window closed.\nSave your changes before closing settings?",
-                    "終端視窗已關閉。要先儲存變更再關閉設定視窗嗎？",
-                ));
+                ui.label(prompt.question(l));
                 ui.add_space(12.);
                 ui.horizontal_wrapped(|ui| {
                     let save = ui.button(l.tr("Save and close", "儲存並關閉"));
@@ -377,7 +396,7 @@ impl Form {
                     {
                         Action::Save
                     } else if discard.clicked() {
-                        Action::Cancel
+                        Action::Discard
                     } else if keep.clicked() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
                         Action::Continue
                     } else {
@@ -405,7 +424,7 @@ impl Form {
             });
         });
         egui::TopBottomPanel::bottom("bottom").show(ctx, |ui| {
-            if self.confirm_close {
+            if self.close_prompt.is_some() {
                 ui.disable();
             }
             ui.add_space(5.);
@@ -435,7 +454,8 @@ impl Form {
                 );
             }
             ui.horizontal_wrapped(|ui| {
-                let ok = !self.confirm_close && self.validation.is_none() && self.modified();
+                let ok =
+                    self.close_prompt.is_none() && self.validation.is_none() && self.modified();
                 if ui
                     .add_enabled(
                         ok,
@@ -460,7 +480,7 @@ impl Form {
                 if ui.button(l.tr("Cancel   Esc", "取消   Esc")).clicked()
                     || ctx.input(|i| i.key_pressed(egui::Key::Escape))
                 {
-                    action = Action::Cancel;
+                    action = Action::Close;
                 }
                 if ui
                     .button(l.tr("Reload from disk", "重新載入"))
@@ -479,7 +499,7 @@ impl Form {
             .resizable(false)
             .exact_width((ctx.content_rect().width() * 0.2).clamp(136., 168.))
             .show(ctx, |ui| {
-                if self.confirm_close {
+                if self.close_prompt.is_some() {
                     ui.disable();
                 }
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -499,7 +519,7 @@ impl Form {
                 });
             });
         egui::CentralPanel::default().show(ctx, |ui| {
-            if self.confirm_close {
+            if self.close_prompt.is_some() {
                 ui.disable();
             }
             let (en, zh, fields) = PAGES[self.page];
@@ -533,8 +553,8 @@ impl Form {
                 });
         });
         // Global form shortcuts (especially Esc) must not bypass the dialog.
-        if self.confirm_close {
-            Self::close_dialog(ctx, l)
+        if let Some(prompt) = self.close_prompt {
+            Self::close_dialog(ctx, l, prompt)
         } else {
             action
         }
@@ -1284,39 +1304,45 @@ mod tests {
     }
 
     #[test]
-    fn terminal_close_prompt_keeps_the_draft_by_default_in_both_languages() {
+    fn close_prompts_keep_the_draft_by_default_in_both_languages() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
         let c = Config::safe();
         for l in [Lang(false), Lang(true)] {
-            for key in [egui::Key::Enter, egui::Key::Escape, egui::Key::S] {
-                let ctx = egui::Context::default();
-                let mut form = Form::new(&path);
-                form.modify_for_test();
-                form.confirm_close = true;
-                let _ = ctx.run(Default::default(), |ctx| {
-                    assert!(matches!(form.show(ctx, &c, &path, l), Action::None));
-                });
-                let mut input = egui::RawInput::default();
-                if key == egui::Key::S {
-                    input.modifiers = egui::Modifiers::CTRL;
+            assert_ne!(
+                ClosePrompt::Settings.question(l),
+                ClosePrompt::TerminalClosed.question(l)
+            );
+            for prompt in [ClosePrompt::Settings, ClosePrompt::TerminalClosed] {
+                for key in [egui::Key::Enter, egui::Key::Escape, egui::Key::S] {
+                    let ctx = egui::Context::default();
+                    let mut form = Form::new(&path);
+                    form.modify_for_test();
+                    form.close_prompt = Some(prompt);
+                    let _ = ctx.run(Default::default(), |ctx| {
+                        assert!(matches!(form.show(ctx, &c, &path, l), Action::None));
+                    });
+                    let mut input = egui::RawInput::default();
+                    if key == egui::Key::S {
+                        input.modifiers = egui::Modifiers::CTRL;
+                    }
+                    input.events.push(egui::Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed: true,
+                        repeat: false,
+                        modifiers: input.modifiers,
+                    });
+                    let mut action = Action::None;
+                    let _ = ctx.run(input, |ctx| action = form.show(ctx, &c, &path, l));
+                    if key == egui::Key::S {
+                        assert!(matches!(action, Action::Save));
+                    } else {
+                        assert!(matches!(action, Action::Continue));
+                    }
+                    form.assert_draft();
+                    assert!(!path.exists());
                 }
-                input.events.push(egui::Event::Key {
-                    key,
-                    physical_key: Some(key),
-                    pressed: true,
-                    repeat: false,
-                    modifiers: input.modifiers,
-                });
-                let mut action = Action::None;
-                let _ = ctx.run(input, |ctx| action = form.show(ctx, &c, &path, l));
-                if key == egui::Key::S {
-                    assert!(matches!(action, Action::Save));
-                } else {
-                    assert!(matches!(action, Action::Continue));
-                }
-                form.assert_draft();
-                assert!(!path.exists());
             }
         }
     }

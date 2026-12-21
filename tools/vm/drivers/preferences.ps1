@@ -80,6 +80,12 @@ copy_tab="Ctrl+Shift+D"
         Click-Point 60 56
         Click-Point 185 187
         Send-Key 27
+        Wait-Condition {
+            $script:editor.Refresh()
+            $script:editor.MainWindowTitle -in 'aconsole — Unsaved settings','aconsole — 尚未儲存的設定'
+        }
+        Send-Key 16,9
+        Send-Key 13
         Wait-Settings $false 0
         Check-File $edited
         Send-Key 119
