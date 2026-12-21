@@ -1,4 +1,4 @@
-use super::{Focus, Request, config_key};
+use super::{Request, Target, config_key};
 use rustix::{
     event::{PollFd, PollFlags, poll},
     io::Errno,
@@ -70,7 +70,12 @@ impl Endpoint {
         }
     }
 
-    pub fn notify(&self, terminal: Option<u32>, token: Option<&str>) -> io::Result<bool> {
+    pub fn notify(
+        &self,
+        terminal: Option<u32>,
+        token: Option<&str>,
+        target: Target,
+    ) -> io::Result<bool> {
         let fd = socket(SocketFlags::NONBLOCK)?;
         match net::connect(&fd, &self.0) {
             Err(Errno::CONNREFUSED) => return Ok(false),
@@ -85,7 +90,7 @@ impl Endpoint {
         }
         let token = token.filter(|v| v.len() <= LIMIT).unwrap_or_default();
         let mut packet = [0; LIMIT + 5];
-        packet[..5].copy_from_slice(&super::header(terminal));
+        packet[..5].copy_from_slice(&super::header(terminal, target));
         packet[5..5 + token.len()].copy_from_slice(token.as_bytes());
         net::send(&fd, &packet[..5 + token.len()], net::SendFlags::NOSIGNAL)?;
         Ok(true)
@@ -118,15 +123,13 @@ impl Server {
             let mut data = [0; LIMIT + 5];
             if let Ok((n, total)) = net::recv(client, &mut data, net::RecvFlags::TRUNC)
                 && total == n
-                && n >= 5
-                && data[0] == 2
+                && let Some(mut focus) = super::parse_header(&data[..n])
             {
-                let terminal = super::requester(&data);
-                let token = std::str::from_utf8(&data[5..n])
+                focus.token = std::str::from_utf8(&data[5..n])
                     .ok()
                     .filter(|v| !v.is_empty() && !v.contains('\0'))
                     .map(str::to_owned);
-                return Ok(Request::Raise(Focus { terminal, token }));
+                return Ok(Request::Raise(focus));
             }
         }
     }

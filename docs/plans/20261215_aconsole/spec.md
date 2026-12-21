@@ -129,7 +129,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 | 檢視 | 放大、縮小、重設字級 |
 | 分頁 | 上一頁、下一頁、依序號切換、重新命名、設定分頁色彩、關閉其他分頁 |
 | 設定 | 顯示目前設定檔路徑、切換快捷鍵直通 |
-| 說明 | 關於 aconsole，顯示版本資訊 |
+| 說明 | 關於，開啟設定視窗的「關於」首頁，顯示版本與授權資訊 |
 
 ### MENU-03　分頁標籤右鍵選單
 
@@ -150,7 +150,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 | 操作 | 設定欄位 | 預設快捷鍵 |
 |---|---|---|
 | 暫時顯示或聚焦主選單 | `show_menu` | `Ctrl+Shift+M` |
-| 顯示設定檔路徑、關於 aconsole | `show_config_path`、`about` | 未綁定 |
+| 顯示設定檔路徑、關於 | `show_config_path`、`about` | 未綁定 |
 | 以預設格式複製選取文字、貼上 | `copy`、`paste` | `Ctrl+Shift+C`、`Ctrl+Shift+V` |
 | 複製為純文字 | `copy_plain` | `Ctrl+Shift+1` |
 | 複製為帶 ANSI 控制碼的文字 | `copy_ansi` | `Ctrl+Shift+2` |

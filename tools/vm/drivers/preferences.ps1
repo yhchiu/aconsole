@@ -89,7 +89,12 @@ copy_tab="Ctrl+Shift+D"
         Wait-Settings $false 0
         Check-File $edited
         Send-Key 119
-        Wait-Condition { $app.Refresh(); $app.MainWindowTitle -like 'aconsole — aconsole *' }
+        Wait-Settings $true
+        # This point is empty on About and would toggle a checkbox on General.
+        Click-Point 185 187
+        Send-Key 27
+        Wait-Settings $false 0
+        Check-File $edited
 
         Send-Key 120
         Wait-Settings $true

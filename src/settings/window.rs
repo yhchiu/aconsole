@@ -11,6 +11,7 @@ pub fn run(
     server: instance::Server,
 ) {
     let mut host = Host::new(editor, wake, queued);
+    host.editor.form.navigate(process::initial_target());
     instance::listen(server, host.wake.clone(), host.focus_request.clone())
         .expect("settings listener");
     el.run_app(&mut host).unwrap();
@@ -98,6 +99,9 @@ impl Host {
         }
         let _focus = match self.focus_request.take() {
             Some(instance::Request::Raise(focus)) => {
+                if self.editor.form.navigate(focus.target) {
+                    self.editor.dirty = true;
+                }
                 if focus.terminal.is_some()
                     && self.editor.form.close_prompt == Some(ClosePrompt::TerminalClosed)
                 {
@@ -236,9 +240,8 @@ impl Host {
             window.set_title(&self.title());
         }
         self.recovery = Recovery::Ready;
-        if std::mem::take(&mut self.first) && std::env::var_os(process::FRAME).is_some() {
-            use std::io::Write;
-            let _ = writeln!(std::io::stdout(), "settings_frame");
+        if std::mem::take(&mut self.first) {
+            process::report_frame();
         }
         Ok(action)
     }

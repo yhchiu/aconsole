@@ -59,6 +59,10 @@ pub(super) struct About {
 }
 
 impl About {
+    pub(super) fn show_overview(&mut self) -> bool {
+        std::mem::take(&mut self.view) != View::Overview
+    }
+
     pub(super) fn show(&mut self, ui: &mut Ui, l: Lang) {
         let third_party = l.tr("Third-party licenses", "第三方元件與字型授權");
         let was_overview = self.view == View::Overview;
@@ -291,9 +295,14 @@ mod tests {
             assert!(position(&out, "Copyright 2020 The JetBrains").is_none());
             let out = render(&mut page, click(&out, third_party));
             assert!(position(&out, "Copyright 2020 The JetBrains").is_some());
-            let out = render(&mut page, click(&out, back));
+            assert!(page.show_overview());
+            let out = render(&mut page, vec![]);
             assert!(position(&out, "GPL-3.0-only").is_some());
             assert!(position(&out, "Copyright 2020 The JetBrains").is_none());
+            let out = render(&mut page, click(&out, third_party));
+            assert!(position(&out, "Copyright 2020 The JetBrains").is_some());
+            let out = render(&mut page, click(&out, back));
+            assert!(position(&out, "GPL-3.0-only").is_some());
         }
     }
 }

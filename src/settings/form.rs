@@ -297,6 +297,16 @@ pub struct Form {
 }
 
 impl Form {
+    pub(super) fn navigate(&mut self, target: Target) -> bool {
+        if target == Target::Current {
+            return false;
+        }
+        let page = PAGES.iter().position(|p| p.0 == ABOUT).unwrap();
+        let changed = self.page != page;
+        self.page = page;
+        self.about.show_overview() || changed
+    }
+
     pub(super) fn modified(&self) -> bool {
         self.state == EditState::Modified
     }
@@ -1189,6 +1199,23 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn about_keeps_the_unsaved_draft_and_preferences_keeps_the_current_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        form.modify_for_test();
+        assert!(!form.navigate(Target::Current));
+        assert_eq!(form.page, 0);
+        assert!(form.navigate(Target::About));
+        assert_eq!(PAGES[form.page], ("About", "關於", &[][..]));
+        assert!(!form.navigate(Target::Current));
+        assert!(!form.navigate(Target::About));
+        assert_eq!(PAGES[form.page].0, ABOUT);
+        form.assert_draft();
+        assert!(!path.exists());
+    }
 
     #[test]
     fn tab_close_controls_follow_the_draft_and_keep_the_bar_position() {

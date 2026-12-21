@@ -1,4 +1,4 @@
-use super::{Focus, Request, config_key};
+use super::{Request, Target, config_key};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
@@ -143,7 +143,12 @@ impl Endpoint {
         }
     }
 
-    pub fn notify(&self, terminal: Option<u32>, _token: Option<&str>) -> io::Result<bool> {
+    pub fn notify(
+        &self,
+        terminal: Option<u32>,
+        _token: Option<&str>,
+        target: Target,
+    ) -> io::Result<bool> {
         let mut pipe = match OpenOptions::new()
             .write(true)
             .custom_flags(SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS)
@@ -174,7 +179,7 @@ impl Endpoint {
             }
             AllowSetForegroundWindow(pid);
         }
-        pipe.write_all(&super::header(terminal))?;
+        pipe.write_all(&super::header(terminal, target))?;
         Ok(true)
     }
 }
@@ -232,10 +237,8 @@ impl Server {
                     || GetLastError() == ERROR_IO_PENDING
                         && GetOverlappedResult(handle, &read, &mut bytes, 1) != 0;
                 DisconnectNamedPipe(handle);
-                if received && bytes == 5 && packet[0] == 2 {
-                    return Ok(Request::Raise(Focus {
-                        terminal: super::requester(&packet),
-                    }));
+                if received && let Some(focus) = super::parse_header(&packet[..bytes as usize]) {
+                    return Ok(Request::Raise(focus));
                 }
             }
         }

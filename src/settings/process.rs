@@ -1,15 +1,23 @@
 use super::*;
 use std::{
-    io,
+    io::{self, Read, Write},
     path::Path,
     process::{Command, Stdio},
     sync::mpsc::{self, Receiver},
 };
 
 pub(super) const CHILD: &str = "ACONSOLE_SETTINGS_CHILD";
+const ABOUT: &str = "ACONSOLE_SETTINGS_ABOUT";
 pub(super) const SAVED: i32 = 10;
 const REUSED: i32 = 11;
-pub(super) const FRAME: &str = "ACONSOLE_SETTINGS_FRAME";
+const FRAME: &str = "ACONSOLE_SETTINGS_FRAME";
+const FIRST_FRAME: &[u8] = b"settings_frame\n";
+
+pub(super) fn report_frame() {
+    if std::env::var_os(FRAME).is_some() {
+        let _ = io::stdout().write_all(FIRST_FRAME);
+    }
+}
 
 pub(super) fn launcher() -> Option<u32> {
     std::env::var(CHILD)
@@ -17,6 +25,14 @@ pub(super) fn launcher() -> Option<u32> {
         .parse()
         .ok()
         .filter(|&pid| pid > 0)
+}
+
+pub(super) fn initial_target() -> Target {
+    if launcher().is_some() && std::env::var_os(ABOUT).as_deref() == Some("1".as_ref()) {
+        Target::About
+    } else {
+        Target::Current
+    }
 }
 
 fn already_open(lang: Lang) -> &'static str {
@@ -37,13 +53,18 @@ pub fn report_reuse() {
     eprintln!("{}", already_open(lang));
 }
 
-fn command(path: &Path) -> io::Result<Command> {
+fn command(path: &Path, target: Target) -> io::Result<Command> {
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("--settings")
         .arg("--config")
         .arg(std::path::absolute(path)?)
         .env(CHILD, std::process::id().to_string())
         .stdin(Stdio::null());
+    if target == Target::About {
+        cmd.env(ABOUT, "1");
+    } else {
+        cmd.env_remove(ABOUT);
+    }
     for key in [
         "ACONSOLE_PROBE",
         "ACONSOLE_COST",
@@ -53,9 +74,8 @@ fn command(path: &Path) -> io::Result<Command> {
     ] {
         cmd.env_remove(key);
     }
-    if std::env::var_os(FRAME).is_none() {
-        cmd.stdout(Stdio::null());
-    }
+    // The launch thread waits for this one-shot event, never the terminal UI.
+    cmd.env(FRAME, "1").stdout(Stdio::piped());
     Ok(cmd)
 }
 
@@ -67,20 +87,26 @@ enum Event {
 pub struct Editor {
     events: Receiver<Event>,
     owner: Option<instance::Endpoint>,
+    pending_about: bool,
 }
 
 impl Editor {
-    fn launch(path: PathBuf, wake: Wake, token: Option<String>) -> io::Result<Self> {
+    fn launch(
+        path: PathBuf,
+        wake: Wake,
+        token: Option<String>,
+        target: Target,
+    ) -> io::Result<Self> {
         let (sender, events) = mpsc::channel();
         std::thread::Builder::new().spawn(move || {
             // Check outside the event loop: resolving a custom path can do I/O.
             let launch = || -> io::Result<Option<i32>> {
                 let endpoint = instance::Endpoint::new(&path)?;
-                if endpoint.notify(Some(std::process::id()), token.as_deref())? {
+                if endpoint.notify(Some(std::process::id()), token.as_deref(), target)? {
                     return Ok(Some(REUSED));
                 }
                 // The child arbitrates simultaneous launches before creating a window.
-                let mut cmd = command(&path)?;
+                let mut cmd = command(&path, target)?;
                 #[cfg(target_os = "linux")]
                 {
                     cmd.env_remove("XDG_ACTIVATION_TOKEN");
@@ -89,8 +115,15 @@ impl Editor {
                     }
                 }
                 let mut child = cmd.spawn()?;
-                let _ = sender.send(Event::Started(endpoint));
-                wake();
+                // Spawning alone does not mean the child can receive a page request.
+                let mut frame = [0; FIRST_FRAME.len()];
+                if child.stdout.take().unwrap().read_exact(&mut frame).is_ok()
+                    && frame == FIRST_FRAME
+                {
+                    report_frame();
+                    let _ = sender.send(Event::Started(endpoint));
+                    wake();
+                }
                 Ok(child.wait()?.code())
             };
             let _ = sender.send(Event::Exited(launch().ok().flatten()));
@@ -99,15 +132,23 @@ impl Editor {
         Ok(Self {
             events,
             owner: None,
+            pending_about: false,
         })
     }
 }
 
 impl App {
-    pub fn open_settings(&mut self) {
+    pub fn open_settings(&mut self, target: Target) {
         self.editor_events();
+        self.request_settings(target);
+    }
+
+    fn request_settings(&mut self, target: Target) {
         let opening = self.lang.tr("Opening settings…", "正在開啟設定視窗…");
-        if self.editor.as_ref().is_some_and(|e| e.owner.is_none()) {
+        if let Some(editor) = self.editor.as_mut()
+            && editor.owner.is_none()
+        {
+            editor.pending_about |= target == Target::About;
             return self.toast(opening);
         }
         #[cfg(target_os = "linux")]
@@ -118,14 +159,14 @@ impl App {
         #[cfg(not(target_os = "linux"))]
         let token = None;
         if let Some(owner) = self.editor.as_ref().and_then(|e| e.owner.as_ref()) {
-            match owner.notify(Some(std::process::id()), token.as_deref()) {
+            match owner.notify(Some(std::process::id()), token.as_deref(), target) {
                 Ok(true) => self.toast(already_open(self.lang)),
                 Ok(false) => self.toast(opening),
                 Err(_) => self.editor_failed(),
             }
             return;
         }
-        match Editor::launch(self.path.clone(), self.wake.clone(), token) {
+        match Editor::launch(self.path.clone(), self.wake.clone(), token, target) {
             Ok(editor) => self.editor = Some(editor),
             Err(_) => self.editor_failed(),
         }
@@ -149,9 +190,11 @@ impl App {
             match event {
                 Event::Started(owner) => editor.owner = Some(owner),
                 Event::Exited(code) => {
+                    let pending_about = editor.pending_about;
                     self.editor = None;
                     match code {
                         Some(SAVED) => self.read_settings(true),
+                        Some(REUSED) if pending_about => self.request_settings(Target::About),
                         Some(REUSED) => self.toast(already_open(self.lang)),
                         Some(0) => (),
                         _ => self.editor_failed(),
@@ -160,22 +203,82 @@ impl App {
                 }
             }
         }
+        // A single wake can cover both startup and exit. Drain it before
+        // sending a queued navigation request to the surviving window.
+        if editor.owner.is_some() && std::mem::take(&mut editor.pending_about) {
+            self.request_settings(Target::About);
+        }
     }
 }
 
 #[test]
 fn launch_only_passes_settings_and_absolute_main_path() {
     let path = Path::new("missing dir/設定.toml");
-    let cmd = command(path).unwrap();
+    let cmd = command(path, Target::Current).unwrap();
     let args = cmd.get_args().collect::<Vec<_>>();
     assert_eq!(args.len(), 3);
     assert_eq!(args[0], "--settings");
     assert_eq!(args[1], "--config");
     assert_eq!(args[2], std::path::absolute(path).unwrap());
+    assert!(cmd.get_envs().any(|(k, v)| k == ABOUT && v.is_none()));
+    let about = command(path, Target::About).unwrap();
+    assert!(about.get_args().eq(args));
+    assert!(
+        about
+            .get_envs()
+            .any(|(k, v)| k == ABOUT && v == Some("1".as_ref()))
+    );
     assert!(
         cmd.get_envs()
             .any(|(k, v)| k == "ACONSOLE_PROBE" && v.is_none())
     );
+}
+
+#[test]
+fn menu_about_during_startup_reaches_the_same_editor() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.toml");
+    let mut app = App::fixture(path.clone(), "exit 0");
+    let (tx, events) = mpsc::channel();
+    app.editor = Some(Editor {
+        events,
+        owner: None,
+        pending_about: false,
+    });
+    app.heading(5); // Help
+    app.navigate("up");
+    app.navigate("enter");
+    assert!(app.menu.is_none());
+    app.act("settings");
+    let endpoint = instance::Endpoint::new(&path).unwrap();
+    let server = endpoint.bind().unwrap().unwrap();
+    tx.send(Event::Started(endpoint)).unwrap();
+    app.editor_events();
+    let (tx, rx) = mpsc::channel();
+    let listener = std::thread::spawn(move || tx.send(server.receive(None)).unwrap());
+    let request = rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    assert!(matches!(request, instance::Request::Raise(instance::Focus {
+        target: Target::About, terminal: Some(pid), ..
+    }) if pid == std::process::id()));
+    listener.join().unwrap();
+}
+
+#[test]
+fn pending_about_does_not_hide_a_queued_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.toml");
+    let mut app = App::fixture(path.clone(), "exit 0");
+    let (tx, events) = mpsc::channel();
+    app.editor = Some(Editor {
+        events,
+        owner: None,
+        pending_about: true,
+    });
+    tx.send(Event::Started(instance::Endpoint::new(&path).unwrap()))
+        .unwrap();
+    tx.send(Event::Exited(Some(0))).unwrap();
+    app.editor_events();
+    assert!(app.editor.is_none());
 }
 
 #[test]
@@ -187,15 +290,16 @@ fn repeated_open_distinguishes_startup_from_reuse() {
     app.editor = Some(Editor {
         events,
         owner: None,
+        pending_about: false,
     });
-    app.open_settings();
+    app.act("settings");
     assert_eq!(app.notice, "Opening settings…");
 
     // A spawned child may not have claimed its endpoint yet.
     let endpoint = instance::Endpoint::new(&path).unwrap();
     tx.send(Event::Started(endpoint)).unwrap();
     app.lang = Lang(true);
-    app.open_settings();
+    app.act("settings");
     assert_eq!(app.notice, "正在開啟設定視窗…");
     assert!(app.editor.is_some());
 
@@ -221,6 +325,7 @@ fn exit_and_notify_share_one_reload_and_keep_live_sessions() {
         app.editor = Some(Editor {
             events,
             owner: None,
+            pending_about: false,
         });
         tx.send(Event::Exited(code)).unwrap();
         app.editor_events();

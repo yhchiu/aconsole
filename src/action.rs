@@ -81,7 +81,7 @@ impl Config {
             "show_menu" => ("Menu", "選單"),
             "settings" => ("Preferences", "偏好設定"),
             "show_config_path" => ("Configuration path", "設定檔路徑"),
-            "about" => ("About aconsole", "關於 aconsole"),
+            "about" => ("About", "關於"),
             "diagnostics" => ("Resource usage", "資源診斷"),
             "fullscreen" => ("Fullscreen", "全螢幕"),
             "toggle_passthrough" => ("Pass shortcuts through", "切換快捷鍵直通"),
@@ -123,6 +123,8 @@ impl Config {
 #[test]
 fn dispatch() {
     let c = Config::parse("").unwrap();
+    assert_eq!(c.label("about", Lang(false)), "About");
+    assert_eq!(c.label("about", Lang(true)), "關於");
     for key in c.bindings.values() {
         for l in [Lang(true), Lang(false)] {
             assert!(!c.label(key, l).is_empty())

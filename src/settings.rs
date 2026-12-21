@@ -5,7 +5,7 @@ mod wayland;
 #[cfg(target_os = "linux")]
 pub use wayland::Activation;
 mod window;
-pub use instance::claim;
+pub use instance::{Target, claim};
 pub use window::run;
 mod form;
 mod licenses;

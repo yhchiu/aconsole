@@ -113,15 +113,23 @@ def edit(window, config, original):
     edited = config.read_text()
     assert tomllib.loads(edited)["keys"]["about"] == "F8"
     assert edited.startswith("# hand edited")
+    click(editor, 60, 56)  # General
+    click(editor, 185, 187)  # Leave an unsaved menu bar change.
     xdo("windowfocus", window)
     key("F8")
-    assert "aconsole — aconsole " in xdo("getwindowname", window)
     assert wait_window(window, True) == editor
-    click(editor, 60, 56)  # General
+    # This spot toggles the change back on General, but is empty on About.
     click(editor, 185, 187)
     key("Escape")
     expect_unsaved(editor)
     key("shift+Tab", "Return")
+    wait_window(window, False)
+    assert config.read_text() == edited
+
+    key("ctrl+shift+m", "Up", "Return")  # About from the panel
+    editor = wait_window(window, True)
+    click(editor, 185, 187)  # Opening About must not land on General.
+    key("Escape")
     wait_window(window, False)
     assert config.read_text() == edited
 

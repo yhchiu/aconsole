@@ -631,14 +631,11 @@ impl App {
             k if k.starts_with("new_tab_profile.") => {
                 self.new_tab(k.strip_prefix("new_tab_profile."))
             }
-            "settings" => self.open_settings(),
+            "settings" => self.open_settings(settings::Target::Current),
+            "about" => self.open_settings(settings::Target::About),
             "show_menu" => self.show_menu(),
             "show_config_path" => {
                 self.notice = self.path.display().to_string();
-                self.tone = Tone::Info
-            }
-            "about" => {
-                self.notice = format!("aconsole {}", env!("CARGO_PKG_VERSION"));
                 self.tone = Tone::Info
             }
             "scroll_page_up" | "scroll_page_down" | "scroll_to_top" | "scroll_to_bottom" => {

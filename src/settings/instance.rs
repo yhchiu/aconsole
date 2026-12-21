@@ -41,24 +41,46 @@ fn config_key(path: &Path) -> io::Result<u64> {
     Ok(hash.finish())
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Target {
+    #[default]
+    Current,
+    About,
+}
+
 #[derive(Default)]
 pub struct Focus {
     pub terminal: Option<u32>,
+    pub target: Target,
     #[cfg(target_os = "linux")]
     pub token: Option<String>,
 }
 
 // Zero means a direct --settings request. A racing child forwards its parent's
 // PID, never its own short-lived PID. Only a process handle is waited on.
-fn header(terminal: Option<u32>) -> [u8; 5] {
-    let mut bytes = [2; 5];
+fn header(terminal: Option<u32>, target: Target) -> [u8; 5] {
+    let mut bytes = [0; 5];
+    bytes[0] = match target {
+        Target::Current => 2,
+        Target::About => 3,
+    };
     bytes[1..].copy_from_slice(&terminal.unwrap_or_default().to_le_bytes());
     bytes
 }
 
-fn requester(bytes: &[u8]) -> Option<u32> {
-    let pid = u32::from_le_bytes(bytes[1..5].try_into().unwrap());
-    (pid != 0).then_some(pid)
+fn parse_header(bytes: &[u8]) -> Option<Focus> {
+    let target = match bytes.first()? {
+        2 => Target::Current,
+        3 => Target::About,
+        _ => return None,
+    };
+    let pid = u32::from_le_bytes(bytes.get(1..5)?.try_into().unwrap());
+    Some(Focus {
+        terminal: (pid != 0).then_some(pid),
+        target,
+        #[cfg(target_os = "linux")]
+        token: None,
+    })
 }
 
 pub enum Request {
@@ -79,6 +101,10 @@ impl Pending {
                 Some(Request::Closed) if next.terminal.is_none() => return false,
                 Some(Request::Raise(old)) => {
                     next.terminal = next.terminal.or(old.terminal);
+                    // An ordinary raise preserves the requested page, even in a burst.
+                    if next.target == Target::Current {
+                        next.target = old.target;
+                    }
                     #[cfg(target_os = "linux")]
                     if next.token.is_none() {
                         next.token = old.token.take();
@@ -98,6 +124,7 @@ impl Pending {
 pub fn claim(path: &Path) -> io::Result<Option<Server>> {
     let endpoint = Endpoint::new(path)?;
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    let target = process::initial_target();
     // Only retry during the short gap between owning the name and listening
     // or when the previous owner is exiting. Never poll while editing.
     for delay in [0, 1, 4, 16, 64, 128] {
@@ -107,7 +134,7 @@ pub fn claim(path: &Path) -> io::Result<Option<Server>> {
         if let Some(server) = endpoint.bind()? {
             return Ok(Some(server));
         }
-        if endpoint.notify(process::launcher(), token.as_deref())? {
+        if endpoint.notify(process::launcher(), token.as_deref(), target)? {
             return Ok(None);
         }
     }
@@ -167,6 +194,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preserve_about_across_a_burst_of_focus_requests() {
+        assert!(parse_header(&[3, 0, 0, 0]).is_none());
+        assert!(parse_header(&[9, 0, 0, 0, 0]).is_none());
+        let pending = Pending::default();
+        let send = |pid, target| {
+            pending.submit(Request::Raise(parse_header(&header(pid, target)).unwrap()))
+        };
+        assert!(send(Some(123), Target::Current));
+        assert!(!send(Some(456), Target::About));
+        assert!(!send(None, Target::Current));
+        assert!(matches!(
+            pending.take(),
+            Some(Request::Raise(Focus {
+                terminal: Some(456),
+                target: Target::About,
+                ..
+            }))
+        ));
+    }
+
+    #[test]
     fn one_wakeup_per_burst() {
         let pending = Pending::default();
         assert!(pending.submit(Request::Raise(Focus::default())));
@@ -187,8 +235,7 @@ mod tests {
         assert!(pending.submit(Request::Closed));
         let request = Focus {
             terminal: Some(123),
-            #[cfg(target_os = "linux")]
-            token: None,
+            ..Default::default()
         };
         assert!(!pending.submit(Request::Raise(request)));
         assert!(!pending.submit(Request::Raise(Focus::default())));
@@ -207,12 +254,14 @@ mod tests {
         let endpoint = Endpoint::new(&dir.path().join("settings.toml")).unwrap();
         let server = endpoint.bind().unwrap().unwrap();
         let pid = std::process::id();
-        assert!(endpoint.notify(Some(pid), None).unwrap());
+        assert!(endpoint.notify(Some(pid), None, Target::About).unwrap());
         let (tx, rx) = std::sync::mpsc::channel();
         let listener = std::thread::spawn(move || tx.send(server.receive(None)).unwrap());
         let request = rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
         listener.join().unwrap();
-        assert!(matches!(request, Request::Raise(Focus { terminal: Some(id), .. }) if id == pid));
+        assert!(
+            matches!(request, Request::Raise(Focus { terminal: Some(id), target: Target::About, .. }) if id == pid)
+        );
     }
 
     #[test]
@@ -240,11 +289,12 @@ mod tests {
         child.wait().unwrap();
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(next(), Request::Closed));
-        assert!(endpoint.notify(Some(456), None).unwrap());
+        assert!(endpoint.notify(Some(456), None, Target::Current).unwrap());
         assert!(matches!(
             next(),
             Request::Raise(Focus {
                 terminal: Some(456),
+                target: Target::Current,
                 ..
             })
         ));
@@ -259,7 +309,11 @@ mod tests {
         let server = endpoint.bind().unwrap().unwrap();
         let pending = Pending::default();
         for value in ["first", "latest", "", "bad\0value", &"a".repeat(8192)] {
-            assert!(endpoint.notify(Some(123), Some(value)).unwrap());
+            assert!(
+                endpoint
+                    .notify(Some(123), Some(value), Target::Current)
+                    .unwrap()
+            );
             pending.submit(server.receive(None).unwrap());
         }
         let Some(Request::Raise(focus)) = pending.take() else {
