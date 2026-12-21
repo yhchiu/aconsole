@@ -1252,6 +1252,8 @@ impl App {
         }
     }
     fn paint(&mut self, frame: &mut [u8], bgra: bool) {
+        use alacritty_terminal::index::Point;
+
         #[cfg(feature = "perf-probes")]
         if self.cost.as_ref().is_some_and(cost::Cost::frozen) {
             return;
@@ -1298,7 +1300,7 @@ impl App {
             .then(|| canvas.plain_rows(&t.screen, (ox, oy), &self.c.colors))
             .flatten();
         let reused = canvas.prepare(rows.as_ref(), self.c.colors.background);
-        let position = |p: alacritty_terminal::index::Point| {
+        let position = |p: Point| {
             (
                 ox + p.column.0 as u32 * cw,
                 oy + (p.line.0 + grid.display_offset() as i32) as u32 * ch,
@@ -1327,23 +1329,24 @@ impl App {
         }
         let show_cursor =
             self.cursor_on && t.io.is_some() && term.mode().contains(TermMode::SHOW_CURSOR);
-        // Cursor motion can land on the trailing cell, including after writing
-        // a wide character at the right edge. Keep the PTY's position intact.
-        let mut cursor = grid.cursor.point;
-        let row = &grid[cursor.line];
-        let wide_at = |col: alacritty_terminal::index::Column| {
+        let wide_at = |p: Point| {
+            let row = &grid[p.line];
+            let col = p.column;
             col.0 + 1 < row.len()
                 && row[col].flags.contains(Flags::WIDE_CHAR)
                 && row[col + 1].flags.contains(Flags::WIDE_CHAR_SPACER)
         };
-        if cursor.column.0 > 0 && wide_at(cursor.column - 1) {
+        let cell_width = |p| if wide_at(p) { 2 * cw } else { cw };
+        // Cursor motion can land on the trailing cell, including after writing
+        // a wide character at the right edge. Keep the PTY's position intact.
+        let mut cursor = grid.cursor.point;
+        if cursor.column.0 > 0 && wide_at(Point::new(cursor.line, cursor.column - 1)) {
             cursor.column -= 1;
         }
-        let cursor_width = if wide_at(cursor.column) { 2 * cw } else { cw };
-        let mut skip = 0;
+        let cursor_width = cell_width(cursor);
+        let mut skip_glyph = false;
         for item in grid.display_iter().skip(reused * self.size.0) {
             let cell = item.cell;
-            let col = item.point.column.0;
             let (x, y) = position(item.point);
             let (mut fg, bg) = colors(cell, item.point);
             if show_cursor && cursor == item.point {
@@ -1356,10 +1359,8 @@ impl App {
                     }
                 }
             }
-            if skip > 0 {
-                skip -= 1;
-                continue;
-            }
+            // A ligature shares a glyph, but each column keeps its own underline.
+            let joined = std::mem::take(&mut skip_glyph);
             if cell.flags.intersects(
                 Flags::HIDDEN | Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER,
             ) {
@@ -1371,18 +1372,21 @@ impl App {
             {
                 continue;
             }
-            let mut text = cell.c.to_string();
-            text.extend(cell.zerowidth().unwrap_or_default());
-            if self.c.font.ligatures && "=-><!".contains(cell.c) && col + 1 < self.size.0 {
-                let next = &grid[item.point.line][alacritty_terminal::index::Column(col + 1)];
-                if "=-><".contains(next.c) && next.fg == cell.fg && next.bg == cell.bg {
-                    text.push(next.c);
-                    skip = 1
+            if !joined {
+                let mut text = cell.c.to_string();
+                text.extend(cell.zerowidth().unwrap_or_default());
+                let col = item.point.column;
+                if self.c.font.ligatures && "=-><!".contains(cell.c) && col.0 + 1 < self.size.0 {
+                    let next = &grid[item.point.line][col + 1];
+                    if "=-><".contains(next.c) && next.fg == cell.fg && next.bg == cell.bg {
+                        text.push(next.c);
+                        skip_glyph = true;
+                    }
                 }
+                canvas.run(x, y, &text, fg, cell.flags.contains(Flags::BOLD));
             }
-            canvas.run(x, y, &text, fg, cell.flags.contains(Flags::BOLD));
             if cell.flags.intersects(Flags::ALL_UNDERLINES) {
-                canvas.rect(x, y + ch - 2, cw, 1, fg)
+                canvas.rect(x, y + ch - 2, cell_width(item.point), 1, fg)
             }
         }
         let (mut x, mut y) = position(cursor);
@@ -2410,6 +2414,57 @@ mod input_tests {
         app.recovery = Recovery::Ready;
         app.pump();
         assert!(app.clipboard.is_none());
+    }
+}
+
+#[test]
+fn text_underlines_cover_exactly_the_styled_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exit 0");
+    app.cursor_on = false;
+    app.c.font.ligatures = true;
+    let (cw, ch) = app.cell;
+    let (ox, oy, w, h) = app.margins();
+    app.extent = PhysicalSize::new(w + 80 * cw, h + 24 * ch);
+    let mut pixels = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    app.tab().screen.feed(
+        concat!(
+            "\x1b[4mA 中、文e\u{301}\x1b[0m\r\n",
+            "\x1b[4m=> =\x1b[0m> -\x1b[4m>\x1b[0m",
+            "\x1b[3;79H\x1b[4m中",
+            "\x1b[4;80H文",
+        )
+        .as_bytes(),
+    );
+    for bgra in [false, true] {
+        app.paint(&mut pixels, bgra);
+        let mut fg = app.c.colors.foreground;
+        if bgra {
+            fg.reverse();
+        }
+        for (row, cols, underlined) in [
+            (0, 0..9, true),
+            (0, 9..10, false),
+            (1, 0..4, true),
+            (1, 4..7, false),
+            (1, 7..8, true),
+            (1, 8..9, false),
+            (2, 77..78, false),
+            (2, 78..80, true),
+            (3, 79..80, false), // The last column only holds a wrap placeholder.
+            (4, 0..2, true),
+            (4, 2..3, false),
+        ] {
+            let y = oy + (row + 1) * ch - 2;
+            for x in ox + cols.start * cw..ox + cols.end * cw {
+                let i = ((y * app.extent.width + x) * 4) as usize;
+                assert_eq!(
+                    pixels[i..i + 3] == fg,
+                    underlined,
+                    "bgra={bgra}, row={row}, x={x}"
+                );
+            }
+        }
     }
 }
 
