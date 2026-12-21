@@ -91,36 +91,49 @@ fn layout(t: &Tabs, Rect(x, y, w, h): Rect, s: Sizes, count: usize, offset: usiz
     let mut end = len.saturating_sub(button * count_in("end"));
     let first = button * count_in("start");
     let room = end.saturating_sub(first);
-    let room = room.saturating_sub(button * count_in("after_last"));
+    let mut room = room.saturating_sub(button * count_in("after_last"));
+    let min_slot = if v {
+        row
+    } else {
+        Tabs::WIDTH_CELLS.start() * cw
+    };
     let step = if v {
         row
     } else {
-        (room / count.max(1) as u32).clamp(12 * cw, 26 * cw)
+        (room / count.max(1) as u32).clamp(t.min_width * cw, Tabs::WIDTH_CELLS.end() * cw)
     };
     let fits = |room: u32| ((room / step.max(1)) as usize).max(1);
-    // Show an overflow control when the tabs do not all fit.
+    // In a narrow window, allow one clipped tab alongside the scroll control.
     let more = if v { row } else { 5 * cw };
-    let overflow = fits(room) < count && room >= more + step;
-    let offset = if overflow {
+    let overflow = fits(room) < count && room >= more + min_slot;
+    if overflow {
         end -= more;
-        offset.min(count.saturating_sub(fits(room - more)))
-    } else {
-        0
-    };
+        room -= more;
+    }
+    let last_offset = count.saturating_sub(fits(room));
+    let offset = offset.min(last_offset);
+    let step = step.min(room.max(min_slot));
     b.first = offset;
     let mut pos = 0;
     for group in ["start", "after_last", "end"] {
         if group == "after_last" {
-            for i in offset..count {
-                if pos >= end || end - pos < step.min(if v { row } else { 4 * cw }) {
+            // Until the last page, other whole tabs can use the space set
+            // aside for buttons that scroll with the final tab.
+            let at_end = offset == last_offset;
+            let limit = if at_end { count } else { count - 1 };
+            for i in offset..limit {
+                if end.saturating_sub(pos) < step {
                     break;
                 }
-                place(Hit::Tab(i), pos, step.min(end - pos));
+                place(Hit::Tab(i), pos, step);
                 pos += step
+            }
+            if !at_end {
+                continue;
             }
         }
         if group == "end" {
-            if overflow && len.saturating_sub(button * count_in("end")) >= end + more {
+            if overflow {
                 place(Hit::More, end, more)
             }
             pos = len.saturating_sub(button * count_in("end"))
@@ -685,10 +698,82 @@ fn tabs_shrink_then_overflow() {
     assert!(!tabs(3, 1).1);
 }
 #[test]
+fn horizontal_min_width_controls_overflow_and_keeps_whole_tabs() {
+    let mut t = Config::safe().tabs;
+    let area = Rect(0, 0, 1000, 500);
+    for side in ["top", "bottom"] {
+        t.position = side.into();
+        t.min_width = 4;
+        let compact = layout(&t, area, SIZES, 20, 9);
+        assert_eq!(compact.first, 0);
+        assert_eq!(compact.slots[19].0, Hit::Tab(19));
+        assert_eq!(compact.slots[19].1.2, 47);
+        assert!(!compact.slots.iter().any(|(h, _)| *h == Hit::More));
+
+        t.min_width = 20;
+        for (offset, first) in [(0, 0), (4, 1)] {
+            let bar = layout(&t, area, SIZES, 5, offset);
+            assert_eq!(bar.first, first);
+            for (i, &(hit, r)) in bar.slots[..4].iter().enumerate() {
+                assert_eq!((hit, r.2), (Hit::Tab(first + i), 200));
+            }
+            assert_eq!(
+                bar.slots[4].0,
+                if first == 0 { Hit::More } else { Hit::New }
+            );
+            assert!(bar.slots.iter().any(|(h, _)| *h == Hit::More));
+        }
+    }
+    for side in ["left", "right"] {
+        t.position = side.into();
+        t.min_width = 4;
+        let narrow = layout(&t, area, SIZES, 40, 3);
+        t.min_width = 26;
+        assert_eq!(narrow.slots, layout(&t, area, SIZES, 40, 3).slots);
+    }
+}
+#[test]
+fn narrow_window_can_scroll_even_when_one_tab_needs_clipping() {
+    let mut t = Config::safe().tabs;
+    t.min_width = 26;
+    let bar = layout(&t, Rect(0, 0, 260, 500), SIZES, 3, 2);
+    assert_eq!(bar.first, 2);
+    assert_eq!(bar.slots[0].0, Hit::Tab(2));
+    assert_eq!(bar.slots[0].1.2, 150);
+    assert_eq!(bar.slots[1].0, Hit::New);
+    assert_eq!(bar.slots[2].0, Hit::More);
+    assert_eq!(bar.slots[3].0, Hit::Menu);
+}
+#[test]
 fn close_zone_only_on_wide_tabs() {
     assert!(close_zone(Rect(0, 0, 60, 20), 10).is_none());
     let z = close_zone(Rect(100, 0, 200, 30), 10).unwrap();
     assert!(z.0 + z.2 <= 300 && z.0 > 200);
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn wide_tabs_keep_the_active_session_visible_after_resize_and_close() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    app.c.tabs.min_width = 26;
+    for _ in 0..2 {
+        app.tabs.push(Tab::spawn(
+            &app.c,
+            app.size,
+            app.wake.clone(),
+            String::new(),
+            app.active().command.clone(),
+        ));
+    }
+    app.extent = PhysicalSize::new(90 * app.cell.0, 420);
+    app.activate(2);
+    assert_eq!(app.bar().first, 0);
+    app.pending = Some(PhysicalSize::new(40 * app.cell.0, 420));
+    app.resize();
+    assert_eq!(app.bar().first, 2);
+    app.remove(&[app.active().id]);
+    assert_eq!(app.index, 1);
+    assert_eq!(app.bar().first, 1);
 }
 #[cfg(all(test, target_os = "linux"))]
 #[test]

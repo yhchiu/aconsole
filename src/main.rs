@@ -353,6 +353,9 @@ impl App {
             .iter()
             .position(|t| t.id == id)
             .unwrap_or(self.index.min(self.tabs.len().saturating_sub(1)));
+        if self.index != 0 {
+            self.reveal_tab();
+        }
         if self
             .dialog
             .as_ref()
@@ -1053,12 +1056,12 @@ impl App {
         let Some(ext) = self.pending.take() else {
             return;
         };
-        let resized = self.extent != ext;
         self.extent = ext;
         if ext.width == 0 || ext.height == 0 {
             return;
         }
-        if resized && self.c.window.hide_title_bar {
+        // Window size and font scale both change how many whole tabs fit.
+        if self.index != 0 || self.offset != 0 {
             self.reveal_tab();
         }
         let (_, _, w, h) = self.margins();

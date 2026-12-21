@@ -116,6 +116,10 @@ impl App {
         }
         let tab_close_changed = self.c.tabs.tab_close_button != c.tabs.tab_close_button;
         let bar_close_changed = self.c.tabs.close_button != c.tabs.close_button;
+        let width_changed = self.c.tabs.min_width != c.tabs.min_width;
+        let horizontal_resize =
+            width_changed && matches!(c.tabs.position.as_str(), "top" | "bottom");
+        self.c.tabs.min_width = c.tabs.min_width;
         if tab_close_changed {
             self.c
                 .tabs
@@ -143,16 +147,16 @@ impl App {
         let zoom = std::mem::replace(&mut self.c.font.size, self.base);
         if self.c == c {
             self.c.font.size = zoom;
-            if frame_changed || bar_close_changed {
+            if frame_changed || bar_close_changed || horizontal_resize {
                 self.reveal_tab();
-                if self.menu.as_ref().is_some_and(Menu::panel) {
-                    self.menu = None;
-                    self.open_panel();
-                }
+            }
+            if (frame_changed || bar_close_changed) && self.menu.as_ref().is_some_and(Menu::panel) {
+                self.menu = None;
+                self.open_panel();
             }
             let close_changed = tab_close_changed || bar_close_changed;
-            if close_changed {
-                if self.hover_hit.is_some() {
+            if close_changed || horizontal_resize {
+                if self.hover_hit.is_some() || (horizontal_resize && self.frame.pointer_inside) {
                     self.hover_bar();
                 }
                 self.dirty = true;
@@ -160,7 +164,11 @@ impl App {
             if cursor_changed || frame_changed {
                 self.refresh_cursor();
             }
-            return frame_changed || mouse_changed || exit_changed || close_changed;
+            return frame_changed
+                || mouse_changed
+                || exit_changed
+                || close_changed
+                || width_changed;
         }
         self.lang = Lang::new(
             &c.ui.language,
@@ -170,7 +178,7 @@ impl App {
         self.c = c;
         self.scale(self.dpi);
         self.offset = 0;
-        if hide {
+        if hide || horizontal_resize {
             self.reveal_tab();
         }
         if let Some(m) = self.menu.take() {
@@ -207,6 +215,41 @@ impl App {
         if let Ok(w) = Watch::new(&self.path, &self.c, self.wake.clone()) {
             self.watch = Some(w)
         }
+    }
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn changing_tab_width_reveals_the_active_tab_without_resetting_zoom_or_fonts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    let mut config = app.c.clone();
+    app.tabs.push(Tab::spawn(
+        &app.c,
+        app.size,
+        app.wake.clone(),
+        String::new(),
+        app.active().command.clone(),
+    ));
+    app.act("zoom_in");
+    let zoom = app.c.font.size;
+    let evictions = app.fonts.evictions;
+    app.extent = PhysicalSize::new(38 * app.cell.0, 420);
+    app.activate(1);
+    let id = app.active().id;
+    app.pointer = (2 * app.cell.0, 10);
+    app.hover_bar();
+    assert_eq!(app.hover_hit, Some(bar::Hit::Tab(0)));
+    for (width, first) in [(26, 1), (8, 0)] {
+        config.tabs.min_width = width;
+        app.dirty = false;
+        assert!(app.apply_config(config.clone()));
+        assert!(app.dirty);
+        assert!(!app.apply_config(config.clone()));
+        assert_eq!(app.bar().first, first);
+        assert_eq!(app.hover_hit, Some(bar::Hit::Tab(first)));
+        assert_eq!(app.active().id, id);
+        assert_eq!(app.c.font.size, zoom);
+        assert_eq!(app.fonts.evictions, evictions);
     }
 }
 #[cfg(all(test, target_os = "linux"))]

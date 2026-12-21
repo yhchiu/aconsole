@@ -40,6 +40,8 @@ fallback = []
 
 [tabs]
 position = "top"
+# Minimum width of top and bottom tabs, in terminal cells (4 to 26).
+min_width = 12
 show_numbers = true
 number_format = "[{n}] "
 # Each tab's own close button: "always", "active_or_hover", or "never".

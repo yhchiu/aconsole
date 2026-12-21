@@ -70,6 +70,7 @@ model!(Font {
 family:Option<String>,size:f32,line_height:f32,ligatures:bool,fallback:Vec<String>});
 model!(Tabs {
     position: String,
+    min_width: u32,
     show_numbers: bool,
     number_format: String,
     tab_close_button: String,
@@ -80,6 +81,8 @@ model!(Tabs {
     new_tab_directory: String
 });
 impl Tabs {
+    pub const WIDTH_CELLS: std::ops::RangeInclusive<u32> = 4..=26;
+
     pub fn should_close_on_exit(&self, code: u32) -> bool {
         match self.close_on_exit.as_str() {
             "always" => true,
@@ -348,6 +351,7 @@ impl Config {
             };
         }
         let t = &c.tabs;
+        require!(Tabs::WIDTH_CELLS.contains(&t.min_width), "tabs.min_width");
         for (key, value) in [
             ("ui.theme", &c.ui.theme),
             ("terminal.theme", &c.terminal.theme),
@@ -477,6 +481,25 @@ impl Config {
     }
 }
 
+#[test]
+fn horizontal_tab_width_defaults_to_twelve_and_stays_in_cell_bounds() {
+    assert_eq!(
+        Config::parse("[tabs]\nposition='bottom'")
+            .unwrap()
+            .tabs
+            .min_width,
+        12
+    );
+    for width in [4, 8, 16, 26] {
+        let tabs = Config::parse(&format!("[tabs]\nmin_width={width}"))
+            .unwrap()
+            .tabs;
+        assert_eq!(tabs.min_width, width);
+    }
+    for width in ["-1", "0", "3", "27", "8.5", "'12'"] {
+        assert!(Config::parse(&format!("[tabs]\nmin_width={width}")).is_err());
+    }
+}
 #[test]
 fn per_tab_close_button_modes_are_independent_of_the_bar_button() {
     assert_eq!(Config::safe().tabs.tab_close_button, "active_or_hover");

@@ -58,6 +58,11 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         "分頁",
         &[
             ("tabs.position", "Tab bar", "分頁列位置"),
+            (
+                "tabs.min_width",
+                "Minimum tab width (4–26 cells)",
+                "分頁最小寬度（4–26 字格）",
+            ),
             ("tabs.show_numbers", "Show tab numbers", "顯示分頁編號"),
             ("tabs.number_format", "Number format", "編號格式"),
             ("tabs.confirm_close", "Confirm closing tabs", "關閉前確認"),
@@ -762,6 +767,14 @@ impl Form {
     fn row(&mut self, ui: &mut Ui, path: &[&str], title: &str, l: Lang) {
         ui.push_id(path, |ui| {
             let name = path.join(".");
+            if name == "tabs.min_width"
+                && matches!(
+                    self.draft().get(&["tabs", "position"]).and_then(Value::as_str),
+                    Some("left" | "right")
+                )
+            {
+                ui.disable();
+            }
             if name == "tabs.close_button.position"
                 && self
                     .draft()
@@ -774,6 +787,12 @@ impl Form {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(title).on_hover_ui(|ui| {
                     ui.label(&name);
+                    if name == "tabs.min_width" {
+                        ui.label(l.tr(
+                            "Applies to top and bottom tabs. Tabs narrower than 8 cells hide the close button.",
+                            "適用於上方和下方的分頁列。分頁寬度不足 8 字格時會隱藏關閉按鈕。",
+                        ));
+                    }
                     if matches!(name.as_str(), "mouse.keep_right_click" | "mouse.keep_middle_click") {
                         ui.label(l.tr(
                             "Use the selected action even when an application requests mouse input.",
@@ -829,6 +848,11 @@ impl Form {
                         value = f.into();
                         edited
                     }
+                    Value::Integer(n) if name == "tabs.min_width" => ui
+                        .add(egui::DragValue::new(n)
+                            .range(config::Tabs::WIDTH_CELLS)
+                            .clamp_existing_to_range(false))
+                        .changed(),
                     Value::Integer(n) => ui.add(egui::DragValue::new(n)).changed(),
                     Value::Float(n) => ui.add(egui::DragValue::new(n).speed(0.05)).changed(),
                     Value::String(_) | Value::Array(_) if name.starts_with("keys.") => {
@@ -1215,6 +1239,25 @@ mod tests {
         assert_eq!(PAGES[form.page].0, ABOUT);
         form.assert_draft();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn minimum_tab_width_survives_a_vertical_bar_and_resets_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        let width = &["tabs", "min_width"];
+        form.edit(width, Some(18.into()));
+        form.edit(&["tabs", "position"], Some("left".into()));
+        assert_eq!(form.save(Lang(true)).unwrap().tabs.min_width, 18);
+        let mut form = Form::new(&path);
+        assert_eq!(form.draft().get(width).unwrap().as_integer(), Some(18));
+        form.edit(&["tabs", "position"], Some("bottom".into()));
+        form.edit(width, None);
+        let tabs = form.save(Lang(false)).unwrap().tabs;
+        assert_eq!(tabs.min_width, 12);
+        assert_eq!(tabs.position, "bottom");
+        assert!(!form.draft().overridden(width));
     }
 
     #[test]
