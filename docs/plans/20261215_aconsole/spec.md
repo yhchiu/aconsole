@@ -260,7 +260,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 ### MENU-02　終端區右鍵選單
 
-終端區右鍵選單與主選單「編輯」共用下列動作。開啟選單保留目前的選取與閱讀位置，取消時不執行動作。右鍵由 PASTE-01 決定去向。
+終端區操作選單與主選單「編輯」共用下列動作。開啟選單保留目前的選取與閱讀位置，取消時不執行動作。右鍵與中鍵均可依 PASTE-01 開啟此選單。
 
 | 操作 | Action | 條件與結果 |
 |---|---|---|
@@ -272,20 +272,20 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 ### PASTE-01　滑鼠貼上、選單與 tmux 優先順序
 
-Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 可設 `menu`（預設）或 `paste`，`mouse.middle_click` 可設 `paste`（預設）或 `none`。鍵盤、選單和滑鼠貼上均讀取系統剪貼簿，Linux 使用 **CLIPBOARD**，不讀 PRIMARY。
+Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 和 `mouse.middle_click` 各自提供「貼上」（`paste`）、「選單」（`menu`）、「無動作」（`none`），順序相同。右鍵預設為 `menu`，中鍵預設為 `paste`。鍵盤、選單和滑鼠貼上均讀取系統剪貼簿，Linux 使用 **CLIPBOARD**，不讀 PRIMARY。
 
 先判斷操作區域。已開啟的確認框或選單優先處理，主選單列、分頁列、搜尋列等介面不走終端滑鼠規則。只有在終端區按下時才查下表。依目前工作階段的滑鼠回報模式判斷，不猜測程式名稱。
 
 「設定 → 滑鼠」可分別勾選「保留右鍵給 aconsole」（`mouse.keep_right_click`）與「保留中鍵給 aconsole」（`mouse.keep_middle_click`）。兩項均為布林值，預設 `false`，適用所有分頁。保留的按鍵即使加按 `Ctrl` 或 `Alt` 也由本機處理。只變更按鍵動作或保留設定時，從下次按下起生效，保留縮放、字型快取與工作階段。
 
-| 滑鼠回報與修飾鍵 | 右鍵設為 `paste` | 右鍵設為 `menu` | 中鍵 |
+| 滑鼠回報與修飾鍵 | 該鍵設為 `paste` | 該鍵設為 `menu` | 該鍵設為 `none` |
 |---|---|---|---|
-| 啟用回報、未保留該鍵，未按 `Shift` | 回報前景程式 | 回報前景程式 | 回報前景程式，含 `none` |
-| 未啟用回報或已保留該鍵，未按 `Shift` | 貼上 | 開選單 | 依設定貼上或不動作 |
-| 任何模式，按住 `Shift` | 貼上 | 開選單 | 依設定貼上或不動作 |
-| 任何模式，按住 `Ctrl+Shift`（優先於上一列） | 開選單 | 貼上 | 依設定貼上或不動作 |
+| 啟用回報、未保留該鍵，未按 `Shift` | 回報前景程式 | 回報前景程式 | 回報前景程式 |
+| 未啟用回報或已保留該鍵，未按 `Shift` | 貼上 | 開選單 | 不動作 |
+| 任何模式，按住 `Shift` | 貼上 | 開選單 | 不動作 |
+| 任何模式，`Ctrl+Shift+右鍵`（優先於上一列） | 開選單 | 貼上 | 不動作 |
 
-`Shift` 強制使用本機設定。`Ctrl+Shift+右鍵` 臨時切換右鍵動作，不改設定。`Shift+左鍵` 選取與 `Shift+滾輪` 回捲規則不變。按下時決定本次操作的接收者，移動、放開沿用同一路徑。中途放開修飾鍵、跨出區域或切換回報模式不得重派。回報時不做本機操作，本機處理時不回報任何部分，開選單的放開事件不得選中項目。
+`Shift` 強制使用本機設定。`Ctrl+Shift+右鍵` 只對調貼上與選單，`Ctrl+Shift+中鍵` 仍依中鍵設定執行。`Shift+左鍵` 選取與 `Shift+滾輪` 回捲規則不變。按下時決定本次操作的接收者，移動、放開沿用同一路徑。中途放開修飾鍵、跨出區域或切換回報模式不得重派。回報時不做本機操作，本機處理時不回報任何部分，開選單的放開事件不得選中項目。
 
 貼上只能進入操作當下的目標分頁。若等待剪貼簿資料時目標關閉或失去焦點，取消該次貼上。不能同時開啟右鍵選單、送出額外滑鼠事件或自行補上 Enter。前景程式啟用 bracketed paste 時，整次貼上只包一對開始及結束標記。
 
@@ -304,7 +304,7 @@ Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 可設 `menu`
 | Windows | `%APPDATA%\aconsole\aconsole.toml` |
 | Linux | `$XDG_CONFIG_HOME/aconsole/aconsole.toml`，未設定時使用 `~/.config/aconsole/aconsole.toml` |
 
-沒有檔案時使用內建預設，首版設定變更於重啟後生效。下表列出直接貼上的組合。仍接受舊欄位 `mouse.paste_buttons`，明確指定的 `right_click` 或 `middle_click` 逐鍵優先於舊值，其餘沿用下表對應值。
+沒有檔案時使用內建預設，首版設定變更於重啟後生效。下表列出舊欄位 `mouse.paste_buttons` 的對應方式與設定範例。`right_click` 和 `middle_click` 可依 PASTE-01 自由組合，明確指定的動作逐鍵優先於舊值。
 
 | 直接貼上 | `right_click` | `middle_click` | 舊 `paste_buttons` |
 |---|---|---|---|
@@ -429,7 +429,7 @@ max_mib_total = 128
 - 分頁列位置、按鈕位置或分頁上的關閉按鈕顯示模式不在對應選項中，或編號格式缺少、重複或使用未知的佔位符。
 - 快捷鍵格式錯誤、綁定衝突、指定的鍵位檔無法載入，或 `keys.select_tab` 使用 1 至 19 以外的序號。
 - `default_copy_format` 使用 `plain`、`ansi`、`html` 以外的值。
-- `right_click` 或 `middle_click` 超出表列選項，或舊欄位 `paste_buttons` 為空、重複或包含 `right`、`middle` 以外的值。尺寸、字級、行距、滾動列數、貼上門檻及回捲上限須為正數。
+- `right_click` 或 `middle_click` 超出 `paste`、`menu`、`none`，或舊欄位 `paste_buttons` 為空、重複或包含 `right`、`middle` 以外的值。尺寸、字級、行距、滾動列數、貼上門檻及回捲上限須為正數。
 - TOML 語法或型別錯誤、列舉值無效、預設 Profile 或快捷鍵指向未定義的 Profile。
 
 啟動時設定無效須顯示欄位或位置及修正提示，保留原檔。該次啟動回退到內建設定，啟用關閉與貼上確認並停用 OSC 52 寫入。

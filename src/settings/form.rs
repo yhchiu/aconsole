@@ -1293,6 +1293,38 @@ mod tests {
     }
 
     #[test]
+    fn mouse_click_actions_share_localized_choices_and_reset_to_distinct_defaults() {
+        for field in ["mouse.right_click", "mouse.middle_click"] {
+            assert_eq!(config::choices(field), ["paste", "menu", "none"]);
+            for (key, en, zh) in [
+                ("paste", "Paste", "貼上"),
+                ("menu", "Menu", "選單"),
+                ("none", "No action", "無動作"),
+            ] {
+                assert_eq!(option_label(field, key, Lang(false)), en);
+                assert_eq!(option_label(field, key, Lang(true)), zh);
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        let right = &["mouse", "right_click"];
+        let middle = &["mouse", "middle_click"];
+        form.edit(right, Some("none".into()));
+        form.edit(middle, Some("menu".into()));
+        let saved = form.save(Lang(true)).unwrap().mouse;
+        assert_eq!(saved.right_click, "none");
+        assert_eq!(saved.middle_click, "menu");
+        let mut form = Form::new(&path);
+        assert_eq!(form.draft().validate().unwrap().mouse, saved);
+        form.edit(right, None);
+        form.edit(middle, None);
+        let reset = form.draft().validate().unwrap().mouse;
+        assert_eq!(reset.right_click, "menu");
+        assert_eq!(reset.middle_click, "paste");
+    }
+
+    #[test]
     fn mouse_buttons_can_be_kept_and_reset_independently() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");

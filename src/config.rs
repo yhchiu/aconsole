@@ -179,8 +179,7 @@ pub fn choices(name: &str) -> &'static [&'static str] {
         "tabs.new_tab_directory" => &["inherit", "home", "profile"],
         "tabs.close_on_exit" => &["success", "always", "never"],
         "mouse.cursor" => &["default", "text"],
-        "mouse.right_click" => &["paste", "menu"],
-        "mouse.middle_click" => &["paste", "none"],
+        "mouse.right_click" | "mouse.middle_click" => &["paste", "menu", "none"],
         "scrolling.show_scrollbar" => &["auto", "never", "always"],
         "clipboard.default_copy_format" => &["plain", "html", "ansi"],
         "clipboard.ctrl_copy_paste" => &["platform", "on", "off"],
@@ -533,6 +532,11 @@ fn legacy_paste_buttons_and_explicit_overrides() {
         ("paste_buttons=['right','middle']", "paste", "paste"),
         ("paste_buttons=['middle','right']", "paste", "paste"),
         (
+            "paste_buttons=['middle']\nright_click='none'\nmiddle_click='menu'",
+            "none",
+            "menu",
+        ),
+        (
             "paste_buttons=['right']\nright_click='menu'",
             "menu",
             "none",
@@ -590,6 +594,8 @@ fn validate() {
     assert_eq!(c.bindings["f2"], "select_tab.19");
     for bad in [
         "[mouse]\npaste_buttons=[]",
+        "[mouse]\nright_click='copy'",
+        "[mouse]\nmiddle_click='copy'",
         "[mouse]\nkeep_right_click='true'",
         "[mouse]\nkeep_middle_click=1",
         "[tabs]\nnumber_format='{n}{n}'",

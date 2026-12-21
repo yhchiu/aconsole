@@ -56,6 +56,7 @@ new_tab_directory = "inherit"
 [mouse]
 # Pointer over terminal cells only: "default" (arrow) or "text" (I-beam).
 cursor = "default"
+# Choose "paste", "menu" or "none" independently for each button.
 right_click = "menu"
 middle_click = "paste"
 # Keep the configured action even when an application requests mouse reporting.

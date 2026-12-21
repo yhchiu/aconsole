@@ -143,7 +143,8 @@ for locale in ("en", "zh-TW"):
 def local_mouse_actions():
     with tempfile.TemporaryDirectory() as root:
         config = Path(root) / "mouse.toml"
-        config.write_text("[mouse]\nkeep_right_click=true\nkeep_middle_click=true\n")
+        defaults = "[ui]\nlanguage='en'\n[mouse]\nkeep_right_click=true\nkeep_middle_click=true\n"
+        config.write_text(defaults)
         received = Path(root) / "input"
         # Ask for SGR drag reporting and bracketed paste before announcing readiness.
         script = (r"stty raw -echo; printf '\033[?1002h\033[?1006h\033[?2004h\033]2;ready\007'; "
@@ -164,8 +165,18 @@ def local_mouse_actions():
                 while not received.read_bytes() and time.monotonic() < deadline:
                     time.sleep(.05)
                 key("x")
-                assert received.read_bytes() == b"\x1b[200~sample\x1b[201~x"
-                print("local menu and single bracketed paste with mouse reporting ok")
+                pasted = b"\x1b[200~sample\x1b[201~x"
+                assert received.read_bytes() == pasted
+
+                config.write_text(defaults + "right_click='none'\nmiddle_click='menu'\n")
+                run("xdotool", "search", "--sync", "--all", "--pid", str(app.pid),
+                    "--name", "Settings reloaded")
+                run("xdotool", "click", "3")
+                key("y")  # A disabled right click must leave the terminal ready for input.
+                run("xdotool", "click", "2")
+                key("Down", "Escape", "z")  # Only the last key should pass the menu.
+                assert received.read_bytes() == pasted + b"yz"
+                print("local paste, menu and no action with mouse reporting ok")
             finally:
                 app.terminate()
 

@@ -1,15 +1,15 @@
 use super::*;
 use arboard::Clipboard;
 pub fn local(b: MouseButton, m: Mods, c: &config::Mouse) -> Option<&'static str> {
-    match b {
-        MouseButton::Right => Some(
-            if (c.right_click == "paste") ^ (m.shift_key() && m.control_key()) {
-                "paste"
-            } else {
-                "menu"
-            },
-        ),
-        MouseButton::Middle if c.middle_click == "paste" => Some("paste"),
+    let action = match b {
+        MouseButton::Right => c.right_click.as_str(),
+        MouseButton::Middle => c.middle_click.as_str(),
+        _ => return None,
+    };
+    let swap = b == MouseButton::Right && m.shift_key() && m.control_key();
+    match (action, swap) {
+        ("paste", false) | ("menu", true) => Some("paste"),
+        ("menu", false) | ("paste", true) => Some("menu"),
         _ => None,
     }
 }
@@ -27,6 +27,16 @@ impl App {
         } else {
             c.set_text(out.text)
         }
+    }
+}
+#[test]
+fn mouse_click_actions_respect_no_action_and_only_swap_the_right_button() {
+    let mut mouse = Config::safe().mouse;
+    mouse.right_click = "none".into();
+    mouse.middle_click = "menu".into();
+    for mods in [Mods::empty(), Mods::SHIFT, Mods::CONTROL | Mods::SHIFT] {
+        assert_eq!(local(MouseButton::Right, mods, &mouse), None);
+        assert_eq!(local(MouseButton::Middle, mods, &mouse), Some("menu"));
     }
 }
 #[test]
