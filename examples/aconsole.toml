@@ -42,7 +42,10 @@ fallback = []
 position = "top"
 show_numbers = true
 number_format = "[{n}] "
+# Each tab's own close button: "always", "active_or_hover", or "never".
+tab_close_button = "active_or_hover"
 new_button = { visible = true, position = "after_last" }
+# Separate button on the tab bar that closes the active tab.
 close_button = { visible = true, position = "end" }
 confirm_close = true
 # Close on exit code 0 ("success"), on any exit ("always"), or keep the screen ("never").

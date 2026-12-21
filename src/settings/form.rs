@@ -76,14 +76,19 @@ const PAGES: &[(&str, &str, &[Field])] = &[
                 "新增按鈕位置",
             ),
             (
+                "tabs.tab_close_button",
+                "Close button on each tab",
+                "分頁上的關閉按鈕",
+            ),
+            (
                 "tabs.close_button.visible",
-                "Show close button",
-                "顯示關閉按鈕",
+                "Show close button on the tab bar",
+                "顯示分頁列關閉按鈕",
             ),
             (
                 "tabs.close_button.position",
-                "Close button placement",
-                "關閉按鈕位置",
+                "Tab bar close button placement",
+                "分頁列關閉按鈕位置",
             ),
         ],
     ),
@@ -708,6 +713,15 @@ impl Form {
     fn row(&mut self, ui: &mut Ui, path: &[&str], title: &str, l: Lang) {
         ui.push_id(path, |ui| {
             let name = path.join(".");
+            if name == "tabs.close_button.position"
+                && self
+                    .draft()
+                    .get(&["tabs", "close_button", "visible"])
+                    .and_then(Value::as_bool)
+                    == Some(false)
+            {
+                ui.disable();
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.strong(title).on_hover_text(&name);
                 if self.draft().overridden(path) && ui.small_button(l.tr("Reset", "重設")).clicked()
@@ -965,6 +979,9 @@ fn option_label(field: &str, v: &str, l: Lang) -> String {
         ),
         "always" if field == "tabs.close_on_exit" => l.tr("Always close", "一律自動關閉"),
         "never" if field == "tabs.close_on_exit" => l.tr("Always keep the screen", "一律保留畫面"),
+        "always" if field == "tabs.tab_close_button" => l.tr("Always show", "永遠顯示"),
+        "active_or_hover" => l.tr("When active or hovered", "啟用或懸停時顯示"),
+        "never" if field == "tabs.tab_close_button" => l.tr("Hide", "隱藏"),
         "always" => l.tr("Always", "一律顯示"),
         "never" => l.tr("Never", "永不顯示"),
         "block" => l.tr("Block", "方塊"),
@@ -1125,6 +1142,61 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_close_controls_follow_the_draft_and_keep_the_bar_position() {
+        let field = "tabs.tab_close_button";
+        assert_eq!(
+            config::choices(field),
+            ["always", "active_or_hover", "never"]
+        );
+        for (value, en, zh) in [
+            ("always", "Always show", "永遠顯示"),
+            (
+                "active_or_hover",
+                "When active or hovered",
+                "啟用或懸停時顯示",
+            ),
+            ("never", "Hide", "隱藏"),
+        ] {
+            assert_eq!(option_label(field, value, Lang(false)), en);
+            assert_eq!(option_label(field, value, Lang(true)), zh);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        let mode = &["tabs", "tab_close_button"];
+        let placement = &["tabs", "close_button", "position"];
+        form.edit(mode, Some("never".into()));
+        form.edit(placement, Some("start".into()));
+        let ctx = egui::Context::default();
+        for visible in [false, true, false] {
+            form.edit(&["tabs", "close_button", "visible"], Some(visible.into()));
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    for (path, enabled) in
+                        [(placement.as_slice(), visible), (mode.as_slice(), true)]
+                    {
+                        form.row(ui, path, "Label", Lang(false));
+                        let id = ui
+                            .id()
+                            .with(egui::Id::new(path))
+                            .with(egui::Id::new("choice"));
+                        assert_eq!(ctx.read_response(id).unwrap().enabled(), enabled);
+                    }
+                });
+            });
+        }
+        let saved = form.save(Lang(true)).unwrap();
+        assert!(!saved.tabs.close_button.visible);
+        assert_eq!(saved.tabs.close_button.position, "start");
+        assert_eq!(saved.tabs.tab_close_button, "never");
+        let mut form = Form::new(&path);
+        form.edit(mode, None);
+        let tabs = form.draft().validate().unwrap().tabs;
+        assert_eq!(tabs.tab_close_button, "active_or_hover");
+        assert_eq!(tabs.close_button, saved.tabs.close_button);
+    }
 
     #[test]
     fn general_exit_choices_are_distinct_from_scrollbar_choices() {

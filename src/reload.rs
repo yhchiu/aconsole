@@ -112,6 +112,17 @@ impl App {
         if cursor_changed {
             self.c.mouse.cursor.clone_from(&c.mouse.cursor);
         }
+        let tab_close_changed = self.c.tabs.tab_close_button != c.tabs.tab_close_button;
+        let bar_close_changed = self.c.tabs.close_button != c.tabs.close_button;
+        if tab_close_changed {
+            self.c
+                .tabs
+                .tab_close_button
+                .clone_from(&c.tabs.tab_close_button);
+        }
+        if bar_close_changed {
+            self.c.tabs.close_button.clone_from(&c.tabs.close_button);
+        }
         let hide = c.window.hide_title_bar;
         let frame_changed = self.c.window.hide_title_bar != hide;
         if frame_changed {
@@ -130,17 +141,24 @@ impl App {
         let zoom = std::mem::replace(&mut self.c.font.size, self.base);
         if self.c == c {
             self.c.font.size = zoom;
-            if frame_changed {
+            if frame_changed || bar_close_changed {
                 self.reveal_tab();
                 if self.menu.as_ref().is_some_and(Menu::panel) {
                     self.menu = None;
                     self.open_panel();
                 }
             }
+            let close_changed = tab_close_changed || bar_close_changed;
+            if close_changed {
+                if self.hover_hit.is_some() {
+                    self.hover_bar();
+                }
+                self.dirty = true;
+            }
             if cursor_changed || frame_changed {
                 self.refresh_cursor();
             }
-            return frame_changed || cursor_changed || exit_changed;
+            return frame_changed || cursor_changed || exit_changed || close_changed;
         }
         self.lang = Lang::new(
             &c.ui.language,
@@ -188,6 +206,31 @@ impl App {
             self.watch = Some(w)
         }
     }
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn tab_close_settings_refresh_a_stationary_pointer_without_losing_zoom() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    let mut config = app.c.clone();
+    app.extent = PhysicalSize::new(880, 420);
+    app.act("zoom_in");
+    let zoom = app.c.font.size;
+    let bar::Rect(x, y, w, h) = app.bar().slots[0].1;
+    app.pointer = (x + w - 2 * app.cell.0, y + h / 2);
+    app.hover_bar();
+    assert_eq!(app.hover_hit, Some(bar::Hit::TabClose(0)));
+    config.tabs.tab_close_button = "never".into();
+    app.dirty = false;
+    assert!(app.apply_config(config.clone()));
+    assert!(app.dirty);
+    assert_eq!(app.hover_hit, Some(bar::Hit::Tab(0)));
+    config.tabs.close_button.visible = true;
+    config.tabs.close_button.position = "start".into();
+    assert!(app.apply_config(config.clone()));
+    assert_eq!(app.bar().slots[0].0, bar::Hit::Close);
+    assert!(!app.apply_config(config));
+    assert_eq!(app.c.font.size, zoom);
 }
 #[cfg(all(test, target_os = "linux"))]
 #[test]

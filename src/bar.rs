@@ -228,9 +228,21 @@ impl App {
             .into_iter()
             .find(|(_, r)| r.contains(self.pointer))
     }
+    fn tab_close_zone(&self, r: Rect, active_or_hovered: bool) -> Option<Rect> {
+        match self.c.tabs.tab_close_button.as_str() {
+            "never" => None,
+            "active_or_hover" if !active_or_hovered => None,
+            _ => close_zone(r, self.cell.0),
+        }
+    }
     pub fn hit(&self) -> Option<Hit> {
         self.slot().map(|(h, r)| match h {
-            Hit::Tab(i) if close_zone(r, self.cell.0).is_some_and(|z| z.contains(self.pointer)) => {
+            // The pointer is already over this tab, even on the first motion.
+            Hit::Tab(i)
+                if self
+                    .tab_close_zone(r, true)
+                    .is_some_and(|z| z.contains(self.pointer)) =>
+            {
                 Hit::TabClose(i)
             }
             Hit::More => {
@@ -471,20 +483,18 @@ impl App {
                         );
                         left = left.max(color_x + stripe + gap);
                     }
-                    let close = close_zone(r, cw).filter(|_| active || hovered);
+                    let close = self.tab_close_zone(r, active || hovered);
                     let right = close.map_or(x + w - cw / 2, |z| z.0);
                     let mut room = right.saturating_sub(left) / cw;
                     let mut tx = left;
-                    // Activity marks become colored dots when the tab is not closable.
+                    // Keep background activity visible even with a permanent close button.
                     let mark = match self.tabs[i].activity {
                         "× " => Some(th.danger),
                         "! " => Some(th.warn),
                         "" => None,
                         _ => Some(th.accent),
                     };
-                    if let Some(m) = mark
-                        && close.is_none()
-                    {
+                    if let Some(m) = mark {
                         let r = (ch / 8).max(2);
                         c.dot(tx + r + 1, y + h / 2, r, m);
                         tx += cw + cw / 2;
@@ -679,6 +689,73 @@ fn close_zone_only_on_wide_tabs() {
     assert!(close_zone(Rect(0, 0, 60, 20), 10).is_none());
     let z = close_zone(Rect(100, 0, 200, 30), 10).unwrap();
     assert!(z.0 + z.2 <= 300 && z.0 > 200);
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn tab_close_modes_control_paint_and_clicks_without_hiding_activity() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    app.tabs.push(Tab::spawn(
+        &app.c,
+        app.size,
+        app.wake.clone(),
+        String::new(),
+        app.active().command.clone(),
+    ));
+    app.extent = PhysicalSize::new(880, 420);
+    let mut frame = vec![0; 880 * 420 * 4];
+    app.tabs[1].activity = "! ";
+    let th = app.theme();
+    let (cw, ch) = app.cell;
+    for side in ["top", "bottom", "left", "right"] {
+        app.c.tabs.position = side.into();
+        let bar = app.bar();
+        let center = |i: usize| {
+            let Rect(x, y, w, h) = close_zone(bar.slots[i].1, cw).unwrap();
+            (x + w / 2, y + h / 2)
+        };
+        let Rect(x, y, _, h) = bar.slots[1].1;
+        for (mode, active, background) in [
+            ("always", true, true),
+            ("active_or_hover", true, false),
+            ("never", false, false),
+        ] {
+            app.c.tabs.tab_close_button = mode.into();
+            for hover in [false, true] {
+                app.pointer = if hover { center(1) } else { (440, 210) };
+                app.hover_bar();
+                app.paint(&mut frame, false);
+                let pixel = |(x, y)| {
+                    let p = ((y * app.extent.width + x) * 4) as usize;
+                    &frame[p..p + 3]
+                };
+                assert_eq!(pixel(center(0)) == th.muted, active);
+                assert_eq!(pixel((x + cw + (ch / 8).max(2) + 1, y + h / 2)), th.warn);
+                if hover {
+                    assert_eq!(pixel(center(1)) == th.fg, active);
+                    assert_eq!(
+                        app.hit(),
+                        Some(if active {
+                            Hit::TabClose(1)
+                        } else {
+                            Hit::Tab(1)
+                        })
+                    );
+                } else {
+                    assert_eq!(pixel(center(1)) == th.muted, background);
+                }
+            }
+        }
+    }
+
+    // The hidden button's old bounds now act like the rest of the tab.
+    app.click(MouseButton::Left, true);
+    app.click(MouseButton::Left, false);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.index, 1);
+    app.click(MouseButton::Middle, true);
+    assert!(matches!(&app.dialog.as_ref().unwrap().job,
+        dialog::Job::Close(ids) if ids == &[app.tabs[1].id]));
 }
 #[cfg(all(test, target_os = "linux"))]
 #[test]

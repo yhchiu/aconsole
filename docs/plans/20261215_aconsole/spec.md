@@ -77,7 +77,11 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 ### TAB-04　新增與關閉按鈕
 
+「分頁上的關閉按鈕」（`tabs.tab_close_button`）控制每一頁右側的 ×，與分頁列上的獨立按鈕分開設定。`active_or_hover`（預設）在該頁啟用或滑鼠懸停時顯示，`always` 永遠顯示，`never` 隱藏。寬度不足八個字格時省略 ×。隱藏時不保留關閉熱區，仍可點選、拖曳或用中鍵關閉該頁。顯示 × 時仍須看得到背景活動提示。
+
 分頁列上的新增按鈕（`tabs.new_button`）與關閉目前分頁按鈕（`tabs.close_button`）各自設定 `visible` 和 `position`。預設兩者皆顯示，新增按鈕跟在最後一頁之後，關閉按鈕固定在漢堡選單鈕之前。隱藏的按鈕不占空間，對應快捷鍵仍有效。
+
+取消勾選「顯示分頁列關閉按鈕」時，「分頁列關閉按鈕位置」立即停用，原先選擇的位置會保留。
 
 | `position` | 水平分頁列 | 垂直分頁列 | 分頁列捲動時 |
 |---|---|---|---|
@@ -331,6 +335,7 @@ fallback = []
 position = "top"
 show_numbers = true
 number_format = "[{n}] "
+tab_close_button = "active_or_hover"
 new_button = { visible = true, position = "after_last" }
 close_button = { visible = true, position = "end" }
 confirm_close = true
@@ -415,7 +420,7 @@ max_mib_total = 128
 
 缺少的欄位沿用預設，包含只設定按鈕的 `visible` 或單一分頁快捷鍵的情況。下列設定視為無效。
 
-- 分頁列或按鈕位置不在對應選項中，或編號格式缺少、重複或使用未知的佔位符。
+- 分頁列位置、按鈕位置或分頁上的關閉按鈕顯示模式不在對應選項中，或編號格式缺少、重複或使用未知的佔位符。
 - 快捷鍵格式錯誤、綁定衝突、指定的鍵位檔無法載入，或 `keys.select_tab` 使用 1 至 19 以外的序號。
 - `default_copy_format` 使用 `plain`、`ansi`、`html` 以外的值。
 - `right_click` 或 `middle_click` 超出表列選項，或舊欄位 `paste_buttons` 為空、重複或包含 `right`、`middle` 以外的值。尺寸、字級、行距、滾動列數、貼上門檻及回捲上限須為正數。

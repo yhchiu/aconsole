@@ -72,6 +72,7 @@ model!(Tabs {
     position: String,
     show_numbers: bool,
     number_format: String,
+    tab_close_button: String,
     new_button: Button,
     close_button: Button,
     confirm_close: bool,
@@ -169,6 +170,7 @@ pub fn choices(name: &str) -> &'static [&'static str] {
         "terminal.theme" => scheme::TERMINAL_IDS,
         "cursor.shape" => &["block", "bar", "underline"],
         "tabs.position" => &["top", "bottom", "left", "right"],
+        "tabs.tab_close_button" => &["always", "active_or_hover", "never"],
         "tabs.new_button.position" | "tabs.close_button.position" => {
             &["start", "end", "after_last"]
         }
@@ -341,6 +343,7 @@ impl Config {
             ("terminal.theme", &c.terminal.theme),
             ("cursor.shape", &c.cursor.shape),
             ("tabs.position", &t.position),
+            ("tabs.tab_close_button", &t.tab_close_button),
             ("tabs.new_button.position", &t.new_button.position),
             ("tabs.close_button.position", &t.close_button.position),
             ("tabs.new_tab_directory", &t.new_tab_directory),
@@ -464,6 +467,24 @@ impl Config {
     }
 }
 
+#[test]
+fn per_tab_close_button_modes_are_independent_of_the_bar_button() {
+    assert_eq!(Config::safe().tabs.tab_close_button, "active_or_hover");
+    for mode in ["always", "active_or_hover", "never"] {
+        for visible in [true, false] {
+            let tabs = Config::parse(&format!(
+                "[tabs]\ntab_close_button='{mode}'\nclose_button={{ visible={visible}, position='start' }}"
+            )).unwrap().tabs;
+            assert_eq!(tabs.tab_close_button, mode);
+            assert_eq!(tabs.close_button.visible, visible);
+            assert_eq!(tabs.close_button.position, "start");
+        }
+    }
+    assert_eq!(
+        Config::parse("[tabs]\ntab_close_button='end'").unwrap_err(),
+        "tabs.tab_close_button"
+    );
+}
 #[test]
 fn close_on_exit_defaults_and_validation() {
     assert_eq!(Config::parse("").unwrap().tabs.close_on_exit, "success");
