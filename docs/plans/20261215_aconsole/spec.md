@@ -276,10 +276,12 @@ Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 可設 `menu`
 
 先判斷操作區域。已開啟的確認框或選單優先處理，主選單列、分頁列、搜尋列等介面不走終端滑鼠規則。只有在終端區按下時才查下表。依目前工作階段的滑鼠回報模式判斷，不猜測程式名稱。
 
+「設定 → 滑鼠」可分別勾選「保留右鍵給 aconsole」（`mouse.keep_right_click`）與「保留中鍵給 aconsole」（`mouse.keep_middle_click`）。兩項均為布林值，預設 `false`，適用所有分頁。保留的按鍵即使加按 `Ctrl` 或 `Alt` 也由本機處理。只變更按鍵動作或保留設定時，從下次按下起生效，保留縮放、字型快取與工作階段。
+
 | 滑鼠回報與修飾鍵 | 右鍵設為 `paste` | 右鍵設為 `menu` | 中鍵 |
 |---|---|---|---|
-| 啟用回報，未按 `Shift` | 回報前景程式 | 回報前景程式 | 回報前景程式，含 `none` |
-| 未啟用回報，未按 `Shift` | 貼上 | 開選單 | 依設定貼上或不動作 |
+| 啟用回報、未保留該鍵，未按 `Shift` | 回報前景程式 | 回報前景程式 | 回報前景程式，含 `none` |
+| 未啟用回報或已保留該鍵，未按 `Shift` | 貼上 | 開選單 | 依設定貼上或不動作 |
 | 任何模式，按住 `Shift` | 貼上 | 開選單 | 依設定貼上或不動作 |
 | 任何模式，按住 `Ctrl+Shift`（優先於上一列） | 開選單 | 貼上 | 依設定貼上或不動作 |
 
@@ -348,6 +350,8 @@ new_tab_directory = "inherit"
 cursor = "default"
 right_click = "menu"
 middle_click = "paste"
+keep_right_click = false
+keep_middle_click = false
 word_delimiters = " \t,;()[]{}"
 
 [scrolling]

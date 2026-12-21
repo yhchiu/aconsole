@@ -109,8 +109,10 @@ impl App {
             self.c.tabs.close_on_exit.clone_from(&c.tabs.close_on_exit);
         }
         let cursor_changed = self.c.mouse.cursor != c.mouse.cursor;
-        if cursor_changed {
-            self.c.mouse.cursor.clone_from(&c.mouse.cursor);
+        let mouse_changed = self.c.mouse != c.mouse;
+        // Only word delimiters change terminal options. Keep any held button's recipient.
+        if mouse_changed && self.c.mouse.word_delimiters == c.mouse.word_delimiters {
+            self.c.mouse.clone_from(&c.mouse);
         }
         let tab_close_changed = self.c.tabs.tab_close_button != c.tabs.tab_close_button;
         let bar_close_changed = self.c.tabs.close_button != c.tabs.close_button;
@@ -158,7 +160,7 @@ impl App {
             if cursor_changed || frame_changed {
                 self.refresh_cursor();
             }
-            return frame_changed || cursor_changed || exit_changed || close_changed;
+            return frame_changed || mouse_changed || exit_changed || close_changed;
         }
         self.lang = Lang::new(
             &c.ui.language,

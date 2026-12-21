@@ -135,7 +135,13 @@ Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項�
 
 在「設定 → 滑鼠 → 滑鼠指標形狀」選擇「箭頭（預設）」或「I 字形（文字選取）」。也可將 `mouse.cursor` 設為 `"default"` 或 `"text"`。變更只影響終端文字區，分頁列、捲軸、搜尋框和視窗縮放指標維持原樣。套用後即使滑鼠沒有移動也會更新，並保留目前的縮放比例與分頁。
 
-終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若已設定 `mouse.right_click = "paste"`，右鍵仍會貼上，Ctrl+Shift+右鍵則開啟選單。前景程式啟用滑鼠回報時，按住 Shift 再點右鍵可使用本機設定。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。
+終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若設定 `mouse.right_click = "paste"`，右鍵會貼上，Ctrl+Shift+右鍵則開啟選單。
+
+tmux 等程式啟用滑鼠回報時，按住 Shift 再點中鍵或右鍵可暫時使用本機設定。若想省去 Shift，可在「設定 → 滑鼠」分別勾選「保留中鍵給 aconsole」（`mouse.keep_middle_click`）和「保留右鍵給 aconsole」（`mouse.keep_right_click`）。兩項預設都關閉，套用後從下一次按下起生效。
+
+例如只保留中鍵，就能直接貼上，右鍵、左鍵和滾輪仍交給前景程式。程式收不到保留按鍵的滑鼠事件。若保留中鍵並將中鍵設為「無動作」，按下時也不會貼上。
+
+使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 `clipboard.osc52_write` 設為 `false`。
 
 ## 工作階段結束時
 

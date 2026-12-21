@@ -141,7 +141,17 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         &[
             ("mouse.cursor", "Mouse pointer shape", "滑鼠指標形狀"),
             ("mouse.right_click", "Right click", "右鍵"),
+            (
+                "mouse.keep_right_click",
+                "Keep right clicks in aconsole",
+                "保留右鍵給 aconsole",
+            ),
             ("mouse.middle_click", "Middle click", "中鍵"),
+            (
+                "mouse.keep_middle_click",
+                "Keep middle clicks in aconsole",
+                "保留中鍵給 aconsole",
+            ),
             ("mouse.word_delimiters", "Word delimiters", "單字分隔符號"),
             (
                 "scrolling.wheel_lines",
@@ -743,7 +753,15 @@ impl Form {
                 ui.disable();
             }
             ui.horizontal_wrapped(|ui| {
-                ui.strong(title).on_hover_text(&name);
+                ui.strong(title).on_hover_ui(|ui| {
+                    ui.label(&name);
+                    if matches!(name.as_str(), "mouse.keep_right_click" | "mouse.keep_middle_click") {
+                        ui.label(l.tr(
+                            "Use the selected action even when an application requests mouse input.",
+                            "即使前景程式啟用滑鼠回報，仍使用上方設定的動作。",
+                        ));
+                    }
+                });
                 if self.draft().overridden(path) && ui.small_button(l.tr("Reset", "重設")).clicked()
                 {
                     self.edit(path, None);
@@ -1272,6 +1290,28 @@ mod tests {
         assert_eq!(form.draft().validate().unwrap().mouse.cursor, "text");
         form.edit(path, None);
         assert_eq!(form.draft().validate().unwrap().mouse.cursor, "default");
+    }
+
+    #[test]
+    fn mouse_buttons_can_be_kept_and_reset_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut form = Form::new(&path);
+        let right = &["mouse", "keep_right_click"];
+        let middle = &["mouse", "keep_middle_click"];
+        let buttons = |form: &Form| {
+            let mouse = form.draft().validate().unwrap().mouse;
+            (mouse.keep_right_click, mouse.keep_middle_click)
+        };
+        assert_eq!(buttons(&form), (false, false));
+        form.edit(right, Some(true.into()));
+        assert_eq!(buttons(&form), (true, false));
+        form.edit(middle, Some(true.into()));
+        assert_eq!(buttons(&form), (true, true));
+        form.edit(right, None);
+        assert_eq!(buttons(&form), (false, true));
+        form.edit(middle, None);
+        assert_eq!(buttons(&form), (false, false));
     }
 
     #[test]

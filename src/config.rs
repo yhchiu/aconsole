@@ -96,6 +96,8 @@ model!(Mouse {
     cursor: String,
     right_click: String,
     middle_click: String,
+    keep_right_click: bool,
+    keep_middle_click: bool,
     word_delimiters: String
 });
 model!(Scroll {
@@ -544,6 +546,7 @@ fn legacy_paste_buttons_and_explicit_overrides() {
         let mouse = Config::parse(&format!("[mouse]\n{settings}"))
             .unwrap()
             .mouse;
+        assert!(!mouse.keep_right_click && !mouse.keep_middle_click);
         assert_eq!(
             (mouse.right_click.as_str(), mouse.middle_click.as_str()),
             (right, middle),
@@ -587,6 +590,8 @@ fn validate() {
     assert_eq!(c.bindings["f2"], "select_tab.19");
     for bad in [
         "[mouse]\npaste_buttons=[]",
+        "[mouse]\nkeep_right_click='true'",
+        "[mouse]\nkeep_middle_click=1",
         "[tabs]\nnumber_format='{n}{n}'",
         "[keys.select_tab]\n20='F5'",
         "[font]\nsize=false",
