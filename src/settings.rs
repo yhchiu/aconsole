@@ -8,6 +8,7 @@ mod window;
 pub use instance::claim;
 pub use window::run;
 mod form;
+mod licenses;
 mod process;
 pub use process::{Editor, report_reuse};
 mod preview;
