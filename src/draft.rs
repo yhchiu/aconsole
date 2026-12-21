@@ -58,7 +58,7 @@ impl Draft {
         let document = text
             .parse()
             .map_err(|e: toml_edit::TomlError| e.to_string())?;
-        let fields = Self::resolve(text, file)?;
+        let fields = Self::resolve(text, file, original.is_some())?;
         Ok(Self {
             file: file.into(),
             original,
@@ -66,8 +66,9 @@ impl Draft {
             fields,
         })
     }
-    fn resolve(text: &str, file: &Path) -> Result<Value, String> {
-        Config::values(text, Some(file)).or_else(|_| Config::values(text, None))
+    fn resolve(text: &str, file: &Path, existing_file: bool) -> Result<Value, String> {
+        Config::values(text, Some(file), existing_file)
+            .or_else(|_| Config::values(text, None, existing_file))
     }
     pub fn get(&self, path: &[&str]) -> Option<&Value> {
         path.iter().try_fold(&self.fields, |v, k| v.get(*k))
@@ -81,9 +82,15 @@ impl Draft {
         self.document.to_string()
     }
     pub fn validate(&self) -> Result<Config, String> {
-        Config::parse_at(&self.text(), &self.file)
+        Config::parse_at(&self.text(), &self.file, self.original.is_some())
     }
     pub fn edit(&mut self, path: &[&str], value: Option<Value>) -> Result<(), String> {
+        let doc = self.edited(path, value)?;
+        self.fields = Self::resolve(&doc.to_string(), &self.file, self.original.is_some())?;
+        self.document = doc;
+        Ok(())
+    }
+    fn edited(&self, path: &[&str], value: Option<Value>) -> Result<DocumentMut, String> {
         let (key, parents) = path.split_last().ok_or("field")?;
         let mut doc = self.document.clone();
         let mut item = doc.as_item_mut();
@@ -91,7 +98,7 @@ impl Draft {
             let table = item.as_table_like_mut().ok_or_else(|| path.join("."))?;
             if !table.contains_key(part) {
                 if value.is_none() {
-                    return Ok(());
+                    return Ok(doc);
                 }
                 let mut new = Table::new();
                 new.set_implicit(true);
@@ -116,13 +123,22 @@ impl Draft {
         } else {
             table.remove(key);
         }
-        self.fields = Self::resolve(&doc.to_string(), &self.file)?;
-        self.document = doc;
-        Ok(())
+        Ok(doc)
     }
     pub fn save(&mut self) -> Result<Config, SaveError> {
-        let text = self.text();
-        let config = Config::parse_at(&text, &self.file).map_err(SaveError::Invalid)?;
+        // Pin the initial visibility on first save. Otherwise the next load
+        // would use the compatibility default for an existing sparse file.
+        let visible = &["tabs", "close_button", "visible"];
+        let initial = if self.original.is_none() && !self.overridden(visible) {
+            Some(
+                self.edited(visible, self.get(visible).cloned())
+                    .map_err(SaveError::Invalid)?,
+            )
+        } else {
+            None
+        };
+        let text = initial.as_ref().unwrap_or(&self.document).to_string();
+        let config = Config::parse_at(&text, &self.file, true).map_err(SaveError::Invalid)?;
         let parent = self
             .file
             .parent()
@@ -151,6 +167,9 @@ impl Draft {
             tmp.persist_noclobber(&self.file).map_err(|e| e.error)?;
         }
         self.original = Some(text);
+        if let Some(doc) = initial {
+            self.document = doc;
+        }
         Ok(config)
     }
 }
@@ -158,6 +177,89 @@ impl Draft {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_files_keep_the_bar_close_button_hidden_after_an_unrelated_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("new.toml");
+        let tabs = Config::load(&file).unwrap().tabs;
+        assert!(!tabs.close_button.visible);
+        assert_eq!(tabs.close_button.position, "end");
+        assert!(tabs.new_button.visible);
+        assert_eq!(tabs.tab_close_button, "active_or_hover");
+        let mut draft = Draft::open(&file).unwrap();
+        let visible = &["tabs", "close_button", "visible"];
+        assert!(!draft.overridden(visible));
+        draft.edit(visible, Some(true.into())).unwrap();
+        assert!(draft.validate().unwrap().tabs.close_button.visible);
+        draft.edit(visible, None).unwrap();
+        assert_eq!(draft.validate().unwrap().tabs, tabs);
+        draft.edit(&["ui", "language"], Some("en".into())).unwrap();
+        assert!(!file.exists());
+        assert_eq!(draft.save().unwrap().tabs, tabs);
+        assert_eq!(Config::load(&file).unwrap().tabs, tabs);
+        let mut draft = Draft::open(&file).unwrap();
+        draft
+            .edit(&["tabs", "tab_close_button"], Some("always".into()))
+            .unwrap();
+        assert!(!draft.save().unwrap().tabs.close_button.visible);
+    }
+
+    #[test]
+    fn first_save_preserves_explicit_visibility_and_failed_saves_leave_the_draft_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("new.toml");
+        let mut draft = Draft::open(&file).unwrap();
+        draft
+            .edit(&["tabs", "number_format"], Some("bad".into()))
+            .unwrap();
+        let original = draft.text();
+        assert!(matches!(draft.save(), Err(SaveError::Invalid(_))));
+        assert_eq!(draft.text(), original);
+        draft.edit(&["tabs", "number_format"], None).unwrap();
+        draft
+            .edit(&["tabs", "close_button", "visible"], Some(true.into()))
+            .unwrap();
+        assert!(draft.save().unwrap().tabs.close_button.visible);
+        assert!(Config::load(&file).unwrap().tabs.close_button.visible);
+    }
+
+    #[test]
+    fn editing_an_existing_file_keeps_the_original_bar_button() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("existing.toml");
+        for (source, visible, position) in [
+            ("", true, "end"),
+            ("[ui]\nlanguage='en'", true, "end"),
+            (
+                "[tabs.close_button]\nposition='after_last'",
+                true,
+                "after_last",
+            ),
+            (
+                "[tabs]\nclose_button={visible=true, position='start'}",
+                true,
+                "start",
+            ),
+            ("[tabs.close_button]\nvisible=false", false, "end"),
+        ] {
+            fs::write(&file, source).unwrap();
+            let tabs = Config::load(&file).unwrap().tabs;
+            assert_eq!(tabs.close_button.visible, visible);
+            assert_eq!(tabs.close_button.position, position);
+            let mut draft = Draft::open(&file).unwrap();
+            assert_eq!(draft.validate().unwrap().tabs, tabs);
+            draft
+                .edit(&["tabs", "tab_close_button"], Some("never".into()))
+                .unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+            assert_eq!(draft.save().unwrap().tabs.close_button, tabs.close_button);
+            assert_eq!(
+                Config::load(&file).unwrap().tabs.close_button,
+                tabs.close_button
+            );
+        }
+    }
 
     #[test]
     fn preserves_comments_inheritance_and_inline_tables() {

@@ -257,7 +257,7 @@ pub fn chord(key: &str) -> Option<String> {
 impl Config {
     pub fn load(file: &Path) -> Result<Self, String> {
         match fs::read_to_string(file) {
-            Ok(s) => Self::parse_at(&s, file),
+            Ok(s) => Self::parse_at(&s, file, true),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::parse(""),
             Err(e) => Err(e.to_string()),
         }
@@ -268,14 +268,23 @@ impl Config {
         c
     }
     pub fn parse(s: &str) -> Result<Self, String> {
-        Self::parse_at(s, Path::new("aconsole.toml"))
+        Self::parse_at(s, Path::new("aconsole.toml"), false)
     }
-    pub(crate) fn parse_at(s: &str, file: &Path) -> Result<Self, String> {
-        Self::validate(Self::values(s, Some(file))?)
+    pub(crate) fn parse_at(s: &str, file: &Path, existing_file: bool) -> Result<Self, String> {
+        Self::validate(Self::values(s, Some(file), existing_file)?)
     }
     // The form can still show local fields if a referenced keymap is unavailable.
-    pub(crate) fn values(s: &str, file: Option<&Path>) -> Result<Value, String> {
+    pub(crate) fn values(
+        s: &str,
+        file: Option<&Path>,
+        existing_file: bool,
+    ) -> Result<Value, String> {
         let mut v = DEFAULTS.clone();
+        // Before the separate per-tab preference, even a sparse file showed
+        // the bar button. Explicit choices still win in the merge below.
+        if existing_file {
+            v["tabs"]["close_button"]["visible"] = true.into();
+        }
         let mut custom: Value = toml::from_str(s).map_err(|e| e.to_string())?;
         if let Some(m) = custom.get_mut("mouse").and_then(Value::as_table_mut)
             && let Some(old) = m.remove("paste_buttons")
@@ -675,6 +684,7 @@ fn keymap() {
     let c = Config::parse_at(
         "[general]\nkeymap_file='keys.toml'\n[keys]\ncopy=''\nenable_tab_numbers=false",
         &root.join("main.toml"),
+        false,
     )
     .unwrap();
     assert_eq!(c.bindings["f6"], "paste");
@@ -684,7 +694,8 @@ fn keymap() {
     assert!(
         Config::parse_at(
             "[general]\nkeymap_file='keys.toml'\n[keys]\ncopy='F2'",
-            &root.join("main.toml")
+            &root.join("main.toml"),
+            false,
         )
         .is_err()
     );

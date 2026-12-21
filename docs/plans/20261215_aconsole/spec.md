@@ -79,7 +79,9 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 「分頁上的關閉按鈕」（`tabs.tab_close_button`）控制每一頁右側的 ×，與分頁列上的獨立按鈕分開設定。`active_or_hover`（預設）在該頁啟用或滑鼠懸停時顯示，`always` 永遠顯示，`never` 隱藏。寬度不足八個字格時省略 ×。隱藏時不保留關閉熱區，仍可點選、拖曳或用中鍵關閉該頁。顯示 × 時仍須看得到背景活動提示。
 
-分頁列上的新增按鈕（`tabs.new_button`）與關閉目前分頁按鈕（`tabs.close_button`）各自設定 `visible` 和 `position`。預設兩者皆顯示，新增按鈕跟在最後一頁之後，關閉按鈕固定在漢堡選單鈕之前。隱藏的按鈕不占空間，對應快捷鍵仍有效。
+分頁列上的新增按鈕（`tabs.new_button`）與關閉目前分頁按鈕（`tabs.close_button`）各自設定 `visible` 和 `position`。新增按鈕預設顯示，跟在最後一頁之後。未建立設定檔時，關閉目前分頁按鈕預設隱藏，位置預設在漢堡選單鈕之前。隱藏的按鈕不占空間，對應快捷鍵仍有效。
+
+既有檔案省略 `tabs.close_button.visible` 時沿用舊版的 `true`，即使只指定位置或修改分頁內的 × 也一樣。設定視窗首次建立主檔時須寫入此按鈕的顯示狀態，確保重新啟動後維持相同選擇。開啟設定或取消編輯不建立檔案。
 
 取消勾選「顯示分頁列關閉按鈕」時，「分頁列關閉按鈕位置」立即停用，原先選擇的位置會保留。
 
@@ -337,7 +339,7 @@ show_numbers = true
 number_format = "[{n}] "
 tab_close_button = "active_or_hover"
 new_button = { visible = true, position = "after_last" }
-close_button = { visible = true, position = "end" }
+close_button = { visible = false, position = "end" }
 confirm_close = true
 close_on_exit = "success"
 new_tab_directory = "inherit"
@@ -418,7 +420,7 @@ max_mib_total = 128
 
 可另指定 `font.family` 及 `font.fallback` 的字型名稱，`size` 以點為單位，`line_height` 為倍率。`show_scrollbar` 接受 `auto`、`always`、`never`。`Equal` 和 `Minus` 表示等號鍵與減號鍵。
 
-缺少的欄位沿用預設，包含只設定按鈕的 `visible` 或單一分頁快捷鍵的情況。下列設定視為無效。
+除 TAB-04 的舊檔相容規則外，缺少的欄位沿用預設，包含只設定按鈕的 `visible` 或單一分頁快捷鍵的情況。下列設定視為無效。
 
 - 分頁列位置、按鈕位置或分頁上的關閉按鈕顯示模式不在對應選項中，或編號格式缺少、重複或使用未知的佔位符。
 - 快捷鍵格式錯誤、綁定衝突、指定的鍵位檔無法載入，或 `keys.select_tab` 使用 1 至 19 以外的序號。

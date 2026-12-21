@@ -131,6 +131,8 @@ Ctrl+Shift+T 新增分頁，Ctrl+Shift+W 關閉，確認時以 Tab 切換選項�
 - **分頁上的關閉按鈕**（`tabs.tab_close_button`）只關閉所點的分頁。預設為「啟用或懸停時顯示」（`"active_or_hover"`），也可選「永遠顯示」（`"always"`）或「隱藏」（`"never"`）。分頁太窄時會省略 ×。隱藏後仍可用中鍵或快捷鍵關閉分頁。
 - **顯示分頁列關閉按鈕**（`tabs.close_button.visible`）控制另一個 ×，點擊會關閉目前啟用的分頁。「分頁列關閉按鈕位置」（`tabs.close_button.position`）可選開頭（`"start"`）、末端（`"end"`）或最後一頁後方（`"after_last"`）。隱藏此按鈕時，位置選項會停用並保留原值。
 
+沒有設定檔時，分頁列的 × 預設隱藏，位置預設為末端。從設定視窗首次建立檔案時會寫入顯示狀態。為保留舊版行為，現有檔案若省略 `tabs.close_button.visible`（包括手動建立的空檔，或按「重設」移除此欄位），則會顯示分頁列的 ×。手動編輯時可在 `[tabs]` 下寫入 `close_button = { visible = false, position = "end" }` 來隱藏。
+
 在「設定 → 滑鼠 → 滑鼠指標形狀」選擇「箭頭（預設）」或「I 字形（文字選取）」。也可將 `mouse.cursor` 設為 `"default"` 或 `"text"`。變更只影響終端文字區，分頁列、捲軸、搜尋框和視窗縮放指標維持原樣。套用後即使滑鼠沒有移動也會更新，並保留目前的縮放比例與分頁。
 
 終端區預設按右鍵開啟操作選單，按中鍵或 Ctrl+Shift+右鍵直接貼上。若已設定 `mouse.right_click = "paste"`，右鍵仍會貼上，Ctrl+Shift+右鍵則開啟選單。前景程式啟用滑鼠回報時，按住 Shift 再點右鍵可使用本機設定。使用系統 ssh 連線時可按住 Shift 選取本機文字。OSC 52 預設允許焦點分頁寫入剪貼簿，可將 clipboard.osc52_write 設為 false。

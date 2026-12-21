@@ -399,6 +399,7 @@ fn window_close_requires_matching_release_and_confirms_all_tabs() {
         app.active().command.clone(),
     ));
     app.c.window.hide_title_bar = true;
+    app.c.tabs.close_button.visible = true;
     app.extent = PhysicalSize::new(820, 522);
     for side in ["top", "bottom", "left", "right"] {
         app.c.tabs.position = side.into();
