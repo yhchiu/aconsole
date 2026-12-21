@@ -44,37 +44,68 @@ fn rows<'a>(texts: &[&'a str], columns: usize) -> Vec<&'a str> {
     rows
 }
 
+#[derive(Default, PartialEq)]
+enum View {
+    #[default]
+    Overview,
+    Gpl,
+    ThirdParty,
+}
+
 #[derive(Default)]
-pub(super) struct Licenses {
-    third_party: bool,
+pub(super) struct About {
+    view: View,
     selected: usize,
 }
 
-impl Licenses {
+impl About {
     pub(super) fn show(&mut self, ui: &mut Ui, l: Lang) {
-        ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.third_party, false, l.tr("This tool", "本工具"));
-            ui.selectable_value(
-                &mut self.third_party,
-                true,
-                l.tr("Third-party components", "第三方元件"),
-            );
-        });
-        ui.separator();
-        if !self.third_party {
-            ui.strong(concat!(
-                "aconsole ",
-                env!("CARGO_PKG_VERSION"),
-                "  ·  ",
-                env!("CARGO_PKG_LICENSE")
-            ));
-            ui.label(l.tr(
-                "You may modify and redistribute aconsole under GNU GPL version 3 only. It comes without warranty.",
-                "您可依 GNU GPL 第 3 版（僅限此版本）修改及散布 aconsole。本工具不提供任何擔保。",
-            ));
-            Self::texts(ui, None, &[GPL]);
-        } else {
-            self.components(ui);
+        let third_party = l.tr("Third-party licenses", "第三方元件與字型授權");
+        let was_overview = self.view == View::Overview;
+        if !was_overview {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(l.tr("Back to About", "返回關於")).clicked() {
+                    self.view = View::Overview;
+                }
+                ui.selectable_value(
+                    &mut self.view,
+                    View::Gpl,
+                    l.tr("aconsole license", "aconsole 授權"),
+                );
+                ui.selectable_value(&mut self.view, View::ThirdParty, third_party);
+            });
+        }
+        match self.view {
+            View::Overview => {
+                ui.strong(concat!(
+                    "aconsole ",
+                    env!("CARGO_PKG_VERSION"),
+                    "  ·  ",
+                    env!("CARGO_PKG_LICENSE")
+                ));
+                ui.label(l.tr(
+                    "You may modify and redistribute aconsole under GNU GPL version 3 only. It comes without warranty.",
+                    "您可依 GNU GPL 第 3 版（僅限此版本）修改及散布 aconsole。本軟體不提供任何擔保。",
+                ));
+                ui.add_space(8.);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(l.tr("View license", "檢視授權條款")).clicked() {
+                        self.view = View::Gpl;
+                    }
+                    if ui.button(third_party).clicked() {
+                        self.view = View::ThirdParty;
+                    }
+                });
+            }
+            View::Gpl => Self::texts(ui, None, &[GPL]),
+            View::ThirdParty => {
+                ui.separator();
+                self.components(ui);
+            }
+        }
+        if was_overview != (self.view == View::Overview) {
+            // The overview and the readers have different navigation controls.
+            ui.ctx().request_discard("About navigation changed");
         }
     }
 
@@ -149,6 +180,12 @@ mod tests {
     #[test]
     fn each_package_version_and_bundled_font_has_a_distinct_tab_with_notices() {
         assert_eq!(env!("CARGO_PKG_LICENSE"), "GPL-3.0-only");
+        assert!(
+            COMPONENTS
+                .iter()
+                .map(|c| (c.name.to_ascii_lowercase(), c.version))
+                .is_sorted()
+        );
         let mut titles = HashSet::new();
         for c in COMPONENTS {
             assert!(titles.insert(c.title()));
@@ -177,7 +214,7 @@ mod tests {
 
     #[test]
     fn narrow_rows_preserve_words_unicode_and_long_urls() {
-        let line = "Copyright © 許可權 https://licenses.example/terms";
+        let line = "Copyright © 授權 https://licenses.example/terms";
         for cols in [0, 6, 17, 80] {
             let parts = rows(&[line], cols);
             assert_eq!(parts.concat(), line);
@@ -196,11 +233,11 @@ mod tests {
     }
 
     #[test]
-    fn tabs_show_only_the_selected_license_in_both_layouts() {
+    fn about_opens_only_the_requested_license_in_both_layouts() {
         for (width, l) in [(770., Lang(false)), (430., Lang(true))] {
             let ctx = egui::Context::default();
-            let mut page = Licenses::default();
-            let render = |page: &mut Licenses, events| {
+            let mut page = About::default();
+            let render = |page: &mut About, events| {
                 let input = RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 510.))),
                     events,
@@ -211,7 +248,11 @@ mod tests {
                 })
             };
             let out = render(&mut page, vec![]);
-            assert!(position(&out, "GNU GENERAL PUBLIC LICENSE").is_some());
+            assert!(position(&out, concat!("aconsole ", env!("CARGO_PKG_VERSION"))).is_some());
+            assert!(position(&out, "GPL-3.0-only").is_some());
+            assert!(position(&out, l.tr("without warranty", "不提供任何擔保")).is_some());
+            assert!(position(&out, "GNU GENERAL PUBLIC LICENSE").is_none());
+            assert!(position(&out, "ab_glyph_rasterizer").is_none());
             let click = |out: &FullOutput, label: &str| {
                 let pos = position(out, label).unwrap();
                 let button = |pressed| Event::PointerButton {
@@ -222,10 +263,14 @@ mod tests {
                 };
                 vec![Event::PointerMoved(pos), button(true), button(false)]
             };
-            let out = render(
-                &mut page,
-                click(&out, l.tr("Third-party components", "第三方元件")),
-            );
+            let back = l.tr("Back to About", "返回關於");
+            let third_party = l.tr("Third-party licenses", "第三方元件與字型授權");
+            let out = render(&mut page, click(&out, l.tr("View license", "檢視授權條款")));
+            assert!(position(&out, "GNU GENERAL PUBLIC LICENSE").is_some());
+            assert!(position(&out, "ab_glyph_rasterizer").is_none());
+            let out = render(&mut page, click(&out, back));
+            assert!(position(&out, "GNU GENERAL PUBLIC LICENSE").is_none());
+            let out = render(&mut page, click(&out, third_party));
             assert!(position(&out, "GNU GENERAL PUBLIC LICENSE").is_none());
             let out = render(&mut page, click(&out, "ab_glyph_rasterizer"));
             assert_eq!(COMPONENTS[page.selected].name, "ab_glyph_rasterizer");
@@ -238,8 +283,16 @@ mod tests {
             let out = render(&mut page, vec![]);
             assert!(position(&out, "Copyright 2020 The JetBrains").is_some());
             assert!(position(&out, "Apache License").is_none());
-            let out = render(&mut page, click(&out, l.tr("This tool", "本工具")));
+            let out = render(
+                &mut page,
+                click(&out, l.tr("aconsole license", "aconsole 授權")),
+            );
             assert!(position(&out, "GNU GENERAL PUBLIC LICENSE").is_some());
+            assert!(position(&out, "Copyright 2020 The JetBrains").is_none());
+            let out = render(&mut page, click(&out, third_party));
+            assert!(position(&out, "Copyright 2020 The JetBrains").is_some());
+            let out = render(&mut page, click(&out, back));
+            assert!(position(&out, "GPL-3.0-only").is_some());
             assert!(position(&out, "Copyright 2020 The JetBrains").is_none());
         }
     }

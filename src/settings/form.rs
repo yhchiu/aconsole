@@ -6,7 +6,7 @@ use std::path::Path;
 use toml::Value;
 
 type Field = (&'static str, &'static str, &'static str);
-const LICENSES: &str = "Licenses";
+const ABOUT: &str = "About";
 const APPEARANCE: &str = "Appearance";
 /// The two schemes share a preview. Each set of overrides has its own tab.
 const APPEARANCE_TABS: [(&str, &str); 3] = [
@@ -239,7 +239,7 @@ const PAGES: &[(&str, &str, &[Field])] = &[
             ),
         ],
     ),
-    (LICENSES, "許可權", &[]),
+    (ABOUT, "關於", &[]),
 ];
 
 #[derive(Default)]
@@ -286,7 +286,7 @@ pub struct Form {
     draft: Option<Draft>,
     page: usize,
     tab: usize,
-    licenses: licenses::Licenses,
+    about: licenses::About,
     validation: Option<String>,
     pub(super) error: Option<String>,
     new_profile: String,
@@ -311,7 +311,7 @@ impl Form {
             draft: result.ok(),
             page: 0,
             tab: 0,
-            licenses: licenses::Licenses::default(),
+            about: licenses::About::default(),
             validation,
             error: None,
             new_profile: String::new(),
@@ -335,7 +335,7 @@ impl Form {
         }
         fresh.page = self.page;
         fresh.tab = self.tab;
-        fresh.licenses = std::mem::take(&mut self.licenses);
+        fresh.about = std::mem::take(&mut self.about);
         *self = fresh;
     }
     fn draft(&self) -> &Draft {
@@ -540,8 +540,8 @@ impl Form {
             let (en, zh, fields) = PAGES[self.page];
             ui.heading(RichText::new(l.tr(en, zh)).strong());
             ui.add_space(6.);
-            if en == LICENSES {
-                self.licenses.show(ui, l);
+            if en == ABOUT {
+                self.about.show(ui, l);
                 return;
             }
             if self.draft.is_none() {
