@@ -1310,18 +1310,31 @@ impl App {
         }
         let show_cursor =
             self.cursor_on && t.io.is_some() && term.mode().contains(TermMode::SHOW_CURSOR);
+        // Cursor motion can land on the trailing cell, including after writing
+        // a wide character at the right edge. Keep the PTY's position intact.
+        let mut cursor = grid.cursor.point;
+        let row = &grid[cursor.line];
+        let wide_at = |col: alacritty_terminal::index::Column| {
+            col.0 + 1 < row.len()
+                && row[col].flags.contains(Flags::WIDE_CHAR)
+                && row[col + 1].flags.contains(Flags::WIDE_CHAR_SPACER)
+        };
+        if cursor.column.0 > 0 && wide_at(cursor.column - 1) {
+            cursor.column -= 1;
+        }
+        let cursor_width = if wide_at(cursor.column) { 2 * cw } else { cw };
         let mut skip = 0;
         for item in grid.display_iter().skip(reused * self.size.0) {
             let cell = item.cell;
             let col = item.point.column.0;
             let (x, y) = position(item.point);
             let (mut fg, bg) = colors(cell, item.point);
-            if show_cursor && grid.cursor.point == item.point {
+            if show_cursor && cursor == item.point {
                 match self.c.cursor.shape.as_str() {
                     "bar" => canvas.rect(x, y, 2, ch, fg),
-                    "underline" => canvas.rect(x, y + ch - 2, cw, 2, fg),
+                    "underline" => canvas.rect(x, y + ch - 2, cursor_width, 2, fg),
                     _ => {
-                        canvas.rect(x, y, cw, ch, fg);
+                        canvas.rect(x, y, cursor_width, ch, fg);
                         fg = bg
                     }
                 }
@@ -1355,9 +1368,7 @@ impl App {
                 canvas.rect(x, y + ch - 2, cw, 1, fg)
             }
         }
-        let cursor = grid.cursor.point;
-        let mut x = self.margins().0 + cursor.column.0 as u32 * cw;
-        let mut y = self.margins().1 + (cursor.line.0 + grid.display_offset() as i32) as u32 * ch;
+        let (mut x, mut y) = position(cursor);
         if let Some((fx, fy)) = self.find_caret() {
             (x, y) = (fx, fy);
         }
@@ -2291,6 +2302,61 @@ mod input_tests {
         app.recovery = Recovery::Ready;
         app.pump();
         assert!(app.clipboard.is_none());
+    }
+}
+
+#[test]
+fn cursor_paints_the_whole_wide_character_from_either_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exit 0");
+    let (cw, ch) = app.cell;
+    let (ox, oy, w, h) = app.margins();
+    app.extent = PhysicalSize::new(w + 80 * cw, h + 24 * ch);
+    let mut pixels = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    let stride = app.extent.width as usize * 4;
+    let offset = |x, y| ((oy + y) as usize * stride) + (ox + x) as usize * 4;
+
+    // The second row is the same text with only the wide glyph in reverse video.
+    app.tab()
+        .screen
+        .feed("A中B\r\nA\x1b[7m中\x1b[0mB".as_bytes());
+    for bgra in [false, true] {
+        for column in [2, 3] {
+            app.tab()
+                .screen
+                .feed(format!("\x1b[1;{column}H").as_bytes());
+            app.paint(&mut pixels, bgra);
+            assert_eq!(
+                app.active().screen.term.grid().cursor.point.column.0,
+                column - 1
+            );
+            for y in 0..ch {
+                let row = |y| &pixels[offset(0, y)..offset(4 * cw, y)];
+                assert_eq!(row(y), row(y + ch), "column {column}, row {y}");
+            }
+        }
+    }
+
+    let fg = app.c.colors.foreground;
+    let bg = app.c.colors.background;
+    app.tab().screen.feed(b"\x1b[1;1H");
+    app.paint(&mut pixels, false);
+    assert_eq!(pixels[offset(0, 0)..][..3], fg);
+    assert_eq!(pixels[offset(cw, 0)..][..3], bg);
+
+    // A wide glyph ending in the last column leaves the cursor on its spacer.
+    app.tab().screen.feed("\x1b[1;79H中".as_bytes());
+    let x = 78 * cw;
+    for (shape, width) in [("bar", 2), ("underline", 2 * cw), ("block", 2 * cw)] {
+        app.c.cursor.shape = shape.into();
+        app.paint(&mut pixels, false);
+        let pixel = |dx| {
+            let i = offset(x + dx, ch - 1);
+            &pixels[i..i + 3]
+        };
+        assert_eq!(pixel(0), fg, "{shape}");
+        assert_eq!(pixel(width - 1), fg, "{shape}");
+        assert_eq!(pixel(width), bg, "{shape}");
     }
 }
 
