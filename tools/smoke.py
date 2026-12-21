@@ -139,6 +139,40 @@ for locale in ("en", "zh-TW"):
     smoke(locale)
     session_exit(locale)
 
+
+def local_mouse_actions():
+    with tempfile.TemporaryDirectory() as root:
+        config = Path(root) / "mouse.toml"
+        config.write_text("[mouse]\nkeep_right_click=true\nkeep_middle_click=true\n")
+        received = Path(root) / "input"
+        # Ask for SGR drag reporting and bracketed paste before announcing readiness.
+        script = (r"stty raw -echo; printf '\033[?1002h\033[?1006h\033[?2004h\033]2;ready\007'; "
+                  r'exec cat > "$1"')
+        env = dict(os.environ, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root)
+        with subprocess.Popen([binary, "--config", config, "-e", "/bin/sh", "-c",
+                               script, "fixture", received], env=env) as app:
+            try:
+                window = run("xdotool", "search", "--sync", "--all", "--onlyvisible",
+                             "--pid", str(app.pid), "--name", "ready").splitlines()[0]
+                run("xdotool", "windowfocus", window)
+                subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"sample", check=True)
+                run("xdotool", "mousemove", "--window", window, "200", "150", "click", "3")
+                key("Down", "Escape")
+                assert received.read_bytes() == b""
+                run("xdotool", "click", "2")
+                deadline = time.monotonic() + 5
+                while not received.read_bytes() and time.monotonic() < deadline:
+                    time.sleep(.05)
+                key("x")
+                assert received.read_bytes() == b"\x1b[200~sample\x1b[201~x"
+                print("local menu and single bracketed paste with mouse reporting ok")
+            finally:
+                app.terminate()
+
+
+local_mouse_actions()
+
+
 def reload_and_restore():
     import tomllib
     with tempfile.TemporaryDirectory() as root:
