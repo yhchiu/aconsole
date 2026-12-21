@@ -21,3 +21,20 @@
 兩項均啟用應用程式數字鍵盤模式。第一項以 XTest 依序送出右側 0 至 9，逐鍵核對接收端經管線回傳的位元組。第二項使用專案的 `ACONSOLE_BENCH=verified` 核對回顯及畫面提交。兩項 P95 均落在基準兩輪範圍內。
 
 未指定 VM 實驗室。未測 Windows 原生桌面、遠端 SSH、完整雙平台基準、穩定版比較或長期穩定性。
+
+## 2026-12-22　less 搜尋與數字鍵盤 Enter
+
+基準為上一節的修正版 `67a9b7e`。本次將數字鍵盤 Enter 改為與主鍵盤 Enter 一致。在應用程式數字鍵盤模式中，單按 Enter 也會送出一個 `CR`。上一節的 `ESC O M` 是修改前的行為。
+
+- 在獨立 Xvfb 的 Linux release 版執行 less 668，搜尋第 125 行的 `needle`。基準版在 `TERM=screen` 和 `TERM=tmux-256color` 下按右側 Enter 會讓搜尋列變成 `/needleESCOM`，畫面仍在第一行。兩個終端描述都啟用應用程式數字鍵盤模式，且都缺少 `kent`。使用有定義 `kent` 的 `xterm-256color` 時，基準版已能送出搜尋。
+- 修正後，三種終端設定下主鍵盤 Enter、Num Lock 開啟及關閉時的右側 Enter 全部跳到第 125 行。另在實際的 GNU screen 和 tmux 工作階段各用右側 Enter 搜尋成功。巢狀 Weston 的 Wayland 視窗也確認右側 Enter 送出單一 `CR`，數字鍵行為不變。
+- 按鍵編碼、PTY 位元組和 less 搜尋三項回歸測試均先重現問題。修正後 `sh tools/build.sh check` 通過格式、Clippy 和 198 項測試，預設略過 9 項。另跑其中的 `numpad_enter_submits_a_less_search` 及 Vim、less、tmux 三項 TUI 測試，全部通過。Linux release 及 Windows 交叉建置通過，Windows 仍有既存的 DX12 警告。
+
+沿用上一節的環境、獨占負載檢查、順序及取樣數，改用右側 Enter 測試按鍵傳遞。
+
+| P95，毫秒 | 基準兩輪 | 修正兩輪 |
+| --- | --- | --- |
+| 右側 Enter 送出至讀回 PTY 接收端回報 | 0.438、0.480 | 0.424、0.435 |
+| 本機回顯 | 4.047、4.706 | 4.469、4.712 |
+
+本機回顯第二輪比基準最高值多 0.006 毫秒，遠小於基準兩輪差距，未見可重現的退化。未測 Windows 原生桌面、遠端 SSH、完整雙平台基準、穩定版比較或長期穩定性。

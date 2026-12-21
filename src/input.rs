@@ -34,14 +34,14 @@ pub fn ctrl_copy_paste(k: &str, m: Mods) -> Option<&'static str> {
 }
 pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
     let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
-    // When Num Lock produces a digit, use the number row's text path.
-    // Screen and tmux expect literal digits after their prefixes.
+    // Screen and tmux expect literal digits after their prefixes. Less
+    // needs a normal Return when terminfo has no keypad Enter (kent).
     if mode.contains(TermMode::APP_KEYPAD)
         && let Some(n) = k.strip_prefix("numpad")
+        && n != "enter"
         && !matches!(text.as_bytes(), [b'0'..=b'9'])
     {
         let ch = match n {
-            "enter" => 'M',
             "add" => 'k',
             "subtract" => 'm',
             "divide" => 'o',
@@ -120,6 +120,20 @@ fn modes() {
     assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::SHIFT), None);
     assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::ALT), None);
     assert_eq!(ctrl_copy_paste("x", Mods::CONTROL), None);
+}
+
+#[test]
+fn numpad_enter_matches_return_in_both_keypad_modes() {
+    for mode in [TermMode::empty(), TermMode::APP_KEYPAD] {
+        for text in ["", "\r"] {
+            for mods in [Mods::empty(), Mods::SHIFT, Mods::CONTROL, Mods::ALT] {
+                assert_eq!(
+                    encode("numpadenter", text, mods, mode),
+                    encode("enter", text, mods, mode)
+                );
+            }
+        }
+    }
 }
 
 #[test]

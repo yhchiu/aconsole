@@ -1979,12 +1979,40 @@ mod input_tests {
             app.mods = Mods::empty();
             app.key(&input::name(key.into()), digit);
         }
-        // Without numeric text the keypad still uses application sequences.
+        // Keypad operators still follow the mode, while Enter always submits.
         app.key("numpad1", "");
+        app.key("numpadadd", "+");
         app.key("numpadenter", "\r");
         app.tab().screen.feed(b"\x1b>");
+        app.key("numpadadd", "+");
         app.key("numpadenter", "\r");
-        received(&dir, b"\x010\x029\x1bOq\x1bOM\r");
+        received(&dir, b"\x010\x029\x1bOq\x1bOk\r+\r");
+    }
+
+    #[test]
+    #[ignore = "requires less and the screen terminfo entry"]
+    fn numpad_enter_submits_a_less_search() {
+        use winit::keyboard::KeyCode;
+
+        let dir = tempfile::tempdir().unwrap();
+        // The screen entry enables application keypad mode without defining kent.
+        let mut app = App::fixture(
+            dir.path().join("test.toml"),
+            "seq 200 | TERM=screen LESS= LESSHISTFILE=- LC_ALL=C less",
+        );
+        app.pump_until(|a| a.active().screen.term.mode().contains(TermMode::APP_KEYPAD));
+        app.send("/125");
+        app.key(&input::name(KeyCode::NumpadEnter.into()), "\r");
+        // The prompt itself contains 125. Only the result page shows 126.
+        app.pump_until(|a| {
+            let grid = a.active().screen.term.grid();
+            grid.display_iter()
+                .map(|c| c.c)
+                .collect::<String>()
+                .contains("126")
+        });
+        app.key("q", "q");
+        app.pump_until(|a| a.tabs.is_empty());
     }
 
     #[test]
