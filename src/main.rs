@@ -1526,11 +1526,13 @@ impl ApplicationHandler<()> for App {
             .with_inner_size(ext);
         let w = Arc::new(el.create_window(attrs).expect("window"));
         w.set_ime_allowed(true);
-        self.restore(&w);
+        self.restore(&w, ext);
         self.scale(w.scale_factor() as f32);
         self.pending = Some(w.inner_size());
         self.window = Some(w);
-        self.remember();
+        if !self.frame.maximized {
+            self.remember();
+        }
         self.dirty = true;
     }
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {

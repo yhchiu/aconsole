@@ -188,7 +188,8 @@ copy_tab = 'F7'
                     key("ctrl+shift+w", "Right", "Return")
                     assert p.wait(timeout=5) == 0
                     geo = tomllib.loads((file.parent / "aconsole-window.toml").read_text())
-                    assert set(geo) <= {"width", "height", "pos", "dpi"}
+                    assert set(geo) <= {"width", "height", "pos", "dpi", "maximized"}
+                    assert geo["maximized"] is False
                     assert (geo["width"], geo["height"]) == (720, 480)
                 finally:
                     if p.poll() is None:

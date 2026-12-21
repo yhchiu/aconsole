@@ -1,8 +1,17 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use winit::window::Fullscreen;
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WindowState {
+    #[serde(flatten)]
+    normal: Geometry,
+    #[serde(default)]
+    maximized: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Geometry {
     pos: Option<(i32, i32)>,
     width: u32,
@@ -85,7 +94,9 @@ impl App {
         let Some(w) = &self.window else { return };
         if w.fullscreen().is_some() {
             w.set_fullscreen(None);
-            if let Some(g) = self.normal {
+            if self.frame.maximized {
+                w.set_maximized(true);
+            } else if let Some(g) = self.normal {
                 g.restore(w)
             }
         } else {
@@ -99,10 +110,14 @@ impl App {
         {
             // X11 queries the server for this. Reuse the result for painting
             // and edge hit testing until the next geometry or focus event.
-            self.frame.maximized = w.is_maximized();
-            if self.frame.maximized || w.is_minimized() == Some(true) {
+            if w.is_maximized() {
+                self.frame.maximized = true;
                 return;
             }
+            if w.is_minimized() == Some(true) {
+                return;
+            }
+            self.frame.maximized = false;
             let g = Geometry::capture(w);
             if g.width != 0 && g.height != 0 {
                 let mut normal = g;
@@ -122,16 +137,33 @@ impl App {
     fn state_file(&self) -> PathBuf {
         self.path.with_file_name("aconsole-window.toml")
     }
-    pub fn restore(&self, w: &Window) {
+    pub fn restore(&mut self, w: &Window, initial: PhysicalSize<u32>) {
+        // A window manager may maximize even a brand-new window. Keep a
+        // usable normal size until the first non-maximized resize arrives.
+        self.normal = Some(Geometry {
+            pos: None,
+            width: initial.width,
+            height: initial.height,
+            dpi: w.scale_factor(),
+        });
         if self.c.window.remember
             && let Ok(text) = std::fs::read_to_string(self.state_file())
-            && let Ok(g) = toml::from_str::<Geometry>(&text)
+            && let Ok(WindowState {
+                normal: g,
+                maximized,
+            }) = toml::from_str(&text)
             && g.dpi.is_finite()
             && g.dpi > 0.
             && g.width > 0
             && g.height > 0
         {
+            // Set the restore bounds before asking the desktop to maximize.
             g.restore(w);
+            self.normal = Some(g);
+            if maximized {
+                w.set_maximized(true);
+                self.frame.maximized = true;
+            }
         }
     }
     pub fn save_window(&self) {
@@ -139,8 +171,11 @@ impl App {
         if self.c.window.remember
             && path != self.path
             && can_save(&path)
-            && let Some(g) = self.normal
-            && let Ok(text) = toml::to_string(&g)
+            && let Some(normal) = self.normal
+            && let Ok(text) = toml::to_string(&WindowState {
+                normal,
+                maximized: self.frame.maximized,
+            })
         {
             if let Some(p) = path.parent() {
                 let _ = std::fs::create_dir_all(p);
@@ -167,15 +202,16 @@ fn lost_monitor() {
     assert_eq!((g.width, g.height), (700, 500));
     assert_eq!(g.pos, Some((324, 220)));
     let text = toml::to_string(&g).unwrap();
-    assert_eq!(toml::from_str::<Geometry>(&text).unwrap(), g);
-    assert_eq!(text.lines().count(), 4);
+    let legacy: WindowState = toml::from_str(&text).unwrap();
+    assert_eq!(legacy.normal, g);
+    assert!(!legacy.maximized);
 }
 fn can_save(path: &std::path::Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Ok(meta) => {
             meta.file_type().is_file()
                 && std::fs::read_to_string(path)
-                    .is_ok_and(|s| toml::from_str::<Geometry>(&s).is_ok())
+                    .is_ok_and(|s| toml::from_str::<WindowState>(&s).is_ok())
         }
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
@@ -183,6 +219,35 @@ fn can_save(path: &std::path::Path) -> bool {
 #[test]
 fn unrelated_file() {
     assert!(!can_save(std::path::Path::new("examples/aconsole.toml")));
+    let extra = "width=640\nheight=480\ndpi=1.0\nunrelated=true";
+    assert!(toml::from_str::<WindowState>(extra).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn save_maximized_separately_from_normal_geometry_only_when_enabled() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    let file = app.state_file();
+    let normal = Geometry {
+        pos: None,
+        width: 720,
+        height: 480,
+        dpi: 1.25,
+    };
+    app.normal = Some(normal);
+    app.frame.maximized = true;
+    app.save_window();
+    assert!(!file.exists());
+    app.c.window.remember = true;
+    for maximized in [true, false] {
+        app.frame.maximized = maximized;
+        app.save_window();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let saved: WindowState = toml::from_str(&text).unwrap();
+        assert_eq!(saved.normal, normal);
+        assert_eq!(saved.maximized, maximized);
+    }
 }
 
 #[test]

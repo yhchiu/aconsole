@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 sys.dont_write_bytecode = True
 from bench import xdo
@@ -19,8 +20,55 @@ def wait_for(condition, description):
     raise AssertionError(description)
 
 
+def remember_maximized(binary, root):
+    config = root / "remember.toml"
+    config.write_text("[window]\nremember = true\nhide_title_bar = true\n[tabs]\nconfirm_close = false\n")
+    state = root / "aconsole-window.toml"
+    # Start with a file written before the maximized flag existed.
+    state.write_text("width = 720\nheight = 480\npos = [100, 80]\ndpi = 1.0\n")
+    for start, finish in [(False, True), (True, True), (True, False), (False, False)]:
+        with subprocess.Popen([binary, "--config", config, "-e", "/bin/cat"]) as app:
+            try:
+                win = xdo("search", "--onlyvisible", "--sync", "--pid", str(app.pid))
+                xdo("windowactivate", "--sync", win)
+
+                def matches(maximized):
+                    flags = subprocess.check_output(["xprop", "-id", win, "_NET_WM_STATE"], text=True)
+                    if maximized:
+                        return all("_NET_WM_STATE_MAXIMIZED_" + axis in flags for axis in ("HORZ", "VERT"))
+                    return "MAXIMIZED" not in flags and "720x480" in xdo("getwindowgeometry", win)
+
+                wait_for(lambda: matches(start), "startup window state")
+                if start and finish:
+                    def fullscreen():
+                        return "_NET_WM_STATE_FULLSCREEN" in subprocess.check_output(
+                            ["xprop", "-id", win, "_NET_WM_STATE"], text=True)
+
+                    xdo("key", "F11")
+                    wait_for(fullscreen, "fullscreen from maximized")
+                    xdo("key", "F11")
+                    wait_for(lambda: not fullscreen() and matches(True), "return to maximized")
+                if start != finish:
+                    xdo("mousemove", "--window", win, "430", "15",
+                        "click", "--repeat", "2", "--delay", "120", "1")
+                    wait_for(lambda: matches(finish), "toggle maximized")
+                xdo("key", "ctrl+shift+w")
+                assert app.wait(timeout=5) == 0
+                saved = tomllib.loads(state.read_text())
+                assert saved["maximized"] == finish
+                assert (saved["width"], saved["height"]) == (720, 480)
+                assert saved["pos"] == [100, 80]
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+    print("legacy geometry, maximized restart and normal bounds ok")
+
+
 def exercise(binary, root):
     config = root / "test.toml"
+    state = root / "aconsole-window.toml"
+    previous = "width = 720\nheight = 480\ndpi = 1.0\nmaximized = true\n"
+    state.write_text(previous)
 
     def save(hide):
         config.write_text(f"[window]\nhide_title_bar = {str(hide).lower()}\n"
@@ -58,6 +106,7 @@ def exercise(binary, root):
 
             wait_for(lambda: xdo("getwindowname", win).startswith("aconsole — "), "first frame")
             wait_for(frameless, "startup decorations")
+            assert not maximized() and geometry()[2:4] != (720, 480)
             xdo("key", "a")
             save(False)
             wait_for(lambda: not frameless(), "show title bar")
@@ -90,6 +139,7 @@ def exercise(binary, root):
             click(width - 15)
             xdo("key", "Right", "Return")
             assert app.wait(timeout=5) == 0
+            assert state.read_text() == previous
             print("title bar, drag, resize, maximize, restore, minimize, F11, PTY and close ok")
         finally:
             if app.poll() is None:
@@ -104,6 +154,8 @@ if __name__ == "__main__":
             try:
                 wait_for(lambda: "window id" in subprocess.check_output(
                     ["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"], text=True), "window manager")
-                exercise(sys.argv[1] if len(sys.argv) > 1 else "target/release/aconsole", Path(temp))
+                binary = sys.argv[1] if len(sys.argv) > 1 else "target/release/aconsole"
+                remember_maximized(binary, Path(temp))
+                exercise(binary, Path(temp))
             finally:
                 wm.terminate()

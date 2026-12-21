@@ -261,7 +261,7 @@ aconsole --profile dev -e git status --short
 
 [設定範例](examples/aconsole.toml)含完整預設值。`[colors]` 和 `[ui.colors]` 只需寫要改的項目，每個 RGB 色值由三個 0 到 255 的整數組成。cursor.shape 可選 block、bar、underline，cursor.blink 控制閃爍。選取文字後預設自動複製，可將 `clipboard.copy_on_select` 設為 `false` 關閉。
 
-`window.remember` 預設關閉。開啟記憶功能後只將一般視窗的大小、可用的位置和 DPI 寫入設定檔旁的 aconsole-window.toml。Wayland 下視窗位置由合成器決定。
+「設定 → 一般 → 記住視窗大小與位置」（`window.remember`）預設關閉。開啟後，終端會將一般視窗的大小、可用的位置、DPI 及是否最大化寫入設定檔旁的 `aconsole-window.toml`。若關閉時已最大化，下次啟動也會最大化，按還原可回到原本的視窗大小。全螢幕和最小化不會取代先前的視窗狀態。Wayland 下視窗位置由合成器決定。
 
 ## 顯示復原
 
