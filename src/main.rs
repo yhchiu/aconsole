@@ -1967,6 +1967,27 @@ mod input_tests {
     }
 
     #[test]
+    fn application_keypad_preserves_screen_and_tmux_window_numbers() {
+        use winit::keyboard::KeyCode;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b[?1h\x1b=");
+        for (prefix, key, digit) in [("a", KeyCode::Numpad0, "0"), ("b", KeyCode::Numpad9, "9")] {
+            app.mods = Mods::CONTROL;
+            app.key(prefix, prefix);
+            app.mods = Mods::empty();
+            app.key(&input::name(key.into()), digit);
+        }
+        // Without numeric text the keypad still uses application sequences.
+        app.key("numpad1", "");
+        app.key("numpadenter", "\r");
+        app.tab().screen.feed(b"\x1b>");
+        app.key("numpadenter", "\r");
+        received(&dir, b"\x010\x029\x1bOq\x1bOM\r");
+    }
+
+    #[test]
     fn kept_buttons_stay_local_until_release_across_settings_changes() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = receiver(&dir);

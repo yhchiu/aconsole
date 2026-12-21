@@ -34,8 +34,11 @@ pub fn ctrl_copy_paste(k: &str, m: Mods) -> Option<&'static str> {
 }
 pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
     let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
+    // When Num Lock produces a digit, use the number row's text path.
+    // Screen and tmux expect literal digits after their prefixes.
     if mode.contains(TermMode::APP_KEYPAD)
         && let Some(n) = k.strip_prefix("numpad")
+        && !matches!(text.as_bytes(), [b'0'..=b'9'])
     {
         let ch = match n {
             "enter" => 'M',
@@ -118,6 +121,23 @@ fn modes() {
     assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::ALT), None);
     assert_eq!(ctrl_copy_paste("x", Mods::CONTROL), None);
 }
+
+#[test]
+fn numpad_digits_match_the_number_row_when_num_lock_produces_text() {
+    for digit in '0'..='9' {
+        let key = format!("numpad{digit}");
+        let text = digit.to_string();
+        for mode in [TermMode::empty(), TermMode::APP_KEYPAD] {
+            for mods in [Mods::empty(), Mods::CONTROL, Mods::ALT] {
+                assert_eq!(
+                    encode(&key, &text, mods, mode),
+                    encode(&text, &text, mods, mode)
+                );
+            }
+        }
+    }
+}
+
 pub fn mouse(code: u8, x: u32, y: u32, released: bool, sgr: bool) -> Vec<u8> {
     if sgr {
         format!("\x1b[<{code};{x};{y}{}", if released { 'm' } else { 'M' }).into_bytes()
