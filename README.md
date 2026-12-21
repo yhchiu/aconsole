@@ -11,6 +11,18 @@ aconsole 是一款支援 Windows 與 Linux 的輕量桌面終端機，設計目�
 
 aconsole 以 Rust 編寫，使用 winit、wgpu、cosmic-text 和 alacritty_terminal。專案仍在開發中，Windows 與 Linux 的 72 小時多分頁測試尚待完成，測試條件詳見[驗收計畫](docs/plans/20261215_aconsole/acceptance.md)。
 
+## 授權
+
+aconsole 採用 [GNU 通用公共許可證第 3 版](LICENSE)（僅限第 3 版，`GPL-3.0-only`），不提供任何擔保。第三方程式庫和字型保留各自的授權。
+
+在「設定 → 許可權」選擇「本工具」可離線閱讀 GPL 全文。「第三方元件」為每個套件版本和內嵌字型各設一個分頁，依名稱排列。切換分頁不會修改設定檔。
+
+分頁列出上游宣告的授權。若可擇一使用，隨附的全文可能只涵蓋採用的授權。aconsole 依 Apache-2.0 使用 `self_cell`，依 MIT 使用修改過的 `wgpu-hal`。後者修正了 OpenGL ES 紋理配置的高度，並明確標示 EGL 鎖定期間的生命週期。
+
+建置時會離線讀取 Cargo 針對目標平台解析的套件（含建置相依套件），將授權聲明編入執行檔。更新套件或字型時，請核對上游版權聲明、授權全文，以及 `build_licenses.rs` 中的備用授權來源與字型清單。
+
+Linux 和 Windows 發行壓縮檔的根目錄均附有 `LICENSE`。發行執行檔時，請依 GPL 第 6 節提供該版本的完整對應原始碼，包含本專案的建置腳本及 `vendor/wgpu-hal` 的原始碼。
+
 ## Debian 10 至 13 共用發行版
 
 四個版本共用同一個 **x86-64 動態連結執行檔**，最低 glibc 為 2.28。發行包解壓後直接執行 `./aconsole`。也可以只複製 `aconsole` 到目標機器，保留執行權限。目標機器需要可用的 X11 或 Wayland 工作階段和 wgpu 可使用的圖形驅動。執行檔已內建英文字型，顯示中日韓文字仍需安裝對應的系統字型。

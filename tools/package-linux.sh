@@ -18,14 +18,14 @@ desktop=assets/aconsole.desktop
 vector=assets/icon/aconsole.svg
 bitmap=assets/icon/aconsole.png
 tar --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-0}" \
-    -czf "$stage/$archive" README.md examples/aconsole.toml "$license" \
+    -czf "$stage/$archive" LICENSE README.md examples/aconsole.toml "$license" \
     "$desktop" "$vector" "$bitmap" \
     "$plan/plan.md" "$plan/spec.md" "$plan/acceptance.md" "$plan/verification.md" \
     -C "$stage" aconsole
 tar -xzf "$stage/$archive" -C "$stage/check"
 test -x "$stage/check/aconsole"
 cmp "$bin" "$stage/check/aconsole"
-for file in "$license" "$desktop" "$vector" "$bitmap"; do
+for file in LICENSE "$license" "$desktop" "$vector" "$bitmap"; do
     cmp "$file" "$stage/check/$file"
 done
 grep -qxF 'Exec=aconsole' "$stage/check/$desktop"
