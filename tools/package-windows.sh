@@ -46,7 +46,7 @@ exe, archive = map(Path, sys.argv[1:])
 plan = Path("docs/plans/20261215_aconsole")
 icon = Path("assets/icon/aconsole.ico")
 paths = [
-    Path("README.md"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt"),
+    Path("LICENSE"), Path("README.md"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt"),
     icon, Path("assets/icon/aconsole.png"),
 ]
 paths.extend(plan / f"{name}.md" for name in ("spec", "plan", "acceptance", "verification"))

@@ -70,7 +70,7 @@ from zipfile import ZipFile
 
 archive, exe, repo = map(Path, sys.argv[1:])
 plan = "docs/plans/20261215_aconsole"
-files = ["README.md", "examples/aconsole.toml", "assets/jetbrains-mono/OFL.txt"]
+files = ["LICENSE", "README.md", "examples/aconsole.toml", "assets/jetbrains-mono/OFL.txt"]
 files.extend(["assets/icon/aconsole.ico", "assets/icon/aconsole.png"])
 files.extend(f"{plan}/{name}.md" for name in ("plan", "spec", "acceptance", "verification"))
 with ZipFile(archive) as package:
