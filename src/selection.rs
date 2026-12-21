@@ -14,8 +14,10 @@ impl App {
             Column(x as usize - 1),
         )
     }
-    fn side(&self) -> Side {
-        if self.pointer.0 % self.cell.0 < self.cell.0 / 2 {
+    fn side(&self, point: Point) -> Side {
+        // Compare with the clamped cell's midpoint so padding stays on the outer side.
+        let left = self.margins().0 + point.column.0 as u32 * self.cell.0;
+        if self.pointer.0 < left + self.cell.0 / 2 {
             Side::Left
         } else {
             Side::Right
@@ -39,15 +41,22 @@ impl App {
             3 => SelectionType::Lines,
             _ => SelectionType::Simple,
         };
-        self.tab().screen.term.selection = Some(Selection::new(ty, p, self.side()));
+        self.tab().screen.term.selection = Some(Selection::new(ty, p, self.side(p)));
         self.selecting = true;
         self.dirty = true;
     }
     pub fn extend(&mut self) {
-        let (p, side) = (self.point(), self.side());
-        if let Some(s) = &mut self.tab().screen.term.selection {
+        let p = self.point();
+        let side = self.side(p);
+        let screen = &mut self.tabs[self.index].screen;
+        if let Some(s) = &mut screen.term.selection {
+            // Keep the exact anchor for copying and future motion. Adjacent
+            // half-cells and different points in a word can paint the same range.
+            let previous = s.clone();
             s.update(p, side);
-            self.dirty = true
+            if !self.dirty && previous != *s {
+                self.dirty = previous.to_range(&screen.term) != range(screen);
+            }
         }
     }
 }
@@ -111,7 +120,7 @@ impl App {
         }
     }
     pub fn draw_scroll(&self, c: &mut Canvas) {
-        if let Some(bar::Rect(x, y, w, h)) = self.track() {
+        if let Some(track @ bar::Rect(x, y, w, h)) = self.track() {
             let g = self.active().screen.term.grid();
             let height = (h as usize * g.screen_lines() / g.total_lines())
                 .max(8)
@@ -119,7 +128,7 @@ impl App {
             let top = (g.history_size() - g.display_offset()) * (h as usize - height)
                 / g.history_size().max(1);
             let th = self.theme();
-            let over = bar::Rect(x.saturating_sub(w), y, 3 * w, h).contains(self.pointer);
+            let over = scroll_hover_area(track).contains(self.pointer);
             if over || self.scrubbing {
                 c.round(x, y, w, h, w / 2, th.bar)
             }
@@ -138,6 +147,10 @@ impl App {
         }
     }
 }
+pub fn scroll_hover_area(bar::Rect(x, y, w, h): bar::Rect) -> bar::Rect {
+    bar::Rect(x.saturating_sub(w), y, 3 * w, h)
+}
+
 #[test]
 fn history() {
     let mut s = Screen::new(Size(80, 3), 100, String::new());
@@ -181,4 +194,108 @@ fn visible() {
     let mut e = copy::Encoder::new("plain", Config::safe().colors);
     e.add(&s, screen_range(&s), true).unwrap();
     assert_eq!(e.finish().unwrap().text, "b\nc");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn drag_tracks_grid_midpoints_in_both_directions_and_clamps_in_padding() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    for (size, dpi, tabs) in [(14., 1., "top"), (12., 1., "top"), (14., 1.25, "left")] {
+        app.c.font.size = size;
+        app.c.tabs.position = tabs.into();
+        app.scale(dpi);
+        let (x, y, _, _) = app.margins();
+        let width = app.cell.0;
+        let right = x + width * app.size.0 as u32;
+        for block in [false, true] {
+            app.mods = if block {
+                Mods::CONTROL | Mods::ALT
+            } else {
+                Mods::empty()
+            };
+            app.clicks = None;
+            app.pointer = (x + 5 * width, y);
+            app.select();
+            let mut previous = None;
+            for px in (0..=right + width).chain((0..=right + width).rev()) {
+                app.dirty = false;
+                app.pointer.0 = px;
+                app.extend();
+                let offset = px.clamp(x, right) - x;
+                let end = ((offset + width.div_ceil(2)) / width) as usize;
+                let expected = (end != 5).then(|| (end.min(5), end.max(5), block));
+                let actual = range(&app.active().screen)
+                    .map(|r| (r.start.column.0, r.end.column.0 + 1, r.is_block));
+                assert_eq!(actual, expected, "x={px} width={width} tabs={tabs}");
+                assert_eq!(app.dirty, previous != actual);
+                previous = actual;
+            }
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn redraw_only_when_drag_changes_the_range_or_an_overlay() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    app.c.scrolling.show_scrollbar = "always".into();
+    let (x, y, _, _) = app.margins();
+    let w = app.cell.0;
+    let y = y + 1;
+    app.pointer = (x, y);
+    app.select();
+    app.move_pointer((x + w, y));
+    app.dirty = false;
+    app.move_pointer((x + w + 1, y));
+    app.move_pointer((x + w - 1, y));
+    assert!(!app.dirty);
+    app.move_pointer((x + w / 2 - 1, y));
+    assert!(app.dirty && range(&app.active().screen).is_none());
+    app.move_pointer((x, y));
+    assert!(app.dirty, "must preserve pending redraws");
+
+    let right = x + w * app.size.0 as u32;
+    app.move_pointer((right - w / 2, y));
+    app.dirty = false;
+    app.move_pointer((right, y));
+    assert!(app.dirty, "scrollbar hover changed at the last cell");
+    app.dirty = false;
+    app.move_pointer((right + 1, y));
+    assert!(!app.dirty);
+    app.hover = Some("https://example.example".into());
+    app.move_pointer((right + 2, y));
+    assert!(app.dirty, "link tooltip follows the pointer");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn word_and_line_drags_compare_expanded_ranges_and_preserve_scroll_redraws() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    app.tab().screen.feed(&[b'\n'; 24]);
+    app.tab().screen.feed(b"\x1b[Hone two\r\nthree");
+    let (x, y, _, _) = app.margins();
+    let (w, h) = app.cell;
+    for ty in [SelectionType::Semantic, SelectionType::Lines] {
+        app.pointer = (x, y + 1);
+        app.select();
+        app.tab().screen.term.selection.as_mut().unwrap().ty = ty;
+        app.dirty = false;
+        app.move_pointer((x + w, y + 1));
+        assert!(!app.dirty);
+        app.move_pointer((x + 4 * w, y + 1));
+        assert_eq!(app.dirty, ty == SelectionType::Semantic);
+        app.dirty = false;
+        app.move_pointer((x + 4 * w, y + h));
+        assert!(app.dirty);
+    }
+    app.move_pointer((x, y));
+    app.dirty = false;
+    app.scroll_time = Instant::now();
+    app.scroll_tick(&mut None);
+    assert_eq!(app.active().screen.term.grid().display_offset(), 1);
+    assert_eq!(range(&app.active().screen).unwrap().start.line, Line(-1));
+    assert!(app.dirty);
 }

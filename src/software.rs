@@ -22,9 +22,9 @@ pub enum Software {
 
 /// Match pixels 0.16 adapter selection, stopping before device creation.
 /// A failed probe must still go through the normal renderer and F5 path.
-pub fn uses_cpu(window: &Window, enabled: wgpu::Backends, backend: wgpu::Backend) -> bool {
+pub fn uses_cpu(window: &Window, supported: wgpu::Backends) -> bool {
     let backends = wgpu::Backends::from_env().unwrap_or_else(wgpu::Backends::all);
-    if !backends.contains(enabled) {
+    if !backends.intersects(supported) {
         return false;
     }
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
@@ -40,8 +40,32 @@ pub fn uses_cpu(window: &Window, enabled: wgpu::Backends, backend: wgpu::Backend
     ))
     .is_ok_and(|adapter| {
         let info = adapter.get_info();
-        info.backend == backend && info.device_type == wgpu::DeviceType::Cpu
+        supports_adapter(supported, info.backend, info.device_type)
     })
+}
+
+fn supports_adapter(
+    supported: wgpu::Backends,
+    backend: wgpu::Backend,
+    device: wgpu::DeviceType,
+) -> bool {
+    device == wgpu::DeviceType::Cpu && supported.contains(backend.into())
+}
+
+#[test]
+fn native_presentation_only_replaces_supported_software_adapters() {
+    use wgpu::{Backend::*, Backends, DeviceType::*};
+    let x11 = Backends::VULKAN | Backends::GL;
+    for backend in [Vulkan, Gl, Dx12] {
+        assert_eq!(supports_adapter(x11, backend, Cpu), backend != Dx12);
+        assert_eq!(
+            supports_adapter(Backends::DX12, backend, Cpu),
+            backend == Dx12
+        );
+        for device in [DiscreteGpu, IntegratedGpu, VirtualGpu, Other] {
+            assert!(!supports_adapter(Backends::all(), backend, device));
+        }
+    }
 }
 
 impl App {
