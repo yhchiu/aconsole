@@ -19,3 +19,14 @@ Remove this copy and the Cargo patch when the shared backend includes the fix.
 Regenerate the lockfile and run
 `xvfb-run -a cargo test --locked --test legacy_gl -- --ignored`
 with Mesa software rendering to verify the upgrade.
+
+## Known warnings
+
+Windows builds with DX12 enabled report `unused_assignments` for the final
+`bind_cbv.register += 1` in [the DX12 device code](wgpu-hal/src/dx12/device.rs#L1333).
+The code copies `bind_cbv` into `binding` for the special constants before
+incrementing the register. Nothing reads the incremented value.
+
+This file matches upstream `wgpu-hal` 27.0.4. We keep the warning visible
+to avoid maintaining a local DX12 patch solely to silence it. When upgrading
+`wgpu`, run `sh tools/build.sh windows` and check whether the warning remains.
