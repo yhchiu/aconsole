@@ -423,6 +423,18 @@ impl App {
             self.mouse(code, true, sgr);
         }
     }
+    fn move_pointer(&mut self, position: (u32, u32)) {
+        let previous = std::mem::replace(&mut self.pointer, position);
+        if self.selecting && !self.dirty && previous != position {
+            // These overlays can change even when the selection stays put.
+            self.dirty = self.hover.is_some()
+                || self.track().is_some_and(|track| {
+                    let area = selection::scroll_hover_area(track);
+                    area.contains(previous) != area.contains(position)
+                });
+        }
+        self.motion();
+    }
     fn motion(&mut self) {
         self.frame.pointer_inside = true;
         self.refresh_cursor();
@@ -763,8 +775,7 @@ impl App {
                 event.text.as_deref().unwrap_or(""),
             ),
             WindowEvent::CursorMoved { position, .. } => {
-                self.pointer = (position.x as u32, position.y as u32);
-                self.motion()
+                self.move_pointer((position.x as u32, position.y as u32))
             }
             WindowEvent::CursorLeft { .. } => {
                 self.frame.pointer_inside = false;
