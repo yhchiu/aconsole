@@ -14,8 +14,10 @@ impl App {
             Column(x as usize - 1),
         )
     }
-    fn side(&self) -> Side {
-        if self.pointer.0 % self.cell.0 < self.cell.0 / 2 {
+    fn side(&self, point: Point) -> Side {
+        // Compare with the clamped cell's midpoint so padding stays on the outer side.
+        let left = self.margins().0 + point.column.0 as u32 * self.cell.0;
+        if self.pointer.0 < left + self.cell.0 / 2 {
             Side::Left
         } else {
             Side::Right
@@ -39,12 +41,13 @@ impl App {
             3 => SelectionType::Lines,
             _ => SelectionType::Simple,
         };
-        self.tab().screen.term.selection = Some(Selection::new(ty, p, self.side()));
+        self.tab().screen.term.selection = Some(Selection::new(ty, p, self.side(p)));
         self.selecting = true;
         self.dirty = true;
     }
     pub fn extend(&mut self) {
-        let (p, side) = (self.point(), self.side());
+        let p = self.point();
+        let side = self.side(p);
         if let Some(s) = &mut self.tab().screen.term.selection {
             s.update(p, side);
             self.dirty = true
@@ -181,4 +184,39 @@ fn visible() {
     let mut e = copy::Encoder::new("plain", Config::safe().colors);
     e.add(&s, screen_range(&s), true).unwrap();
     assert_eq!(e.finish().unwrap().text, "b\nc");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn drag_tracks_grid_midpoints_in_both_directions_and_clamps_in_padding() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    for (size, dpi, tabs) in [(14., 1., "top"), (12., 1., "top"), (14., 1.25, "left")] {
+        app.c.font.size = size;
+        app.c.tabs.position = tabs.into();
+        app.scale(dpi);
+        let (x, y, _, _) = app.margins();
+        let width = app.cell.0;
+        let right = x + width * app.size.0 as u32;
+        for block in [false, true] {
+            app.mods = if block {
+                Mods::CONTROL | Mods::ALT
+            } else {
+                Mods::empty()
+            };
+            app.clicks = None;
+            app.pointer = (x + 5 * width, y);
+            app.select();
+            for px in (0..=right + width).chain((0..=right + width).rev()) {
+                app.pointer.0 = px;
+                app.extend();
+                let offset = px.clamp(x, right) - x;
+                let end = ((offset + width.div_ceil(2)) / width) as usize;
+                let expected = (end != 5).then(|| (end.min(5), end.max(5), block));
+                let actual = range(&app.active().screen)
+                    .map(|r| (r.start.column.0, r.end.column.0 + 1, r.is_block));
+                assert_eq!(actual, expected, "x={px} width={width} tabs={tabs}");
+            }
+        }
+    }
 }
