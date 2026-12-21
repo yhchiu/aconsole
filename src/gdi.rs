@@ -14,7 +14,7 @@ pub const NAME: &str = "Gdi";
 pub struct Presenter;
 
 pub fn probe(win: &Window) -> Option<Presenter> {
-    software::uses_cpu(win, wgpu::Backends::DX12, wgpu::Backend::Dx12).then_some(Presenter)
+    software::uses_cpu(win, wgpu::Backends::DX12).then_some(Presenter)
 }
 
 fn header(size: PhysicalSize<u32>) -> Option<BITMAPINFOHEADER> {

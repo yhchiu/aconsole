@@ -73,10 +73,11 @@ fn non_square_terminal_and_settings_textures() {
     let bin = std::env::var_os("ACONSOLE_TEST_BINARY")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_aconsole").into());
     let mut failures = Vec::new();
-    for (name, language) in [
-        ("terminal", "en"),
-        ("settings", "en"),
-        ("settings", "zh-TW"),
+    for (name, language, adapter) in [
+        ("terminal", "en", Some("adapter Gl Cpu")),
+        ("automatic", "en", Some("adapter X11 Cpu")),
+        ("settings", "en", None),
+        ("settings", "zh-TW", None),
     ] {
         std::fs::write(&config, format!("[ui]\nlanguage='{language}'\n")).unwrap();
         let mut cmd = Command::new(&bin);
@@ -85,27 +86,39 @@ fn non_square_terminal_and_settings_textures() {
             .env("XDG_RUNTIME_DIR", dir.path())
             .env("XDG_CONFIG_HOME", dir.path())
             .env("WINIT_X11_SCALE_FACTOR", "1")
+            .env_remove("WGPU_ADAPTER_NAME")
             .env("WGPU_BACKEND", "gl")
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
             .env("MESA_GL_VERSION_OVERRIDE", "3.3")
             .arg("--config")
             .arg(&config);
-        let terminal = name == "terminal";
+        if name == "automatic" {
+            // Exercise GL-only Mesa even on hosts with software Vulkan.
+            cmd.env_remove("WGPU_BACKEND")
+                .env("VK_ICD_FILENAMES", "/dev/null")
+                .env("VK_DRIVER_FILES", "/dev/null");
+        }
+        let terminal = adapter.is_some();
         if terminal {
             // Paint a bright strip on the last row of the default 80x24 grid.
-            cmd.args([
-                "-e",
-                "/bin/sh",
-                "-c",
-                r"printf '\033[24;1H\033[48;2;255;0;0m    '; exec /bin/cat",
-            ]);
+            cmd.env("ACONSOLE_BENCH", "1")
+                .stdout(std::process::Stdio::piped())
+                .args([
+                    "-e",
+                    "/bin/sh",
+                    "-c",
+                    r"printf '\033[24;1H\033[48;2;255;0;0m    '; exec /bin/cat",
+                ]);
         } else {
             cmd.arg("--settings");
         }
         let mut app = cmd.spawn().unwrap();
         let visible = check_frame(&conn, screen.root, &mut app, terminal);
         let _ = app.kill();
-        app.wait().unwrap();
+        let output = app.wait_with_output().unwrap();
+        if let Some(adapter) = adapter {
+            assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), adapter);
+        }
         if !visible {
             failures.push((name, language));
         }

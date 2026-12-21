@@ -38,7 +38,7 @@ pub fn automatic_x11(win: &Window) -> Option<u32> {
 
 pub fn probe(win: &Window) -> Option<Presenter> {
     let id = automatic_x11(win)?;
-    if !software::uses_cpu(win, wgpu::Backends::VULKAN, wgpu::Backend::Vulkan) {
+    if !software::uses_cpu(win, wgpu::Backends::VULKAN | wgpu::Backends::GL) {
         return None;
     }
     Presenter::new(id)
