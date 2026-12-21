@@ -50,6 +50,8 @@ pub struct UiColors {
     pub bar: Option<[u8; 3]>,
     pub raised: Option<[u8; 3]>,
     pub border: Option<[u8; 3]>,
+    pub window_border: Option<[u8; 3]>,
+    pub unfocused_window_border: Option<[u8; 3]>,
     pub hover: Option<[u8; 3]>,
     pub muted: Option<[u8; 3]>,
     pub faint: Option<[u8; 3]>,
@@ -64,6 +66,7 @@ model!(Window {
     initial_columns: usize,
     remember: bool,
     hide_title_bar: bool,
+    show_border: bool,
     initial_rows: usize
 });
 model!(Font {
@@ -603,6 +606,20 @@ fn title_bar_is_visible_by_default() {
             .hide_title_bar
     );
     assert!(Config::parse("[window]\nhide_title_bar='yes'").is_err());
+}
+#[test]
+fn inner_window_border_defaults_and_overrides() {
+    let c = Config::parse("[window]\nhide_title_bar=true").unwrap();
+    assert!(c.window.show_border);
+    assert_eq!(c.ui.colors.window_border, None);
+    assert_eq!(c.ui.colors.unfocused_window_border, None);
+    for invalid in [
+        "[window]\nshow_border=1",
+        "[ui.colors]\nwindow_border=[0,0]",
+        "[ui.colors]\nunfocused_window_border=[0,0,256]",
+    ] {
+        assert!(Config::parse(invalid).is_err());
+    }
 }
 #[test]
 fn font_size_defaults_to_twelve_points_unless_configured() {

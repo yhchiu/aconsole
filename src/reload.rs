@@ -129,6 +129,15 @@ impl App {
         if bar_close_changed {
             self.c.tabs.close_button.clone_from(&c.tabs.close_button);
         }
+        let border_changed = self.c.window.show_border != c.window.show_border
+            || self.c.ui.colors.window_border != c.ui.colors.window_border
+            || self.c.ui.colors.unfocused_window_border != c.ui.colors.unfocused_window_border;
+        if border_changed {
+            self.c.window.show_border = c.window.show_border;
+            self.c.ui.colors.window_border = c.ui.colors.window_border;
+            self.c.ui.colors.unfocused_window_border = c.ui.colors.unfocused_window_border;
+            self.dirty = true;
+        }
         let hide = c.window.hide_title_bar;
         let frame_changed = self.c.window.hide_title_bar != hide;
         if frame_changed {
@@ -165,6 +174,7 @@ impl App {
                 self.refresh_cursor();
             }
             return frame_changed
+                || border_changed
                 || mouse_changed
                 || exit_changed
                 || close_changed
@@ -276,6 +286,31 @@ fn tab_close_settings_refresh_a_stationary_pointer_without_losing_zoom() {
     assert_eq!(app.bar().slots[0].0, bar::Hit::Close);
     assert!(!app.apply_config(config));
     assert_eq!(app.c.font.size, zoom);
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn changing_the_inner_border_preserves_zoom_cache_and_grid() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    let mut config = app.c.clone();
+    app.extent = PhysicalSize::new(820, 522);
+    app.act("zoom_in");
+    app.resize();
+    let (zoom, evictions, size) = (app.c.font.size, app.fonts.evictions, app.size);
+    config.ui.colors.window_border = Some([1, 2, 3]);
+    config.ui.colors.unfocused_window_border = Some([4, 5, 6]);
+    for show in [true, false, true] {
+        config.window.show_border = show;
+        app.dirty = false;
+        assert!(app.apply_config(config.clone()));
+        assert!(app.dirty && app.pending.is_none());
+        assert!(!app.apply_config(config.clone()));
+        assert_eq!(app.c.ui.colors, config.ui.colors);
+        assert_eq!(app.c.window.show_border, show);
+        assert_eq!(app.c.font.size, zoom);
+        assert_eq!(app.fonts.evictions, evictions);
+        assert_eq!(app.size, size);
+    }
 }
 #[cfg(all(test, target_os = "linux"))]
 #[test]

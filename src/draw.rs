@@ -32,6 +32,15 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 pub fn luma(c: Rgb) -> f32 {
     (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.
 }
+/// The terminal and interface may have opposite light/dark schemes.
+pub fn automatic_window_border(background: Rgb, focused: bool) -> Rgb {
+    let contrast = if luma(background) < 0.5 {
+        [255; 3]
+    } else {
+        [0; 3]
+    };
+    mix(background, contrast, if focused { 0.375 } else { 0.22 })
+}
 impl Theme {
     pub fn active_tab_fill(&self) -> Rgb {
         mix(self.bar, self.accent, 0.3)
@@ -175,9 +184,10 @@ impl Canvas<'_> {
         if self.bgra { [b, g, r] } else { [r, g, b] }
     }
 
-    fn invalidate_rows(&mut self, x: u32, y: u32, h: u32) {
+    fn invalidate_rows(&mut self, x: u32, y: u32, w: u32, h: u32) {
         if let Some(rows) = &self.fonts.rows
             && x < rows.right
+            && x.saturating_add(w) > rows.border
             && y < rows.bottom
             && y.saturating_add(h) > rows.top
         {
@@ -186,7 +196,7 @@ impl Canvas<'_> {
     }
 
     pub fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb) {
-        self.invalidate_rows(x, y, h);
+        self.invalidate_rows(x, y, w, h);
         let end = x.saturating_add(w).min(self.width);
         if x >= end {
             return;
@@ -201,7 +211,7 @@ impl Canvas<'_> {
     }
     /// Blend `c` over the frame with opacity `a` (0 to 255).
     pub fn blend(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb, a: u8) {
-        self.invalidate_rows(x, y, h);
+        self.invalidate_rows(x, y, w, h);
         let end = x.saturating_add(w).min(self.width);
         if x >= end || a == 0 {
             return;
@@ -564,6 +574,9 @@ fn dib_and_texture_colors_agree_after_blending() {
 /// Store only the cell bytes, never an extra image or scrollback.
 pub struct Rows {
     width: u32,
+    // The retained scanlines include the left padding. Its outer strip is
+    // repainted every frame, but must be cleared when the border disappears.
+    border: u32,
     top: u32,
     bottom: u32,
     right: u32,
@@ -578,6 +591,7 @@ impl Canvas<'_> {
         screen: &aconsole::terminal::Screen,
         (x, y): (u32, u32),
         colors: &config::Colors,
+        border: u32,
     ) -> Option<Rows> {
         use alacritty_terminal::{
             grid::Dimensions,
@@ -634,6 +648,7 @@ impl Canvas<'_> {
         text.truncate(cols * (lines - 1));
         Some(Rows {
             width: self.width,
+            border,
             top: y,
             bottom,
             right,
@@ -651,6 +666,7 @@ impl Canvas<'_> {
         let old = self.fonts.rows.take();
         if let (Some(a), Some(b)) = (old, next)
             && a.width == b.width
+            && a.border == b.border
             && a.top == b.top
             && a.bottom == b.bottom
             && a.cols == b.cols

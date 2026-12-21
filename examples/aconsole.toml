@@ -12,6 +12,9 @@ theme = "aconsole-light"
 # bar = [235, 236, 234]        # tab bar and menu bar
 # raised = [254, 254, 253]     # menus, dialogs, find box, statistics panel
 # border = [208, 209, 209]     # outlines and dividers
+# Window borders adapt to the terminal background by default.
+# window_border = [96, 96, 96]            # focused window
+# unfocused_window_border = [56, 56, 56]  # unfocused window
 # hover = [225, 225, 224]      # item under the pointer
 # muted = [119, 122, 126]      # secondary text such as shortcuts
 # faint = [169, 172, 174]      # disabled items and scrollbar
@@ -31,6 +34,8 @@ initial_columns = 80
 initial_rows = 24
 remember = false
 hide_title_bar = false
+# Draw a thin inner border except when maximized or fullscreen.
+show_border = true
 
 [font]
 size = 12.0

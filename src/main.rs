@@ -1296,8 +1296,9 @@ impl App {
         let (ox, oy, _, _) = self.margins();
         // Only the retained CPU canvas owns the previous frame. Keep a key
         // for its text area while drawing overlays so intersections invalidate it.
+        let border = self.border_width();
         let rows = (bgra && selected.is_none() && self.find.is_none())
-            .then(|| canvas.plain_rows(&t.screen, (ox, oy), &self.c.colors))
+            .then(|| canvas.plain_rows(&t.screen, (ox, oy), &self.c.colors, border))
             .flatten();
         let reused = canvas.prepare(rows.as_ref(), self.c.colors.background);
         let position = |p: Point| {
@@ -1419,6 +1420,7 @@ impl App {
         self.frame.overlays = overlays;
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
+        self.draw_window_border(&mut canvas, border);
         self.fonts = fonts;
     }
 }
@@ -2548,6 +2550,13 @@ fn retained_rows_match_full_paint() {
         assert!(buf == reference);
     };
     check(&mut app, &mut buf, 23);
+    app.focus_changed(false);
+    check(&mut app, &mut buf, 23);
+    app.frame.maximized = true;
+    check(&mut app, &mut buf, 0);
+    app.frame.maximized = false;
+    check(&mut app, &mut buf, 0);
+    app.focus_changed(true);
     for i in 0..4 {
         app.tab()
             .screen

@@ -902,7 +902,14 @@ fn active_tab_and_hover_share_a_continuous_terminal_edge() {
                     (w, bar.area.2)
                 };
                 for p in 0..total {
-                    assert_eq!(edge(p, 0), if p < active { th.accent } else { th.border });
+                    let expected = if p < scale || p >= total - scale {
+                        automatic_window_border(app.c.colors.background, app.focused)
+                    } else if p < active {
+                        th.accent
+                    } else {
+                        th.border
+                    };
+                    assert_eq!(edge(p, 0), expected);
                 }
                 assert_eq!(edge(active / 2, 3 * scale - 1), th.accent);
                 assert_eq!(edge(active / 2, 3 * scale), fill);

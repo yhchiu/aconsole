@@ -8,7 +8,13 @@ fn rgb([r, g, b]: Rgb) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-pub(super) fn show(ui: &mut Ui, theme: &Theme, colors: &config::Colors, lang: Lang) {
+pub(super) fn show(
+    ui: &mut Ui,
+    theme: &Theme,
+    colors: &config::Colors,
+    border: Option<Rgb>,
+    lang: Lang,
+) {
     let size = vec2(ui.available_width(), 174.);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let p = ui.painter_at(rect);
@@ -23,12 +29,9 @@ pub(super) fn show(ui: &mut Ui, theme: &Theme, colors: &config::Colors, lang: La
     p.rect_filled(body, corners, rgb(colors.background));
     tabs(&p, bar, theme, lang);
     terminal(&p, body, colors);
-    p.rect_stroke(
-        rect,
-        5.,
-        Stroke::new(1., rgb(theme.border)),
-        StrokeKind::Inside,
-    );
+    if let Some(color) = border {
+        p.rect_stroke(rect, 5., Stroke::new(1., rgb(color)), StrokeKind::Inside);
+    }
 }
 
 fn tabs(p: &Painter, bar: Rect, theme: &Theme, lang: Lang) {
@@ -144,7 +147,7 @@ fn preview_paints_both_palettes_at_wide_and_narrow_widths() {
         let output = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.set_width(width);
-                show(ui, &theme, &c.colors, lang);
+                show(ui, &theme, &c.colors, Some([1, 2, 3]), lang);
             });
         });
         let fills: Vec<_> = output

@@ -1,4 +1,4 @@
-//! Terminal pointer shapes and native gestures for undecorated windows.
+//! Terminal window borders, pointer shapes and native gestures.
 use super::*;
 use bar::{Hit, Rect};
 use winit::window::{CursorIcon, ResizeDirection};
@@ -50,12 +50,41 @@ fn edge(size: PhysicalSize<u32>, (x, y): (u32, u32), border: u32) -> Option<Resi
 }
 
 impl App {
+    fn fullscreen(&self) -> bool {
+        self.window
+            .as_ref()
+            .is_some_and(|w| w.fullscreen().is_some())
+    }
+
+    pub fn border_width(&self) -> u32 {
+        if self.c.window.show_border && !self.frame.maximized && !self.fullscreen() {
+            self.px(1.).max(1)
+        } else {
+            0
+        }
+    }
+
+    pub fn draw_window_border(&self, c: &mut Canvas, d: u32) {
+        if d == 0 {
+            return;
+        }
+        let colors = &self.c.ui.colors;
+        let color = if self.focused {
+            colors.window_border
+        } else {
+            colors.unfocused_window_border
+        }
+        .unwrap_or_else(|| automatic_window_border(self.c.colors.background, self.focused));
+        let (w, h) = (c.width, c.height);
+        c.rect(0, 0, w, d, color);
+        c.rect(0, h.saturating_sub(d), w, d, color);
+        let sides = h.saturating_sub(2 * d);
+        c.rect(0, d, d, sides, color);
+        c.rect(w.saturating_sub(d), d, d, sides, color);
+    }
+
     pub fn frameless(&self) -> bool {
-        self.c.window.hide_title_bar
-            && self
-                .window
-                .as_ref()
-                .is_none_or(|w| w.fullscreen().is_none())
+        self.c.window.hide_title_bar && !self.fullscreen()
     }
 
     fn resize_edge(&self) -> Option<ResizeDirection> {
@@ -212,6 +241,61 @@ impl App {
             }
         }
         true
+    }
+}
+
+#[test]
+fn inner_border_changes_only_the_outer_strip() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.c.scrolling.show_scrollbar = "always".into();
+    app.c.ui.colors.window_border = Some([23, 45, 67]);
+    app.c.ui.colors.unfocused_window_border = Some([89, 12, 34]);
+    for (dpi, d, hide) in [(1., 1, false), (1.5, 2, true), (2., 2, false)] {
+        app.scale(dpi);
+        app.c.window.hide_title_bar = hide;
+        let (_, _, dx, dy) = app.margins();
+        let (w, h) = (dx + 80 * app.cell.0, dy + 24 * app.cell.1);
+        app.extent = PhysicalSize::new(w, h);
+        let mut plain = vec![0; (4 * w * h) as usize];
+        let mut bordered = plain.clone();
+        for (focused, bgra, color) in [
+            (true, false, [23, 45, 67, 255]),
+            (false, true, [34, 12, 89, 255]),
+        ] {
+            app.focus_changed(focused);
+            app.c.window.show_border = false;
+            app.paint(&mut plain, bgra);
+            app.c.window.show_border = true;
+            app.paint(&mut bordered, bgra);
+            for (i, pixel) in bordered.chunks_exact(4).enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                if x < d || x >= w - d || y < d || y >= h - d {
+                    assert_eq!(pixel, color);
+                } else {
+                    assert_eq!(pixel, &plain[i * 4..i * 4 + 4]);
+                }
+            }
+            app.frame.maximized = true;
+            app.paint(&mut bordered, bgra);
+            assert_eq!(bordered[..4], plain[..4]);
+            app.frame.maximized = false;
+        }
+    }
+    app.extent = PhysicalSize::new(1, 1);
+    let mut tiny = [0; 4];
+    app.paint(&mut tiny, false);
+    assert_eq!(tiny, [89, 12, 34, 255]);
+}
+
+#[test]
+fn automatic_border_stands_out_more_when_focused() {
+    assert_eq!(automatic_window_border([0; 3], true), [96; 3]);
+    assert_eq!(automatic_window_border([0; 3], false), [56; 3]);
+    for scheme in aconsole::scheme::SCHEMES {
+        let bg = scheme.colors.background;
+        let contrast = |focus| (luma(automatic_window_border(bg, focus)) - luma(bg)).abs();
+        assert!(contrast(true) > contrast(false) && contrast(false) > 0.1);
     }
 }
 

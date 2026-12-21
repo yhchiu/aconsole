@@ -23,6 +23,11 @@ const PAGES: &[(&str, &str, &[Field])] = &[
             ("ui.show_menu_bar", "Always show menu bar", "常駐選單列"),
             ("window.hide_title_bar", "Hide title bar", "隱藏標題列"),
             (
+                "window.show_border",
+                "Show inner window border",
+                "顯示視窗內框",
+            ),
+            (
                 "window.remember",
                 "Remember window size and position",
                 "記住視窗大小與位置",
@@ -126,6 +131,16 @@ const PAGES: &[(&str, &str, &[Field])] = &[
             ("ui.colors.bar", "Tab bar and menu bar", "分頁列與選單列"),
             ("ui.colors.raised", "Menus and dialogs", "選單與對話框"),
             ("ui.colors.border", "Borders and dividers", "邊框與分隔線"),
+            (
+                "ui.colors.window_border",
+                "Focused window border",
+                "視窗內框（聚焦）",
+            ),
+            (
+                "ui.colors.unfocused_window_border",
+                "Unfocused window border",
+                "視窗內框（失焦）",
+            ),
             ("ui.colors.hover", "Item under the pointer", "滑鼠停留項目"),
             ("ui.colors.muted", "Secondary text", "次要文字"),
             (
@@ -619,7 +634,16 @@ impl Form {
                 ui.add_space(6.);
                 ui.strong(l.tr("Preview", "搭配預覽"));
                 if let Some((theme, colors)) = self.preview_colors() {
-                    preview::show(ui, &theme, &colors, l);
+                    let show_border = self
+                        .draft()
+                        .get(&["window", "show_border"])
+                        .and_then(Value::as_bool)
+                        .unwrap_or_default();
+                    let border = show_border.then(|| {
+                        self.ui_color("window_border")
+                            .unwrap_or_else(|| automatic_window_border(colors.background, true))
+                    });
+                    preview::show(ui, &theme, &colors, border, l);
                 } else {
                     ui.label(l.tr(
                         "Check the color settings to see a preview.",
@@ -643,8 +667,8 @@ impl Form {
             _ => {
                 note(
                     ui,
-                    "Automatic colors use the interface scheme, text and background. The interface background determines light or dark mode.",
-                    "自動色彩依介面方案、文字與背景推算。介面背景決定深淺色模式。",
+                    "Window borders adapt to the terminal background. Other automatic colors use the interface scheme, text and background.",
+                    "視窗內框依終端機背景自動配色。其他自動色彩依介面方案、文字與背景推算。",
                 );
                 self.interface_colors(ui, fields, l);
             }
@@ -722,6 +746,11 @@ impl Form {
     }
     fn interface_colors(&mut self, ui: &mut Ui, fields: &[Field], l: Lang) {
         let auto = self.automatic_colors();
+        let background = self
+            .draft()
+            .get(&["colors", "background"])
+            .and_then(|v| v.clone().try_into().ok())
+            .unwrap_or(auto.bg);
         let mut edits = vec![];
         egui::Grid::new("ui-colors")
             .num_columns(3)
@@ -732,7 +761,7 @@ impl Form {
                     ui.label(l.tr(en, zh)).on_hover_text(*key);
                     let mut rgb = self
                         .ui_color(name)
-                        .unwrap_or_else(|| theme_color(&auto, name));
+                        .unwrap_or_else(|| theme_color(&auto, background, name));
                     if ui.color_edit_button_srgb(&mut rgb).changed() {
                         edits.push((name, Some(rgb)));
                     }
@@ -787,6 +816,12 @@ impl Form {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(title).on_hover_ui(|ui| {
                     ui.label(&name);
+                    if name == "window.show_border" {
+                        ui.label(l.tr(
+                            "Hidden when maximized or fullscreen. Change the colors in Appearance → Interface.",
+                            "最大化或全螢幕時自動隱藏。可在「外觀 → 介面」調整顏色。",
+                        ));
+                    }
                     if name == "tabs.min_width" {
                         ui.label(l.tr(
                             "Applies to top and bottom tabs. Tabs narrower than 8 cells hide the close button.",
@@ -1096,13 +1131,15 @@ fn option_label(field: &str, v: &str, l: Lang) -> String {
     }
     .into()
 }
-fn theme_color(t: &Theme, name: &str) -> [u8; 3] {
+fn theme_color(t: &Theme, terminal_bg: Rgb, name: &str) -> Rgb {
     match name {
         "foreground" => t.fg,
         "background" => t.bg,
         "bar" => t.bar,
         "raised" => t.raised,
         "border" => t.border,
+        "window_border" => automatic_window_border(terminal_bg, true),
+        "unfocused_window_border" => automatic_window_border(terminal_bg, false),
         "hover" => t.hover,
         "muted" => t.muted,
         "faint" => t.faint,
@@ -1613,8 +1650,19 @@ mod tests {
         form.edit(&["ui", "theme"], Some("aconsole-light".into()));
         let light = form.automatic_colors();
         let palette = scheme::get("aconsole-light").unwrap().colors;
-        assert_eq!(theme_color(&light, "foreground"), palette.foreground);
-        assert_eq!(theme_color(&light, "background"), palette.background);
+        assert_eq!(
+            theme_color(&light, [0; 3], "foreground"),
+            palette.foreground
+        );
+        assert_eq!(
+            theme_color(&light, [0; 3], "background"),
+            palette.background
+        );
+        assert_eq!(theme_color(&light, [0; 3], "window_border"), [96; 3]);
+        assert_eq!(
+            theme_color(&light, [0; 3], "unfocused_window_border"),
+            [56; 3]
+        );
         assert!(!light.dark);
 
         form.set_ui_color("foreground", Some([220; 3]));

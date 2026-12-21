@@ -144,10 +144,12 @@ def edit(window, config, original):
     assert config.read_text() == external
     height = editor_height(editor)
     click(editor, 300, height - 20)  # Reload from disk
+    xdo("windowsize", "--sync", editor, "960", "700")
     click(editor, 185, 187)
     click(editor, 185, 260)  # Hide title bar
-    click(editor, 218, 564)  # When a session ends
-    click(editor, 218, 505)  # Always close
+    click(editor, 185, 334)  # Turn off the inner window border
+    click(editor, 218, 638)  # When a session ends
+    click(editor, 218, 579)  # Always close
     click(editor, 60, 260)  # Mouse
     click(editor, 211, 110)  # Mouse pointer shape
     click(editor, 214, 172)  # I-beam
@@ -156,6 +158,7 @@ def edit(window, config, original):
     saved = config.read_text()
     assert tomllib.loads(saved)["ui"]["show_menu_bar"] is True
     assert tomllib.loads(saved)["window"]["hide_title_bar"] is True
+    assert tomllib.loads(saved)["window"]["show_border"] is False
     assert tomllib.loads(saved)["tabs"]["close_on_exit"] == "always"
     assert tomllib.loads(saved)["mouse"]["cursor"] == "text"
     assert "size = 15.0 # external" in saved

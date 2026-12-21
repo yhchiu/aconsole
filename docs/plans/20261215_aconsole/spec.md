@@ -329,6 +329,7 @@ theme = "aconsole-dark"
 initial_columns = 80
 initial_rows = 24
 hide_title_bar = false
+show_border = true
 
 [font]
 size = 12.0
@@ -544,6 +545,7 @@ powershell = "Ctrl+Shift+P"
 | WINDOW-01 | 全螢幕 | 預設 `F11` 切換，可改綁。離開時恢復原有大小及位置。 |
 | WINDOW-02 | 記住視窗 | 開啟 `window.remember` 後，保留終端是否最大化及還原時的大小、位置與 DPI。重啟時先套用一般視窗範圍，再依紀錄最大化。舊檔缺少 `maximized` 時以一般視窗開啟。螢幕配置改變時移回可見範圍。全螢幕與最小化時沿用先前的狀態。 |
 | WINDOW-03 | 隱藏標題列 | `window.hide_title_bar` 預設關閉。只套用於終端主視窗，可即時切換。分頁列空白處可拖曳移動或雙擊切換最大化。視窗邊緣可調整大小。空間足夠時在分頁列提供最小化、最大化／還原及關閉視窗按鈕，F11 全螢幕時隱藏這些按鈕。保留視窗標題文字，顯示故障需要手動重試時暫時顯示原生標題列。 |
+| WINDOW-04 | 視窗內框 | `window.show_border` 預設開啟。一般終端主視窗沿內側繪製 1 個邏輯像素的細線，隨 DPI 縮放，與原生標題列獨立。最大化或全螢幕時隱藏。聚焦、失焦顏色依終端機背景推算，可分別以 `ui.colors.window_border`、`ui.colors.unfocused_window_border` 覆寫。即時切換時保留欄列、縮放、字型快取及滑鼠操作區域。 |
 
 ## 8. 長期目標與範圍界線
 
