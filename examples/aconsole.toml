@@ -58,6 +58,9 @@ new_tab_directory = "inherit"
 cursor = "default"
 right_click = "menu"
 middle_click = "paste"
+# Keep the configured action even when an application requests mouse reporting.
+keep_right_click = false
+keep_middle_click = false
 word_delimiters = " \t,;()[]{}"
 
 [scrolling]

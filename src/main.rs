@@ -524,7 +524,13 @@ impl App {
             return self.scrub();
         }
         let mode = *self.active().screen.term.mode();
-        if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
+        // Choose the recipient once. Motion and release follow local_button or report.
+        let keep_local = match b {
+            MouseButton::Right => self.c.mouse.keep_right_click,
+            MouseButton::Middle => self.c.mouse.keep_middle_click,
+            _ => false,
+        };
+        if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() && !keep_local {
             let code = match b {
                 MouseButton::Left => 0,
                 MouseButton::Middle => 1,
@@ -1939,6 +1945,95 @@ mod input_tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn kept_buttons_stay_local_until_release_across_settings_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.extent = PhysicalSize::new(880, 520);
+        app.tab().screen.feed(b"\x1b[?1003h\x1b[?1006h");
+        let mut config = app.c.clone();
+        app.act("zoom_in");
+        let zoom = app.c.font.size;
+        let evictions = app.fonts.evictions;
+        let (x, y, _, _) = app.margins();
+        app.pointer = (x, y);
+
+        // A reported press still needs its release even after opting out.
+        app.click(MouseButton::Right, true);
+        config.mouse.keep_right_click = true;
+        assert!(app.apply_config(config.clone()));
+        app.mods = Mods::SHIFT;
+        app.click(MouseButton::Right, false);
+        app.mods = Mods::empty();
+        assert!(app.menu.is_none());
+        app.click(MouseButton::Middle, true);
+        app.click(MouseButton::Middle, false);
+
+        // A local menu press must not leak motion or a release to the PTY.
+        app.click(MouseButton::Right, true);
+        assert_eq!(app.menu.as_ref().unwrap().root, 9);
+        config.mouse.keep_right_click = false;
+        config.mouse.keep_middle_click = true;
+        config.mouse.middle_click = "none".into();
+        assert!(app.apply_config(config.clone()));
+        app.pointer = (0, 0);
+        app.motion();
+        app.click(MouseButton::Right, false);
+        assert_eq!(app.menu.as_ref().unwrap().root, 9);
+        app.key("escape", "");
+        app.pointer = (x, y);
+        app.click(MouseButton::Right, true);
+        app.click(MouseButton::Right, false);
+
+        // Even "none" consumes the entire local gesture, including motion.
+        app.click(MouseButton::Middle, true);
+        config.mouse.keep_middle_click = false;
+        assert!(app.apply_config(config.clone()));
+        assert!(!app.apply_config(config));
+        app.motion();
+        app.click(MouseButton::Middle, false);
+        assert!(app.menu.is_none() && app.read.is_none());
+        assert_eq!(app.c.font.size, zoom);
+        assert_eq!(app.fonts.evictions, evictions);
+        app.motion();
+        app.send("!");
+        received(
+            &dir,
+            b"\x1b[<2;1;1M\x1b[<2;1;1m\x1b[<1;1;1M\x1b[<1;1;1m\
+              \x1b[<2;1;1M\x1b[<2;1;1m\x1b[<35;1;1M!",
+        );
+    }
+
+    #[test]
+    fn keeping_both_buttons_preserves_left_drag_wheel_and_shortcuts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.extent = PhysicalSize::new(880, 520);
+        let (x, y, _, _) = app.margins();
+        app.pointer = (x, y);
+        app.c.mouse.keep_right_click = true;
+        app.c.mouse.keep_middle_click = true;
+        app.c.mouse.right_click = "paste".into();
+        app.c.mouse.middle_click = "none".into();
+        app.tab().screen.feed(b"\x1b[?1002h\x1b[?1006h");
+        app.mods = Mods::CONTROL | Mods::SHIFT;
+        app.click(MouseButton::Right, true);
+        app.click(MouseButton::Right, false);
+        assert_eq!(app.menu.as_ref().unwrap().root, 9);
+        app.key("escape", "");
+        app.mods = Mods::ALT;
+        app.click(MouseButton::Middle, true);
+        app.click(MouseButton::Middle, false);
+        app.mods = Mods::empty();
+        app.click(MouseButton::Left, true);
+        app.pointer.0 += app.cell.0;
+        app.motion();
+        app.click(MouseButton::Left, false);
+        app.wheel(1.);
+        app.send("!");
+        received(&dir, b"\x1b[<0;1;1M\x1b[<32;2;1M\x1b[<0;2;1m\x1b[<64;2;1M!");
     }
 
     #[test]
