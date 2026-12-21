@@ -147,15 +147,25 @@ def local_mouse_actions():
         config.write_text(defaults)
         received = Path(root) / "input"
         # Ask for SGR drag reporting and bracketed paste before announcing readiness.
-        script = (r"stty raw -echo; printf '\033[?1002h\033[?1006h\033[?2004h\033]2;ready\007'; "
+        script = (r"stty raw -echo; printf 'abcdefghi\033[?1002h\033[?1006h\033[?2004h\033]2;ready\007'; "
                   r'exec cat > "$1"')
-        env = dict(os.environ, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root)
+        env = dict(os.environ, XDG_RUNTIME_DIR=root, XDG_CONFIG_HOME=root, WINIT_X11_SCALE_FACTOR="1")
         with subprocess.Popen([binary, "--config", config, "-e", "/bin/sh", "-c",
                                script, "fixture", received], env=env) as app:
             try:
                 window = run("xdotool", "search", "--sync", "--all", "--onlyvisible",
                              "--pid", str(app.pid), "--name", "ready").splitlines()[0]
                 run("xdotool", "windowfocus", window)
+                # Shift starts a local drag, then grows it at either end under SGR reporting.
+                run("xdotool", "keydown", "Shift", "mousemove", "--window", window, "31", "46",
+                    "mousedown", "1", "mousemove", "--window", window, "59", "46", "mouseup", "1")
+                time.sleep(.2)
+                assert clipboard() == b"cde"
+                for x, expected in [("79", b"cdefg"), ("11", b"abcdefg")]:
+                    run("xdotool", "mousemove", "--window", window, x, "46", "click", "1")
+                    assert clipboard() == expected
+                run("xdotool", "keyup", "Shift")
+                assert received.read_bytes() == b""
                 subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"sample", check=True)
                 run("xdotool", "mousemove", "--window", window, "200", "150", "click", "3")
                 key("Down", "Escape")

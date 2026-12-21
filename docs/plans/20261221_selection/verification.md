@@ -107,3 +107,17 @@ Windows 僅交叉編譯。未在 KDE KWin、實機 GPU、Wayland 或 Windows
 現階段保留選區改變時的完整繪製。14 點快拖兩輪 P95 已跟上前一筆輸入，
 局部繪製需額外處理跨列字形、連字和浮層覆蓋。若實機高解析度下仍落後，
 先分開量測文字繪製與 X11 傳輸，再決定要縮小哪一段的更新範圍。
+
+## Shift 加左鍵擴大選取範圍
+
+基準 `3f2af6d`。在獨立 Xvfb 啟用 SGR 滑鼠拖曳回報，按住 Shift
+拖選 `cde`，再往右、往左各點一次。原版未能擴大選區。修改後
+Linux release 和 glibc 2.28 相容版的剪貼簿依序取得 `cde`、
+`cdefg`、`abcdefg`，前景程式未收到本機手勢。相容版使用本機 Xvfb，
+未在 Debian 10 實機或 KDE 桌面重測。
+
+`sh tools/build.sh check` 通過格式、Clippy 和 190 項測試，另有 8 項
+預設略過。新增測試涵蓋反向選取、跨行、點選區內、繼續拖曳、下一次
+普通點擊及單字、整行、矩形邊界。`tools/smoke.py`、Linux release、
+glibc 2.28 ABI 及 Windows 交叉建置通過。未在 Windows 桌面實測。
+變更只處理本機左鍵按下，未改拖曳重繪或呈現路徑，未重跑效能基準。

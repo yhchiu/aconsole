@@ -6,6 +6,35 @@ use alacritty_terminal::{
 pub fn range(s: &Screen) -> Option<SelectionRange> {
     s.term.selection.as_ref()?.to_range(&s.term)
 }
+// Pin the opposite edge even when the original drag ran backwards.
+// A rectangle can grow horizontally and vertically in different directions.
+fn expanded(ty: SelectionType, r: SelectionRange, mut point: Point, mut side: Side) -> Selection {
+    let (anchor, anchor_side) = if r.is_block {
+        let line = if point.line < r.start.line {
+            r.end.line
+        } else {
+            point.line = point.line.max(r.end.line);
+            r.start.line
+        };
+        if point.column < r.start.column {
+            (Point::new(line, r.end.column), Side::Right)
+        } else {
+            if point.column <= r.end.column {
+                point.column = r.end.column;
+                side = Side::Right;
+            }
+            (Point::new(line, r.start.column), Side::Left)
+        }
+    } else if point < r.start {
+        (r.end, Side::Right)
+    } else {
+        (r.start, Side::Left)
+    };
+    let mut selection = Selection::new(ty, anchor, anchor_side);
+    selection.update(point, side);
+    selection
+}
+
 impl App {
     pub fn point(&self) -> Point {
         let (x, y) = self.coords();
@@ -24,8 +53,22 @@ impl App {
         }
     }
     pub fn select(&mut self) {
-        self.tab().screen.selected_all = false;
         let p = self.point();
+        let side = self.side(p);
+        self.selecting = true;
+        let screen = &mut self.tabs[self.index].screen;
+        screen.selected_all = false;
+        if self.mods == Mods::SHIFT
+            && let Some(selection) = &screen.term.selection
+            && let Some(r) = selection.to_range(&screen.term)
+        {
+            self.clicks = None;
+            if !r.contains(p) {
+                screen.term.selection = Some(expanded(selection.ty, r, p, side));
+                self.dirty = true;
+            }
+            return;
+        }
         let count = if let Some((at, t, n)) = self.clicks
             && p == at
             && t.elapsed() < Duration::from_millis(450)
@@ -41,8 +84,7 @@ impl App {
             3 => SelectionType::Lines,
             _ => SelectionType::Simple,
         };
-        self.tab().screen.term.selection = Some(Selection::new(ty, p, self.side(p)));
-        self.selecting = true;
+        screen.term.selection = Some(Selection::new(ty, p, side));
         self.dirty = true;
     }
     pub fn extend(&mut self) {
@@ -298,4 +340,75 @@ fn word_and_line_drags_compare_expanded_ranges_and_preserve_scroll_redraws() {
     assert_eq!(app.active().screen.term.grid().display_offset(), 1);
     assert_eq!(range(&app.active().screen).unwrap().start.line, Line(-1));
     assert!(app.dirty);
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn shift_click_grows_a_reverse_selection_and_can_continue_dragging() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    app.c.clipboard.copy_on_select = false;
+    let (x, y, _, _) = app.margins();
+    let (w, h) = app.cell;
+    let at = |col: u32, row: u32| (x + col * w + 1, y + row * h + 1);
+    let point = |col, row| Point::new(Line(row), Column(col));
+    app.pointer = at(6, 2);
+    app.select();
+    app.move_pointer(at(2, 2));
+    app.click(MouseButton::Left, false);
+
+    app.mods = Mods::SHIFT;
+    for (col, row, start, end) in [
+        (8, 2, point(2, 2), point(7, 2)),
+        (1, 1, point(1, 1), point(7, 2)),
+        (4, 2, point(1, 1), point(7, 2)),
+    ] {
+        app.pointer = at(col, row);
+        app.select();
+        app.click(MouseButton::Left, false);
+        assert_eq!(
+            range(&app.active().screen),
+            Some(SelectionRange::new(start, end, false))
+        );
+        assert!(!app.selecting && app.clicks.is_none());
+    }
+    app.pointer = at(9, 2);
+    app.select();
+    app.mods = Mods::empty();
+    app.move_pointer(at(4, 3));
+    app.click(MouseButton::Left, false);
+    let r = range(&app.active().screen).unwrap();
+    assert_eq!((r.start, r.end), (point(1, 1), point(3, 3)));
+
+    // A plain click starts over, even at the last Shift-click location.
+    app.pointer = at(9, 2);
+    app.select();
+    assert!(range(&app.active().screen).is_none());
+}
+
+#[test]
+fn expanding_keeps_word_line_and_block_boundaries() {
+    let mut s = Screen::new(Size(20, 5), 20, " ".into());
+    s.feed(b"one two three\r\nfour five");
+    let p = |col, row| Point::new(Line(row), Column(col));
+    let word = SelectionRange::new(p(4, 0), p(6, 0), false);
+    let sel = expanded(SelectionType::Semantic, word, p(9, 0), Side::Left);
+    assert_eq!(sel.to_range(&s.term).unwrap().end, p(12, 0));
+    let line = SelectionRange::new(p(0, 1), p(19, 1), false);
+    let sel = expanded(SelectionType::Lines, line, p(8, 0), Side::Right);
+    assert_eq!(sel.to_range(&s.term).unwrap().start, p(0, 0));
+
+    let block = SelectionRange::new(p(3, 1), p(6, 3), true);
+    for (click, start, end) in [
+        (p(1, 2), p(1, 1), p(6, 3)),
+        (p(5, 0), p(3, 0), p(6, 3)),
+        (p(9, 4), p(3, 1), p(8, 4)),
+        (p(1, 4), p(1, 1), p(6, 4)),
+    ] {
+        let sel = expanded(SelectionType::Block, block, click, Side::Left);
+        assert_eq!(
+            sel.to_range(&s.term),
+            Some(SelectionRange::new(start, end, true))
+        );
+    }
 }
