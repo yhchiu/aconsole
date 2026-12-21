@@ -2,7 +2,8 @@ use crate::Size;
 use alacritty_terminal::{
     Term,
     event::{Event, EventListener},
-    term::{Config, Osc52},
+    index::Point,
+    term::{Config, Osc52, cell::Flags},
     vte::ansi::Processor,
 };
 use std::{cell::RefCell, rc::Rc};
@@ -43,6 +44,21 @@ pub struct Screen {
     pub discarded: usize,
 }
 impl Screen {
+    pub fn wide_at(&self, point: Point) -> bool {
+        let row = &self.term.grid()[point.line];
+        let col = point.column;
+        col.0 + 1 < row.len()
+            && row[col].flags.contains(Flags::WIDE_CHAR)
+            && row[col + 1].flags.contains(Flags::WIDE_CHAR_SPACER)
+    }
+
+    pub fn character_start(&self, mut point: Point) -> Point {
+        if point.column.0 > 0 && self.wide_at(Point::new(point.line, point.column - 1)) {
+            point.column -= 1;
+        }
+        point
+    }
+
     // alacritty exposes only the active grid. Move the alternate viewport aside
     // so swap_alt cannot clear it when returning from a primary-history read.
     pub fn with_primary<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
@@ -168,10 +184,7 @@ impl Screen {
 }
 #[test]
 fn wraps_and_limits() {
-    use alacritty_terminal::{
-        index::{Column, Line},
-        term::cell::Flags,
-    };
+    use alacritty_terminal::index::{Column, Line};
     for prefix in ["", "\x1b[?1049h"] {
         let mut s = Screen::new(Size(80, 10), 100, String::new());
         s.feed(prefix.as_bytes());

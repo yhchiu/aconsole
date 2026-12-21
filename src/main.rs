@@ -1312,7 +1312,7 @@ impl App {
             if cell.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg)
             }
-            if selected.is_some_and(|r| r.contains(point)) {
+            if selected.is_some_and(|r| selection::contains(&t.screen, r, point)) {
                 bg = self.c.colors.selection
             } else if marks.iter().any(|r| r.contains(point)) {
                 bg = th.mark
@@ -1330,20 +1330,10 @@ impl App {
         }
         let show_cursor =
             self.cursor_on && t.io.is_some() && term.mode().contains(TermMode::SHOW_CURSOR);
-        let wide_at = |p: Point| {
-            let row = &grid[p.line];
-            let col = p.column;
-            col.0 + 1 < row.len()
-                && row[col].flags.contains(Flags::WIDE_CHAR)
-                && row[col + 1].flags.contains(Flags::WIDE_CHAR_SPACER)
-        };
-        let cell_width = |p| if wide_at(p) { 2 * cw } else { cw };
+        let cell_width = |p| if t.screen.wide_at(p) { 2 * cw } else { cw };
         // Cursor motion can land on the trailing cell, including after writing
         // a wide character at the right edge. Keep the PTY's position intact.
-        let mut cursor = grid.cursor.point;
-        if cursor.column.0 > 0 && wide_at(Point::new(cursor.line, cursor.column - 1)) {
-            cursor.column -= 1;
-        }
+        let cursor = t.screen.character_start(grid.cursor.point);
         let cursor_width = cell_width(cursor);
         let mut skip_glyph = false;
         for item in grid.display_iter().skip(reused * self.size.0) {

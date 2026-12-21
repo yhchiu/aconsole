@@ -4,8 +4,33 @@ use alacritty_terminal::{
     selection::{Selection, SelectionRange, SelectionType},
 };
 pub fn range(s: &Screen) -> Option<SelectionRange> {
-    s.term.selection.as_ref()?.to_range(&s.term)
+    selected_range(s, s.term.selection.as_ref()?)
 }
+
+// Keep the drag anchors exact, but compare and paint complete characters.
+// A rectangle needs different edges on rows with different character widths.
+fn selected_range(s: &Screen, selection: &Selection) -> Option<SelectionRange> {
+    let mut r = selection.to_range(&s.term)?;
+    if !r.is_block {
+        r.start = s.character_start(r.start);
+        if s.wide_at(r.end) {
+            r.end.column += 1;
+        }
+    }
+    Some(r)
+}
+
+pub fn contains(s: &Screen, r: SelectionRange, p: Point) -> bool {
+    if r.contains(p) {
+        return true;
+    }
+    if !r.is_block || !(r.start.line..=r.end.line).contains(&p.line) {
+        return false;
+    }
+    (p.column + 1 == r.start.column && s.wide_at(p))
+        || (p.column == r.end.column + 1 && s.wide_at(Point::new(p.line, r.end.column)))
+}
+
 // Pin the opposite edge even when the original drag ran backwards.
 // A rectangle can grow horizontally and vertically in different directions.
 fn expanded(ty: SelectionType, r: SelectionRange, mut point: Point, mut side: Side) -> Selection {
@@ -60,10 +85,10 @@ impl App {
         screen.selected_all = false;
         if self.mods == Mods::SHIFT
             && let Some(selection) = &screen.term.selection
-            && let Some(r) = selection.to_range(&screen.term)
+            && let Some(r) = selected_range(screen, selection)
         {
             self.clicks = None;
-            if !r.contains(p) {
+            if !contains(screen, r, p) {
                 screen.term.selection = Some(expanded(selection.ty, r, p, side));
                 self.dirty = true;
             }
@@ -97,11 +122,95 @@ impl App {
             let previous = s.clone();
             s.update(p, side);
             if !self.dirty && previous != *s {
-                self.dirty = previous.to_range(&screen.term) != range(screen);
+                self.dirty = selected_range(screen, &previous) != range(screen);
             }
         }
     }
 }
+
+#[test]
+fn dragging_across_either_half_highlights_and_copies_the_whole_character() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.cursor_on = false;
+    let (x, y, w, h) = app.margins();
+    let (cw, ch) = app.cell;
+    app.extent = PhysicalSize::new(w + 80 * cw, h + 24 * ch);
+    let mut pixels = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    let at = |col, line| (x + col * cw, y + line * ch);
+    app.tab().screen.feed("A中文B\r\nabcdef".as_bytes());
+    let colors = app.c.colors;
+    for (start, end, block, text, first, second) in [
+        (2, 3, false, "中", 1..3, 0..0),
+        (2, 1, false, "中", 1..3, 0..0),
+        (2, 4, false, "中文", 1..5, 0..0),
+        (4, 2, false, "中文", 1..5, 0..0),
+        (2, 4, true, "中文\ncd", 1..5, 2..4),
+    ] {
+        app.mods = if block {
+            Mods::CONTROL | Mods::ALT
+        } else {
+            Mods::empty()
+        };
+        app.clicks = None;
+        app.pointer = at(start, 0);
+        app.select();
+        app.move_pointer(at(end, u32::from(block)));
+        let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+        assert_eq!(out.text, text);
+        for bgra in [false, true] {
+            app.paint(&mut pixels, bgra);
+            for (row, selected) in [(0, &first), (1, &second)] {
+                for col in 0..6 {
+                    let (px, py) = at(col, row);
+                    let i = ((py * app.extent.width + px) * 4) as usize;
+                    let mut expected = if selected.contains(&col) {
+                        colors.selection
+                    } else {
+                        colors.background
+                    };
+                    if bgra {
+                        expected.reverse();
+                    }
+                    assert_eq!(pixels[i..i + 3], expected, "{text} row={row} col={col}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn dragging_within_a_wide_character_preserves_the_anchor_and_skips_repainting() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.tab().screen.feed("A中B".as_bytes());
+    let (x, y, _, _) = app.margins();
+    let cw = app.cell.0;
+    let at = |col| (x + col * cw, y + 1);
+    app.pointer = at(2);
+    app.select();
+    app.move_pointer(at(3));
+    app.dirty = false;
+    app.move_pointer(at(1));
+    assert!(!app.dirty);
+    app.move_pointer(at(2));
+    assert!(app.dirty && range(&app.active().screen).is_none());
+}
+
+#[test]
+fn wide_selection_edges_can_span_scrollback_and_the_last_column() {
+    let mut s = Screen::new(Size(4, 2), 10, String::new());
+    s.feed("ab中\r\n文cd\r\n".as_bytes());
+    let point = |line, col| Point::new(Line(line), Column(col));
+    let mut sel = Selection::new(SelectionType::Simple, point(-1, 3), Side::Left);
+    sel.update(point(0, 0), Side::Right);
+    s.term.selection = Some(sel);
+    let r = range(&s).unwrap();
+    assert_eq!((r.start, r.end), (point(-1, 2), point(0, 1)));
+    let out = copy::capture(&mut s, "copy", "plain", Config::safe().colors).unwrap();
+    assert_eq!(out.text, "中\n文");
+}
+
 #[test]
 fn whole() {
     for w in [40, 80, 120] {
