@@ -155,8 +155,7 @@ foreach ($visible in 'true','false') {
     $app=Start-Process .\aconsole.exe -ArgumentList '--config bench.toml' -PassThru -NoNewWindow -RedirectStandardOutput $out
     Wait-Condition { $app.Refresh(); $app.MainWindowHandle -ne 0 -and (Test-Path open-*) } 40
     if (![LabInput]::SetWindowPos((Window),[IntPtr]::Zero,10,10,0,0,5)) { throw }
-    $size=[LabInput]::Size((Window))
-    if ($size[2] -ne 1460 -or $size[3] -lt 1006) { throw }
+    Assert-BenchmarkGrid ($visible -eq 'true')
     Start-Sleep -Seconds $warm
     $sample=Sample $seconds
     Stat ($prefix+'private') $seconds $sample[0]

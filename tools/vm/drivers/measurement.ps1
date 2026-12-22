@@ -15,6 +15,18 @@ if ($quick) { $warm=3; $seconds=3; $window=2; $count=5; $batches=1; $batch=2 }
 Copy-Item D:\aconsole.exe .
 $env:ACONSOLE_BENCH='verified'
 $env:LAB_DIR=$pwd.Path
+function Assert-BenchmarkGrid([bool]$ShowMenuBar=$false) {
+    # Accept the current 14 pt grid and the fixed-ratio reference build.
+    $size=[LabInput]::Size((Window))
+    $row=switch ($size[2]) {
+        1340 { 26 } # 120 columns of 11 px plus padding
+        1460 { 24 } # 120 columns of 12 px plus padding
+        default { throw 'Unexpected terminal width' }
+    }
+    $height=41*$row+22
+    if ($ShowMenuBar) { $height+=$row+8 }
+    if ($size[3] -ne $height) { throw 'Unexpected terminal height' }
+}
 function Median($Values) {
     $list=@($Values | Sort-Object)
     return ($list[[Math]::Floor(($list.Count-1)/2)]+$list[[Math]::Floor($list.Count/2)])/2

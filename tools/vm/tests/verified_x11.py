@@ -6,8 +6,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "drivers"))
-import linux
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from linux_desktop import kiosk_size, linux
 from replies import InvalidSample, read_line, verified
 
 
@@ -59,14 +59,32 @@ output="Ctrl+Shift+G"
         linux.app.stdout.close()
 
 
+def check_geometry(visible):
+    # Verify the Wayland kiosk dimensions against an unconstrained X11 window.
+    try:
+        state = linux.menu_start(linux.benchmark_config(), visible, local=True)
+        actual = tuple(state[4:6])
+        expected = kiosk_size(visible, legacy=False)
+        if actual != expected:
+            raise AssertionError(f"120 × 40 grid needs {actual}, expected {expected}")
+        print("ok", "visible" if visible else "hidden", *actual)
+    finally:
+        linux.stop()
+        linux.app.stdout.close()
+
+
 if __name__ == "__main__":
     root = Path.cwd()
-    for scenario in ("tab_change", "overlap", "timeout"):
+    for scenario in ("tab_change", "overlap", "timeout", "geometry"):
         with tempfile.TemporaryDirectory() as folder:
             os.environ.update(XDG_RUNTIME_DIR=folder, XDG_CONFIG_HOME=folder)
             os.chdir(folder)
             try:
                 Path("aconsole").symlink_to(root / "target/release/aconsole")
-                exercise(scenario)
+                if scenario == "geometry":
+                    check_geometry(False)
+                    check_geometry(True)
+                else:
+                    exercise(scenario)
             finally:
                 os.chdir(root)

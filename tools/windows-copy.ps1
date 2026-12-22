@@ -13,6 +13,10 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 public static class CopyDesktop {
+    // Embedded regular face at the fixture's 14 pt and 100% scale.
+    public const int CellWidth = 11;
+    public const int CellHeight = 26;
+    public const int FirstRow = CellHeight + 16 + CellHeight / 2;
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32")] static extern bool GetClientRect(IntPtr h, int[] rect);
@@ -45,10 +49,10 @@ public static class CopyDesktop {
             throw new Exception("Cannot read window bounds");
         // Only the first 82 columns receive pointer input. Windows can clamp
         // the initial width when the last columns extend beyond the monitor.
-        int w = outer[2] - outer[0] - size[2] + columns * 12 + 20;
+        int w = outer[2] - outer[0] - size[2] + columns * CellWidth + 20;
         if (!SetWindowPos(h, IntPtr.Zero, 12, 12, w, outer[3] - outer[1], 4) || !GetClientRect(h, size) ||
-            size[2] != columns * 12 + 20 || size[3] != 18 * 24 + 34 + 12)
-            throw new Exception("Expected a 100% scale desktop with 12 x 24 cells");
+            size[2] != columns * CellWidth + 20 || size[3] != 19 * CellHeight + 22)
+            throw new Exception("Expected a 100% scale desktop with 11 x 26 cells");
     }
     static void Key(int k, bool up) {
         keybd_event((byte)k, (byte)MapVirtualKey((uint)k, 0), up ? 2 : 0, UIntPtr.Zero);
@@ -73,7 +77,7 @@ public static class CopyDesktop {
         Thread.Sleep(90);
     }
     public static void TripleClick() {
-        Move(125, 76);
+        Move(10 + 9 * CellWidth, FirstRow + CellHeight);
         for (int i = 0; i < 3; i++) {
             mouse_event(2, 0, 0, 0, UIntPtr.Zero);
             Thread.Sleep(20);
@@ -169,19 +173,22 @@ function Test-Selection($width) {
     if ($value -cne $all) { throw 'Copy tab mismatch' }
 
     # Start in the left half of a cell and finish in the right half (reverse for a backwards drag).
-    # The terminal starts 10 px from the left and 40 px from the top (a 34 px tab bar
-    # and 6 px of padding); y is the middle of a 24 px row.
-    $end = [math]::Floor(160 / $width) * 24 + 52
-    $last = $end + 24 + 24 * [math]::Ceiling(80 / $width)
-    Assert-Drag 12 52 ((160 % $width) * 12 + 20) $end $long 'soft wrap'
-    $x = (78 % $width) * 12 + 12
-    $y = [math]::Floor(78 / $width) * 24 + 52
-    $toX = (81 % $width) * 12 + 20
-    $toY = [math]::Floor(81 / $width) * 24 + 52
+    $cw = [CopyDesktop]::CellWidth
+    $ch = [CopyDesktop]::CellHeight
+    $first = [CopyDesktop]::FirstRow
+    $left = 10 + 2
+    $right = 10 + $cw - 2
+    $end = [math]::Floor(160 / $width) * $ch + $first
+    $last = $end + $ch + $ch * [math]::Ceiling(80 / $width)
+    Assert-Drag $left $first ((160 % $width) * $cw + $right) $end $long 'soft wrap'
+    $x = (78 % $width) * $cw + $left
+    $y = [math]::Floor(78 / $width) * $ch + $first
+    $toX = (81 % $width) * $cw + $right
+    $toY = [math]::Floor(81 / $width) * $ch + $first
     Assert-Drag $x $y $toX $toY '8901' 'forward'
     Assert-Drag $toX $toY $x $y '8901' 'backward'
-    Assert-Drag 12 ($end + 24) 20 $last ($row + $lf + 'B') 'hard break'
-    Assert-Drag 12 52 20 $last $all 'all lines'
+    Assert-Drag $left ($end + $ch) $right $last ($row + $lf + 'B') 'hard break'
+    Assert-Drag $left $first $right $last $all 'all lines'
     Assert-Focus
     [CopyDesktop]::TripleClick()
     if ((Read-Copy '1') -cne $long) { throw 'Triple click mismatch' }
@@ -222,6 +229,8 @@ read -r answer
 [window]
 initial_columns = $width
 initial_rows = 18
+[font]
+size = 14.0
 [shell]
 program = $(ConvertTo-Json -Compress -InputObject $shells[$shell])
 args = $(ConvertTo-Json -Compress -InputObject $arguments)

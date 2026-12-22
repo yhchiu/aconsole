@@ -19,13 +19,20 @@ import linux
 from replies import read_line
 
 
+def kiosk_size(visible, legacy):
+    # The kiosk fills the output. Allow the same 120 × 40 workload on old builds.
+    cw, ch = (12, 24) if legacy else (11, 26)
+    return 120 * cw + 20, 41 * ch + 22 + (ch + 8 if visible else 0)
+
+
 @contextmanager
-def desktop(wayland, visible, guard):
+def desktop(wayland, visible, guard, legacy):
     if not wayland:
         yield None
         return
     # One fullscreen client, so bar hit targets are in compositor coordinates.
     os.environ["WAYLAND_DISPLAY"] = "test-weston"
+    width, height = kiosk_size(visible, legacy)
     with subprocess.Popen(
         [
             "weston",
@@ -34,8 +41,8 @@ def desktop(wayland, visible, guard):
             "--no-config",
             "--shell=kiosk-shell.so",
             "--socket=test-weston",
-            "--width=1460",
-            "--height=" + ("1038" if visible else "1006"),
+            f"--width={width}",
+            f"--height={height}",
         ],
         stderr=subprocess.DEVNULL,
     ) as weston:
@@ -175,6 +182,8 @@ def run():
     parser.add_argument("display", choices=("x11", "wayland"))
     parser.add_argument("case", choices=("settings", "settings-idle", "menus", "menu-cycles"))
     parser.add_argument("--binary", type=Path, default=Path("target/release/aconsole"))
+    parser.add_argument("--legacy-grid", action="store_true",
+                        help="size the Wayland kiosk for a reference build with 12 × 24 px cells")
     args = parser.parse_args()
     # Never direct xdotool at the caller's desktop.
     linux.check(len(helpers(exclusive())) == 2)
@@ -191,7 +200,7 @@ def run():
             os.environ.update(XDG_RUNTIME_DIR=work, XDG_CONFIG_HOME=work)
             os.environ.pop("WAYLAND_DISPLAY", None)
             guard = None if args.case == "settings" else Guard()
-            with desktop(args.display == "wayland", mode == "bar", guard) as window:
+            with desktop(args.display == "wayland", mode == "bar", guard, args.legacy_grid) as window:
                 try:
                     if args.case == "settings-idle":
                         settings_idle(window, mode, guard)

@@ -55,17 +55,26 @@ class Measure(TestCase):
                 with self.assertRaises(LabError):
                     decode(bad, "benchmark", platform, False, True, "settings")
 
+    def test_kiosk_preserves_120_columns_and_40_rows_on_both_revisions(self):
+        from linux_desktop import kiosk_size
+
+        self.assertEqual(kiosk_size(False, False), (1340, 1088))
+        self.assertEqual(kiosk_size(True, False), (1340, 1122))
+        self.assertEqual(kiosk_size(False, True), (1460, 1006))
+        self.assertEqual(kiosk_size(True, True), (1460, 1038))
+
     def test_benchmark_geometry_is_independent_of_user_defaults(self):
         import sys
         import tomllib
 
         drivers = Path(__file__).resolve().parents[1] / "drivers"
         with patch.object(sys, "path", [str(drivers), *sys.path]):
-            from drivers.linux import benchmark_config
+            from drivers.linux import SOAK_CONFIG, benchmark_config
 
         windows = (drivers / "benchmark.ps1").read_text().split('$config=@"', 1)[1]
         windows = "[window]" + windows.split("[window]", 1)[1].split('"@', 1)[0]
-        for config in (benchmark_config(), windows):
+        soak = (drivers / "soak.ps1").read_text().split("[window]", 1)[1].split("'@)", 1)[0]
+        for config in (benchmark_config(), windows, SOAK_CONFIG, "[window]" + soak):
             table = tomllib.loads(config)
             self.assertEqual(table["font"]["size"], 14.0)
             self.assertIs(table["cursor"]["blink"], False)

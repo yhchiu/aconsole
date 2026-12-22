@@ -40,6 +40,10 @@ args=["-NoProfile","-ExecutionPolicy","Bypass","-File","D:\\produce.ps1"]
 [window]
 initial_columns=120
 initial_rows=40
+[font]
+size=14.0
+[cursor]
+blink=false
 [scrollback]
 max_lines_per_tab=1000
 [keys]
@@ -50,8 +54,7 @@ $app=Start-Process .\aconsole.exe -ArgumentList '--config soak.toml' -PassThru -
 try {
     Wait-Condition { $app.Refresh(); $app.MainWindowHandle -ne 0 -and (Test-Path beat-1) } 60
     if (![LabInput]::SetWindowPos((Window),[IntPtr]::Zero,10,10,0,0,5)) { throw }
-    $size=[LabInput]::Size((Window))
-    if ($size[2] -ne 1460 -or $size[3] -lt 1006) { throw }
+    Assert-BenchmarkGrid
     if ((Get-Content adapter -First 1) -notmatch '^adapter (\w+) (\w+)$') { throw }
     $port.WriteLine("env $($Matches[1]) $($Matches[2]) 1600 1200 $([Environment]::OSVersion.Version.Build)")
     $reason='samples'

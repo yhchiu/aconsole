@@ -504,6 +504,24 @@ def switch(tab):
 checkpoints = []
 
 
+SOAK_CONFIG = """
+[shell]
+program="python3"
+args=["-u","produce.py"]
+[window]
+initial_columns=120
+initial_rows=40
+[font]
+size=14.0
+[cursor]
+blink=false
+[scrollback]
+max_lines_per_tab=1000
+[keys]
+copy_tab="Ctrl+Shift+D"
+"""
+
+
 def soak():
     import platform
 
@@ -511,21 +529,7 @@ def soak():
 
     tabs = 10 if case == "rotate" else 1
     switch(-1)
-    adapter = start(
-        """
-[shell]
-program="python3"
-args=["-u","produce.py"]
-[window]
-initial_columns=120
-initial_rows=40
-[scrollback]
-max_lines_per_tab=1000
-[keys]
-copy_tab="Ctrl+Shift+D"
-""",
-        bench="budgets",
-    )
+    adapter = start(SOAK_CONFIG, bench="budgets")
     version = platform.freedesktop_os_release()
     print("env", *adapter, 1600, 1200, int(version["VERSION_ID"].replace(".", "")))
     for tab in range(1, tabs + 1):

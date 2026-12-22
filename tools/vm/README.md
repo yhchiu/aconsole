@@ -284,7 +284,7 @@ done
 
 Keys are sent only to the display owned by xvfb-run. Wayland uses a nested, full-screen Weston kiosk, and the application does not inherit DISPLAY. The settings test covers cancelling, applying, and saving in English and Traditional Chinese. After applying the always-visible menu bar, it confirms that the settings process is still in the same window, makes and saves another change, then checks the original child process and the ordered echo of the first key. Menus reuse the guest driver and exclusivity check, and any tool failure voids the run. `menu_point` lists the type, cycle count, glyph bytes, private KiB, FDs, and threads. `menu_check` lists the type, opening count and P95, echo count and P95, and extra frames over three idle seconds. P95 values are in μs, must each be ≤ 16,700, and idle time must not keep redrawing. `menus` takes only 100 opening samples after warm-up for diagnosis.
 
-Use `--binary` to retest a saved release in alternation. The full run also checks extra frames while idle and lists total private, anonymous, file, graphics library, anonymous executable, and swap memory (KiB) in `mappings` at each checkpoint. Graphics libraries are included in file, and anonymous executable pages in anonymous.
+Use `--binary` to retest a saved release in alternation. For a Wayland reference build with 12 × 24 px cells at 14 pt, add `--legacy-grid` so the kiosk still fits 120 columns and 40 rows. The full run also checks extra frames while idle and lists total private, anonymous, file, graphics library, anonymous executable, and swap memory (KiB) in `mappings` at each checkpoint. Graphics libraries are included in file, and anonymous executable pages in anonymous.
 
 ### Standalone settings window
 

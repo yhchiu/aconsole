@@ -63,8 +63,7 @@ output="Ctrl+Shift+G"
         Wait-Condition { $app.Refresh(); $app.MainWindowHandle -ne 0 -and (Test-Path open-*) } 40
         if (![LabInput]::SetWindowPos((Window),[IntPtr]::Zero,10,10,0,0,5)) { throw }
         $homeMarker=(Get-ChildItem open-*).Name.Substring(5)
-        $size=[LabInput]::Size((Window))
-        if ($size[2] -ne 1460 -or $size[3] -lt 1006) { throw }
+        Assert-BenchmarkGrid
         Start-Sleep -Seconds 3
         $reader=[IO.StreamReader]::new([IO.File]::Open($out,'Open','Read','ReadWrite'))
         if ($reader.ReadLine() -notmatch '^adapter (Dx12|Gdi) Cpu$') { throw }
