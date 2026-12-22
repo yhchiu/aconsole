@@ -12,20 +12,19 @@ stage=$(mktemp -d "$dist/.package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/check"
 install -m 755 "$bin" "$stage/aconsole"
-plan=docs/plans/20261215_aconsole
 license=assets/jetbrains-mono/OFL.txt
 desktop=assets/aconsole.desktop
 vector=assets/icon/aconsole.svg
 bitmap=assets/icon/aconsole.png
 tar --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-0}" \
-    -czf "$stage/$archive" LICENSE README.md examples/aconsole.toml "$license" \
-    "$desktop" "$vector" "$bitmap" \
-    "$plan/plan.md" "$plan/spec.md" "$plan/acceptance.md" "$plan/verification.md" \
+    -czf "$stage/$archive" LICENSE examples/aconsole.toml "$license" \
+    "$desktop" "$vector" "$bitmap" README*.md docs/*.md docs/images/*/*.png \
     -C "$stage" aconsole
 tar -xzf "$stage/$archive" -C "$stage/check"
 test -x "$stage/check/aconsole"
 cmp "$bin" "$stage/check/aconsole"
-for file in LICENSE "$license" "$desktop" "$vector" "$bitmap"; do
+for file in LICENSE "$license" "$desktop" "$vector" "$bitmap" \
+    README*.md docs/*.md docs/images/*/*.png; do
     cmp "$file" "$stage/check/$file"
 done
 grep -qxF 'Exec=aconsole' "$stage/check/$desktop"

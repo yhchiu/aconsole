@@ -69,10 +69,16 @@ import sys
 from zipfile import ZipFile
 
 archive, exe, repo = map(Path, sys.argv[1:])
-plan = "docs/plans/20261215_aconsole"
-files = ["LICENSE", "README.md", "examples/aconsole.toml", "assets/jetbrains-mono/OFL.txt"]
+files = ["LICENSE", "examples/aconsole.toml", "assets/jetbrains-mono/OFL.txt"]
 files.extend(["assets/icon/aconsole.ico", "assets/icon/aconsole.png"])
-files.extend(f"{plan}/{name}.md" for name in ("plan", "spec", "acceptance", "verification"))
+guides = [repo / "README.md", *(p for p in repo.glob("docs/*.md") if not p.name.endswith(".zh-TW.md"))]
+assert repo / "docs/installation.md" in guides
+for guide in guides:
+    name = guide.relative_to(repo).as_posix()
+    files.extend([name, name.removesuffix(".md") + ".zh-TW.md"])
+images = [p.relative_to(repo / "docs/images") for p in repo.glob("docs/images/en/*.png")]
+assert images
+files.extend(f"docs/images/{lang}/{p.name}" for lang in ("en", "zh-TW") for p in images)
 with ZipFile(archive) as package:
     assert sorted(package.namelist()) == sorted(files + ["aconsole.exe"])
     assert package.read("aconsole.exe") == exe.read_bytes()

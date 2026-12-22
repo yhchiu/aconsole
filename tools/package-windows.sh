@@ -43,13 +43,14 @@ def check_gui(data, icon):
 
 
 exe, archive = map(Path, sys.argv[1:])
-plan = Path("docs/plans/20261215_aconsole")
 icon = Path("assets/icon/aconsole.ico")
 paths = [
-    Path("LICENSE"), Path("README.md"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt"),
+    Path("LICENSE"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt"),
     icon, Path("assets/icon/aconsole.png"),
 ]
-paths.extend(plan / f"{name}.md" for name in ("spec", "plan", "acceptance", "verification"))
+# Ship the guides that the README links to, in both languages.
+for pattern in ("README*.md", "docs/*.md", "docs/images/*/*.png"):
+    paths.extend(sorted(Path().glob(pattern)))
 files = {path.as_posix(): path for path in paths}
 files["aconsole.exe"] = exe
 
