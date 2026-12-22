@@ -14,6 +14,31 @@ fn private() -> Option<usize> {
 fn private() -> Option<usize> {
     Some(memory_stats::memory_stats()?.virtual_mem)
 }
+fn mib(bytes: usize) -> String {
+    format!("{:.1}", bytes as f64 / MIB as f64)
+}
+fn kib(bytes: usize) -> String {
+    format!("{:.1}", bytes as f64 / 1024.)
+}
+/// Pad columns to a common width, numbers to the right.
+fn align<const N: usize>(rows: &[[String; N]]) -> Vec<String> {
+    let widths: [u32; N] =
+        std::array::from_fn(|i| rows.iter().map(|r| cells(&r[i])).max().unwrap_or(0));
+    rows.iter()
+        .map(|row| {
+            let mut line = String::new();
+            for (i, (text, width)) in row.iter().zip(widths).enumerate() {
+                let pad = " ".repeat((width - cells(text)) as usize);
+                if i == 0 {
+                    line += &format!("{text}{pad}")
+                } else {
+                    line += &format!("   {pad}{text}")
+                }
+            }
+            line
+        })
+        .collect()
+}
 #[derive(Default)]
 pub struct Report {
     pub next: Option<Instant>,
@@ -25,43 +50,57 @@ impl App {
         if due <= Instant::now() {
             let l = self.lang;
             let f = &self.fonts;
+            let memory = private().map_or("—".into(), |n| format!("{} MiB", mib(n)));
             let mut lines = vec![
                 format!(
-                    "{} {}   {} {}   {} {}",
-                    l.tr("Private bytes", "私有位元組"),
-                    private().unwrap_or_default(),
+                    "{} {memory}   {} {}   {} {}",
+                    l.tr("Private memory", "私有記憶體"),
                     l.tr("Sessions", "工作階段"),
                     self.tabs.iter().filter(|t| t.io.is_some()).count(),
-                    l.tr("Pending frame", "待重繪"),
+                    l.tr("Pending frames", "待重繪"),
                     u8::from(self.dirty)
                 ),
                 format!(
-                    "{} {}/{}   {} {}   {} {}",
-                    l.tr("Glyphs", "字形"),
-                    f.used,
-                    f.high,
+                    "{} {} / {} KiB   {} {}   {} {} MiB",
+                    l.tr("Glyph cache", "字形快取"),
+                    kib(f.used),
+                    kib(f.high),
                     l.tr("Evictions", "淘汰"),
                     f.evictions,
-                    l.tr("GPU frame", "GPU 畫面"),
-                    self.extent.width as usize * self.extent.height as usize * 4
+                    l.tr("Frame buffer", "畫面緩衝"),
+                    mib(self.extent.width as usize * self.extent.height as usize * 4)
                 ),
-                l.tr(
-                    "ID   History   Read   Write   Links    (bytes / peak)",
-                    "識別碼   回捲   讀取   寫入   連結    (位元組 / 峰值)",
-                )
-                .into(),
+                l.tr("Each tab, in use / peak", "各分頁用量，目前 / 峰值")
+                    .into(),
             ];
-            for t in &self.tabs {
+            let mut rows = vec![
+                [
+                    l.tr("Tab", "分頁"),
+                    l.tr("History MiB", "回捲 MiB"),
+                    l.tr("Read KiB", "讀取 KiB"),
+                    l.tr("Write KiB", "寫入 KiB"),
+                    l.tr("Links KiB", "連結 KiB"),
+                ]
+                .map(String::from),
+            ];
+            for (i, t) in self.tabs.iter().enumerate() {
                 let (r, w) =
                     t.io.as_ref()
                         .map(|io| (io.output.stats(), io.input.stats()))
                         .unwrap_or_default();
                 let links = &t.screen.links;
-                lines.push(format!(
-                    "#{}   {}/{}   {}/{}   {}/{}   {}/{}",
-                    t.id, t.budget.used, t.budget.high, r.0, r.1, w.0, w.1, links.bytes, links.high
-                ))
+                let pair = |unit: fn(usize) -> String, used, high| {
+                    format!("{} / {}", unit(used), unit(high))
+                };
+                rows.push([
+                    format!("[{}] #{}", i + 1, t.id),
+                    pair(mib, t.budget.used, t.budget.high),
+                    pair(kib, r.0, r.1),
+                    pair(kib, w.0, w.1),
+                    pair(kib, links.bytes, links.high),
+                ])
             }
+            lines.extend(align(&rows));
             self.stats.lines = lines;
             self.dirty = true;
             self.stats.next = Some(Instant::now() + Duration::from_secs(1))
@@ -93,9 +132,11 @@ impl App {
         c.panel([x, y, w, h], self.px(7.), th.raised, th.border, th.dark);
         for (i, line) in self.stats.lines.iter().take(rows as usize).enumerate() {
             let color = if i == 0 { th.fg } else { th.muted };
-            c.text(
+            // Fallback fonts for Chinese text may not advance by whole cells.
+            c.grid(
                 x + pad,
                 y + pad + i as u32 * c.ch,
+                c.ch,
                 &draw::ellipsize(line, width),
                 color,
             )
@@ -128,4 +169,17 @@ fn closing_panel_removes_its_wakeup() {
         assert!(!app.dirty);
         assert!(app.stats.lines.is_empty());
     }
+}
+#[test]
+fn columns_line_up_in_cells_with_chinese_headings() {
+    let rows = [
+        ["分頁", "回捲 MiB"].map(String::from),
+        ["[1] #7", "0.0 / 12.5"].map(String::from),
+        ["[10] #12", "31.9 / 32.0"].map(String::from),
+    ];
+    let lines = align(&rows);
+    let width = cells(&lines[0]);
+    assert!(lines.iter().all(|l| cells(l) == width), "{lines:?}");
+    assert_eq!(lines[1], "[1] #7      0.0 / 12.5");
+    assert_eq!((mib(3 * MIB / 2), kib(100)), ("1.5".into(), "0.1".into()));
 }
