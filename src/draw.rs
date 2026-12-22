@@ -80,22 +80,27 @@ impl Theme {
         let fg = foreground.unwrap_or(c.foreground);
         let dark = luma(bg) < 0.5;
         let warn = c.ansi[3];
+        // Of the surfaces that carry secondary text, `nearest` is closest to it.
+        let (bar, raised, nearest) = if dark {
+            let raised = mix(bg, fg, 0.09);
+            (mix(bg, [0; 3], 0.28), raised, raised)
+        } else {
+            let bar = mix(bg, fg, 0.07);
+            (bar, mix(bg, [255; 3], 0.75), bar)
+        };
+        // Soften secondary text only as far as it stays readable there.
+        let muted = (62..100)
+            .map(|t| mix(bg, fg, t as f32 / 100.))
+            .find(|&c| contrast(c, nearest) >= READABLE)
+            .unwrap_or(fg);
         Self {
             bg,
             fg,
-            bar: if dark {
-                mix(bg, [0; 3], 0.28)
-            } else {
-                mix(bg, fg, 0.07)
-            },
-            raised: if dark {
-                mix(bg, fg, 0.09)
-            } else {
-                mix(bg, [255; 3], 0.75)
-            },
+            bar,
+            raised,
             border: mix(bg, fg, 0.2),
             hover: mix(bg, fg, 0.12),
-            muted: mix(bg, fg, 0.62),
+            muted,
             faint: mix(bg, fg, 0.38),
             accent: c.ansi[4],
             selection: c.selection,
@@ -481,6 +486,23 @@ fn marked_text_is_readable_in_every_pair_of_schemes() {
     for mark in [[118; 3], [0; 3], [255; 3], [255, 0, 0]] {
         readable(mark, &flat);
     }
+}
+#[test]
+fn secondary_and_highlighted_text_is_readable_in_every_scheme() {
+    for s in aconsole::scheme::SCHEMES {
+        let t = Theme::automatic(s.id, None, None);
+        for surface in [t.bg, t.bar, t.raised] {
+            assert!(contrast(t.muted, surface) >= READABLE, "{} {t:?}", s.id);
+        }
+        assert!(contrast(t.muted, t.bg) < contrast(t.fg, t.bg));
+        assert!(contrast(t.fg, t.selection) >= READABLE, "{} {t:?}", s.id);
+    }
+    // Schemes that were already readable keep their softer tone.
+    let t = Theme::automatic("aconsole-dark", None, None);
+    assert_eq!(t.muted, mix(t.bg, t.fg, 0.62));
+    // Low-contrast overrides fall back to the text color itself.
+    let t = Theme::automatic("aconsole-dark", Some([90; 3]), Some([60; 3]));
+    assert_eq!(t.muted, t.fg);
 }
 #[test]
 fn light_interface_ignores_terminal_overrides() {

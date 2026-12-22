@@ -596,7 +596,7 @@ impl App {
                             c.round(r.0, r.1 + 3, r.2, r.3 - 6, self.px(4.), th.hover)
                         }
                         let (cx, cy) = (r.0 + r.2 / 2, r.1 + r.3 / 2);
-                        let col = if over { th.fg } else { th.muted };
+                        let col = if over || current { th.fg } else { th.muted };
                         match a {
                             "zoom_out" => c.rect(cx - cw / 2, cy, cw, self.px(1.5).max(1), col),
                             "zoom_in" => c.plus(cx, cy, cw, col),
@@ -619,7 +619,14 @@ impl App {
                         ry,
                         rh,
                         &key,
-                        if enabled { th.muted } else { th.faint },
+                        // Secondary text is too weak on the highlight.
+                        if current {
+                            th.fg
+                        } else if enabled {
+                            th.muted
+                        } else {
+                            th.faint
+                        },
                     )
                 }
             }
@@ -689,4 +696,36 @@ fn preferences_leave_profile_shortcuts_available() {
     assert_eq!(c.shortcut("new_tab_profile.demo", false), "ctrl+shift+p");
     let c = Config::parse("[keys]\nsettings='F9'").unwrap();
     assert_eq!(c.bindings["f9"], "settings");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn shortcuts_and_zoom_stay_readable_on_the_highlighted_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    app.extent = PhysicalSize::new(880, 620);
+    let mut frame = vec![0; 880 * 620 * 4];
+    for scheme in aconsole::scheme::SCHEMES {
+        app.c.ui.theme = scheme.id.into();
+        app.menu = None;
+        app.open_panel();
+        let th = app.theme();
+        for key in ["new_tab", "zoom"] {
+            let l = &mut app.menu.as_mut().unwrap().levels[0];
+            l.at = l.items.iter().position(|k| k == key).unwrap();
+            let place = app.place(&app.menu.as_ref().unwrap().levels[0]);
+            let at = app.menu.as_ref().unwrap().levels[0].at;
+            let Rect(x, y, w, h) = place.rows.iter().find(|r| r.0 == at).unwrap().1;
+            app.paint(&mut frame, false);
+            // The right half holds only the shortcut or the zoom controls.
+            let best = (y + 3..y + h - 3)
+                .flat_map(|y| (x + w / 2..x + w - app.cell.0).map(move |x| (x, y)))
+                .map(|(x, y)| {
+                    let p = ((y * 880 + x) * 4) as usize;
+                    contrast([frame[p], frame[p + 1], frame[p + 2]], th.selection)
+                })
+                .fold(1., f32::max);
+            assert!(best >= READABLE, "{} {key} {best}", scheme.id);
+        }
+    }
 }
