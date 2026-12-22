@@ -1,5 +1,6 @@
 #!/bin/sh
-# Run in a disposable Debian container. Only a synthetic PTY is used.
+# Run in a disposable container. Only a synthetic PTY is used.
+# DESKTOPS limits the tests on distributions that lack an X server or Weston.
 set -eu
 export LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 ACONSOLE_BENCH=1 ACONSOLE_SETTINGS_FRAME=1
 bin=$1
@@ -39,10 +40,15 @@ case "${2:-}" in
         ;;
 esac
 
-cat /etc/debian_version
+desktops=" ${DESKTOPS:-x11 wayland} "
+grep '^PRETTY_NAME=' /etc/os-release
 getconf GNU_LIBC_VERSION
 uname -r
-dpkg-query -W libgl1-mesa-dri mesa-vulkan-drivers libwayland-client0 libxkbcommon-x11-0
+if command -v dpkg-query >/dev/null; then
+    dpkg-query -W libgl1-mesa-dri mesa-vulkan-drivers libwayland-client0 libxkbcommon-x11-0
+else
+    rpm -q mesa-dri-drivers mesa-vulkan-drivers libwayland-client libxkbcommon-x11
+fi
 sh "$(dirname "$0")/../check-linux-abi.sh" "$bin"
 deps=$(ldd -r "$bin" 2>&1)
 if printf '%s\n' "$deps" | grep -E 'not found|undefined symbol'; then exit 1; fi
@@ -61,7 +67,14 @@ confirm_close = false
 settings = "F9"
 TOML
 unset WAYLAND_DISPLAY DISPLAY
-timeout 60 xvfb-run -a sh "$0" "$bin" x11
+case "$desktops" in
+    *" x11 "*) timeout 60 xvfb-run -a sh "$0" "$bin" x11 ;;
+    *) echo "X11 not tested here" ;;
+esac
+case "$desktops" in
+    *" wayland "*) ;;
+    *) echo "Wayland not tested here"; exit ;;
+esac
 export WAYLAND_DISPLAY=aconsole-test
 if weston --help | grep -q 'headless-backend.so'; then
     set -- --backend=headless-backend.so --use-pixman
@@ -81,7 +94,9 @@ if weston --version | grep -q '^weston 5\.'; then
     echo "Weston 5 fallback passed"
     exit
 fi
-timeout 30 "$bin" --config "$XDG_RUNTIME_DIR/test.toml" \
-    -e /bin/sh -c 'test -t 0 && printf "Wayland PTY\n" && sleep 4' >"$XDG_RUNTIME_DIR/wayland"
+# A cold start of the software renderer took over 20 seconds on a busy disk.
+timeout 60 "$bin" --config "$XDG_RUNTIME_DIR/test.toml" \
+    -e /bin/sh -c 'test -t 0 && printf "Wayland PTY\n" && sleep 4' >"$XDG_RUNTIME_DIR/wayland" ||
+    { status=$?; echo "Wayland startup and exit failed with $status" >&2; exit "$status"; }
 grep '^adapter ' "$XDG_RUNTIME_DIR/wayland"
 echo "Wayland startup and exit passed"

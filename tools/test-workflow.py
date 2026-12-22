@@ -12,7 +12,8 @@ REPO = Path(__file__).resolve().parents[1]
 JOBS = yaml.safe_load((REPO / ".github/workflows/release.yml").read_text())["jobs"]
 VERSION = subprocess.check_output(["sh", REPO / "tools/version.sh"], text=True).strip()
 FILES = [f"aconsole-{VERSION}-{suffix}" for suffix in (
-    "linux-amd64.deb", "linux-x86_64.tar.gz", "windows-x86_64-setup.exe", "windows-x86_64.zip")]
+    "linux-amd64.deb", "linux-x86_64.rpm", "linux-x86_64.tar.gz",
+    "windows-x86_64-setup.exe", "windows-x86_64.zip")]
 
 
 def script(job, name):
@@ -109,7 +110,7 @@ class Release(unittest.TestCase):
         arguments = calls.read_text().splitlines()
         self.assertEqual(arguments[:3], ["release", "create", tag])
         self.assertIn("--verify-tag", arguments)
-        self.assertEqual(sorted(arguments[-5:]), sorted([*FILES, "SHA256SUMS"]))
+        self.assertEqual(sorted(arguments[-len(FILES) - 1:]), sorted([*FILES, "SHA256SUMS"]))
         self.assertIn(f"https://github.example/owner/aconsole/blob/{tag}/docs/installation.md",
                       arguments[arguments.index("--notes") + 1])
         calls.unlink()

@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y binutils libwayland-dev pkg-config gcc-mingw-w64-x86-64 nsis
+      - run: sudo apt-get update && sudo apt-get install -y binutils libwayland-dev pkg-config gcc-mingw-w64-x86-64 nsis rpm cpio
       - name: Install the pinned build tools
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-pc-windows-gnu
@@ -53,7 +53,7 @@ jobs:
           path: target/dist/
           if-no-files-found: error
 
-  linux:
+  debian:
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -76,6 +76,24 @@ jobs:
       - if: matrix.suite == 'buster'
         run: sh tools/compat/kernel.sh
 
+  rpm:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["fedora:45", "almalinux:8", "almalinux:9", "almalinux:10"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: target/dist
+      - run: sh tools/compat/rpm.sh "${{ matrix.image }}"
+
   windows:
     needs: package
     runs-on: windows-latest
@@ -93,7 +111,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
-    needs: [version, checks, package, linux, windows]
+    needs: [version, checks, package, debian, rpm, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Only this job can write, so it runs neither project scripts nor the downloads.
@@ -124,5 +142,6 @@ jobs:
             "aconsole-$version-windows-x86_64-setup.exe" \
             "aconsole-$version-windows-x86_64.zip" \
             "aconsole-$version-linux-amd64.deb" \
+            "aconsole-$version-linux-x86_64.rpm" \
             "aconsole-$version-linux-x86_64.tar.gz" \
             SHA256SUMS

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 version=$(sh tools/version.sh)
 dist=${1:-"${CARGO_TARGET_DIR:-target}/dist"}
 files="aconsole-$version-linux-amd64.deb
+aconsole-$version-linux-x86_64.rpm
 aconsole-$version-linux-x86_64.tar.gz
 aconsole-$version-windows-x86_64-setup.exe
 aconsole-$version-windows-x86_64.zip"

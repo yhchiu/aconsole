@@ -1,6 +1,7 @@
 #!/bin/sh
 # Check dispatch, build defaults and packaging without Rust, Zig or MinGW.
-# Packaging itself needs Python 3.11, dpkg-deb, makensis, 7z and desktop-file-validate.
+# Packaging itself needs Python 3.11, dpkg-deb, rpmbuild,
+# cpio, makensis, 7z and desktop-file-validate.
 set -eu
 cd "$(dirname "$0")/.."
 build="$PWD/tools/build.sh"
@@ -140,6 +141,7 @@ cmp expected "$dist/SHA256SUMS"
 bin="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/aconsole"
 archive="aconsole-$version-linux-x86_64.tar.gz"
 deb="aconsole-$version-linux-amd64.deb"
+rpm="aconsole-$version-linux-x86_64.rpm"
 mkdir -p "$(dirname "$bin")"
 printf '#!/bin/sh\necho "aconsole %s"\n' "$version" >"$bin"
 chmod +x "$bin"
@@ -163,6 +165,8 @@ test "$(dpkg-deb --field "$dist/$deb" Package Version Architecture)" = "Package:
 Version: $version
 Architecture: amd64"
 ar t "$dist/$deb" | grep -qxF data.tar.xz
+rpm2cpio "$dist/$rpm" | cpio -i --quiet --to-stdout ./usr/bin/aconsole | cmp "$bin" -
+test "$(rpm -qp --queryformat '%{NAME} %{VERSION} %{ARCH} %{PAYLOADCOMPRESSOR}' "$dist/$rpm")" = "aconsole $version x86_64 xz"
 desktop-file-validate "$repo/assets/aconsole.desktop"
 # Both platforms are complete, so this is exactly what a release uploads.
 sh "$repo/tools/check-release.sh" "$dist"

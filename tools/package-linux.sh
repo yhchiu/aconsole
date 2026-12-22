@@ -1,5 +1,5 @@
 #!/bin/sh
-# Produce the portable archive and the Debian package from the same checked build.
+# Produce the portable archive and the DEB and RPM packages from the same checked build.
 set -eu
 umask 022
 cd "$(dirname "$0")/.."
@@ -10,6 +10,7 @@ bin="$target/x86_64-unknown-linux-gnu/release/aconsole"
 dist="$target/dist"
 archive="aconsole-$version-linux-x86_64.tar.gz"
 deb="aconsole-$version-linux-amd64.deb"
+rpm="aconsole-$version-linux-x86_64.rpm"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 mkdir -p "$dist"
 stage=$(mktemp -d "$dist/.package.XXXXXXXX")
@@ -43,6 +44,7 @@ install -D -m 644 "$desktop" "$share/applications/aconsole.desktop"
 install -D -m 644 "$vector" "$share/icons/hicolor/scalable/apps/aconsole.svg"
 install -D -m 644 "$bitmap" "$share/icons/hicolor/512x512/apps/aconsole.png"
 install -D -m 644 examples/aconsole.toml "$share/doc/aconsole/examples/aconsole.toml"
+cp -a "$root" "$stage/rpm"
 {
     cat packaging/debian/copyright
     # Indent the font license as a DEP-5 paragraph, with " ." for empty lines.
@@ -72,4 +74,16 @@ dpkg-deb --root-owner-group -Zxz --build "$root" "$stage/$deb"
 dpkg-deb --extract "$stage/$deb" "$stage/check/deb"
 cmp "$bin" "$stage/check/deb/usr/bin/aconsole"
 test "$(dpkg-deb --field "$stage/$deb" Version)" = "$version"
-sh tools/replace-dist.sh linux "$stage" "$archive" "$deb"
+
+install -D -m 644 LICENSE "$stage/rpm/usr/share/licenses/aconsole/LICENSE"
+install -D -m 644 "$license" "$stage/rpm/usr/share/licenses/aconsole/OFL.txt"
+# Use an absolute path and a private work area instead of ~/rpmbuild.
+top=$(cd "$stage" && pwd)
+rpmbuild -bb --quiet --target x86_64 --define "_topdir $top/rpmbuild" --define "_rpmdir $top" \
+    --define "_rpmfilename $rpm" --define "_buildhost localhost" \
+    --define "version $version" --define "payload $top/rpm" packaging/rpm/aconsole.spec
+mkdir "$stage/check/rpm"
+rpm2cpio "$stage/$rpm" | (cd "$stage/check/rpm" && cpio -idm --quiet)
+cmp "$bin" "$stage/check/rpm/usr/bin/aconsole"
+test "$(rpm -qp --queryformat '%{VERSION}' "$stage/$rpm")" = "$version"
+sh tools/replace-dist.sh linux "$stage" "$archive" "$deb" "$rpm"
