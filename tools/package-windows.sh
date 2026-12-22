@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build and verify the Windows GUI release before replacing the previous ZIP.
+# Produce the portable ZIP and the installer from the same checked build.
 set -eu
 cd "$(dirname "$0")/.."
 version=$(sh tools/version.sh)
@@ -8,6 +8,7 @@ target=${CARGO_TARGET_DIR:-target}
 bin="$target/x86_64-pc-windows-gnu/release/aconsole.exe"
 dist="$target/dist"
 archive="aconsole-$version-windows-x86_64.zip"
+setup="aconsole-$version-windows-x86_64-setup.exe"
 mkdir -p "$dist"
 stage=$(mktemp -d "$dist/.package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -80,4 +81,5 @@ with ZipFile(archive) as package:
             check_version(data)
 PY
 
-sh tools/replace-dist.sh windows "$stage" "$archive"
+makensis -V2 -WX -NOCD -DVERSION="$version" -DEXE="$bin" -DOUT="$stage/$setup" packaging/installer.nsi
+sh tools/replace-dist.sh windows "$stage" "$archive" "$setup"

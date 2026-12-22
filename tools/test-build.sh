@@ -1,6 +1,6 @@
 #!/bin/sh
 # Check dispatch, build defaults and packaging without Rust, Zig or MinGW.
-# Packaging itself needs Python 3.11, dpkg-deb and desktop-file-validate.
+# Packaging itself needs Python 3.11, dpkg-deb, makensis, 7z and desktop-file-validate.
 set -eu
 cd "$(dirname "$0")/.."
 build="$PWD/tools/build.sh"
@@ -56,6 +56,7 @@ export CARGO_TARGET_DIR="$work/output with spaces"
 bin="$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/aconsole.exe"
 dist="$CARGO_TARGET_DIR/dist"
 archive="aconsole-$version-windows-x86_64.zip"
+setup="aconsole-$version-windows-x86_64-setup.exe"
 mkdir -p "$(dirname "$bin")" "$dist"
 python3 - "$bin" "$repo/assets/icon/aconsole.ico" "$version" <<'PY'
 from pathlib import Path
@@ -106,7 +107,8 @@ with ZipFile(archive) as package:
     for name in files:
         assert package.read(name) == (repo / name).read_bytes()
 PY
-(cd "$dist" && sha256sum "$other" "$archive" | sort >"$work/expected-sums" && sort SHA256SUMS | cmp "$work/expected-sums" -)
+7z x -so "$dist/$setup" aconsole.exe 2>/dev/null | cmp "$bin" -
+(cd "$dist" && sha256sum "$other" "$archive" "$setup" | sort >"$work/expected-sums" && sort SHA256SUMS | cmp "$work/expected-sums" -)
 cp "$dist/SHA256SUMS" expected
 status=0
 FAIL_AT=build "$build" package-windows >/dev/null || status=$?
@@ -162,10 +164,8 @@ Version: $version
 Architecture: amd64"
 ar t "$dist/$deb" | grep -qxF data.tar.xz
 desktop-file-validate "$repo/assets/aconsole.desktop"
-# The Windows download from the same version keeps its checksum.
-test "$(awk '{ print $2 }' "$dist/SHA256SUMS" | sort)" = "$deb
-$archive
-aconsole-$version-windows-x86_64.zip"
+# Both platforms are complete, so this is exactly what a release uploads.
+sh "$repo/tools/check-release.sh" "$dist"
 cp "$dist/SHA256SUMS" expected
 echo 'echo "aconsole 9.9.9"' >"$bin"
 if "$build" package-linux >/dev/null 2>&1; then exit 1; fi
