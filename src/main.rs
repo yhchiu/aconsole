@@ -1960,6 +1960,19 @@ mod input_tests {
     }
 
     #[test]
+    fn ctrl_slash_reaches_the_pty_once_per_press() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        let slash = input::name(winit::keyboard::KeyCode::Slash.into());
+        app.mods = Mods::CONTROL;
+        app.key(&slash, "/");
+        app.key(&slash, "/");
+        app.mods = Mods::empty();
+        app.key(&slash, "/");
+        received(&dir, b"\x1f\x1f/");
+    }
+
+    #[test]
     fn application_keypad_preserves_screen_and_tmux_window_numbers() {
         use winit::keyboard::KeyCode;
 

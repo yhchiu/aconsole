@@ -89,6 +89,8 @@ pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
         "enter" | "numpadenter" => "\r",
         "backspace" => "\x7f",
         "space" if m.control_key() => "\0",
+        // Ctrl+/ shares Ctrl+_'s byte. Other layouts can put a different character here.
+        "slash" if m.control_key() && matches!(text, "/" | "") => "\x1f",
         _ => text,
     }
     .to_owned();
@@ -120,6 +122,21 @@ fn modes() {
     assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::SHIFT), None);
     assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::ALT), None);
     assert_eq!(ctrl_copy_paste("x", Mods::CONTROL), None);
+}
+
+#[test]
+fn ctrl_slash_sends_unit_separator() {
+    let mode = TermMode::empty();
+    for text in ["/", ""] {
+        assert_eq!(encode("slash", text, Mods::CONTROL, mode), "\x1f");
+    }
+    assert_eq!(encode("slash", "/", Mods::empty(), mode), "/");
+    assert_eq!(encode("slash", "?", Mods::SHIFT, mode), "?");
+    assert_eq!(encode("slash", "-", Mods::CONTROL, mode), "-");
+    assert_eq!(
+        encode("numpaddivide", "/", Mods::CONTROL, TermMode::APP_KEYPAD),
+        "\x1bOo"
+    );
 }
 
 #[test]
