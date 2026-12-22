@@ -11,6 +11,17 @@ pub enum Job {
     Color(usize),
     Close(Vec<u64>),
 }
+impl Job {
+    /// What the accepting button does, so it can be understood without the question.
+    fn verb(&self, l: Lang) -> &'static str {
+        match self {
+            Job::Paste(..) => l.tr("Paste", "貼上"),
+            Job::Rename(_) => l.tr("Rename", "重新命名"),
+            Job::Color(_) => l.tr("Apply", "套用"),
+            Job::Close(_) => l.tr("Close", "關閉"),
+        }
+    }
+}
 pub const COLORS: [Rgb; 6] = [
     [35, 44, 58],
     [217, 89, 92],
@@ -136,7 +147,8 @@ impl App {
         let x = (self.extent.width - w) / 2;
         let y = self.extent.height.saturating_sub(h) / 2;
         let content = Rect(x + pad, y + pad + ch + self.px(10.), w - 2 * pad, body);
-        let bw = (cw * 10).max(cells(self.lang.tr("Confirm", "確認")) * cw + 2 * cw);
+        let verb = d.map_or(0, |d| cells(d.job.verb(self.lang)));
+        let bw = (cw * 10).max((verb + 2) * cw);
         let by = y + h - pad - row;
         let gap = self.px(8.);
         let yes = Rect(x + w - pad - bw, by, bw, row);
@@ -263,7 +275,7 @@ impl App {
         }
         for (rect, label, yes) in [
             (f.no, self.lang.tr("Cancel", "取消"), false),
-            (f.yes, self.lang.tr("Confirm", "確認"), true),
+            (f.yes, d.job.verb(self.lang), true),
         ] {
             let Rect(bx, by, bw, bh) = rect;
             let selected = d.yes == yes;
@@ -377,5 +389,23 @@ fn paste_preview_fits_the_window_and_leaves_the_buttons_clear() {
         assert!(f.content.1 + f.content.3 < f.no.1);
         let mut frame = vec![0; 880 * height as usize * 4];
         app.paint(&mut frame, false);
+    }
+}
+#[test]
+fn buttons_name_the_action_in_both_languages() {
+    let jobs = [
+        Job::Paste(String::new(), paste::Preview::new("")),
+        Job::Rename(String::new()),
+        Job::Color(0),
+        Job::Close(vec![1]),
+    ];
+    for l in [Lang(false), Lang(true)] {
+        let verbs = jobs.each_ref().map(|j| j.verb(l));
+        for (i, verb) in verbs.iter().enumerate() {
+            // Fits the regular button, next to one cell of space on each side.
+            assert!((1..=8).contains(&cells(verb)));
+            assert!(!verbs[..i].contains(verb));
+            assert_ne!(*verb, l.tr("Cancel", "取消"));
+        }
     }
 }
