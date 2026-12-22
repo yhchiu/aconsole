@@ -41,6 +41,71 @@ impl Paste {
         self.offset == self.data.len() && (self.replies.is_empty() || p.push(&self.replies))
     }
 }
+/// The start of a paste, line by line, for the confirmation dialog.
+pub struct Preview {
+    /// Text and line-break symbol of the first lines.
+    lines: Vec<(String, &'static str)>,
+    total: usize,
+}
+impl Preview {
+    pub const LINES: usize = 8;
+    /// More than any dialog can show, so a longer line always ends with "…".
+    const CHARS: usize = 256;
+    pub fn new(text: &str) -> Self {
+        const BREAKS: [char; 2] = ['\r', '\n'];
+        let breaks = text.matches(BREAKS).count() - text.matches("\r\n").count();
+        let mut lines = vec![];
+        let mut rest = text;
+        while !rest.is_empty() && lines.len() < Self::LINES {
+            let end = rest.find(BREAKS).unwrap_or(rest.len());
+            let (line, tail) = rest.split_at(end);
+            let (mark, skip) = match tail.as_bytes() {
+                [b'\r', b'\n', ..] => ("↵", 2),
+                [b'\n', ..] => ("↵", 1),
+                [b'\r', ..] => ("␍", 1),
+                _ => ("", 0),
+            };
+            let mut chars = line.chars();
+            let mut shown: String = chars
+                .by_ref()
+                .take(Self::CHARS)
+                .map(|c| if c == '\t' { '→' } else { c })
+                .collect();
+            if chars.next().is_some() {
+                shown.push('…')
+            }
+            lines.push((shown, mark));
+            rest = &tail[skip..];
+        }
+        Self {
+            lines,
+            // A final line break ends the last line instead of starting another.
+            total: breaks + usize::from(!text.ends_with(BREAKS)),
+        }
+    }
+    /// Width of the longest line, in cells.
+    pub fn width(&self) -> u32 {
+        self.lines
+            .iter()
+            .map(|(s, mark)| cells(s) + cells(mark))
+            .max()
+            .unwrap_or(0)
+    }
+    /// Rows needed when at most `room` fit.
+    pub fn rows(&self, room: usize) -> usize {
+        self.total.min(room.clamp(2, Self::LINES))
+    }
+    /// The lines for `rows` rows, cut to `width` cells, and how many lines are left out.
+    /// Leaving any out takes the last row for a message.
+    pub fn shown(&self, rows: usize, width: u32) -> (Vec<String>, usize) {
+        let n = if self.total > rows { rows - 1 } else { rows };
+        let lines = self.lines.iter().take(n);
+        let cut = lines
+            .map(|(s, mark)| ellipsize(s, width.saturating_sub(cells(mark))) + mark)
+            .collect();
+        (cut, self.total - n)
+    }
+}
 fn validate(s: &str, c: &config::Clipboard, l: Lang) -> Result<bool, &'static str> {
     if s.len() > copy::LIMIT {
         return Err(l.tr("Paste exceeds 8 MiB", "貼上超過 8 MiB"));
@@ -100,21 +165,15 @@ impl App {
             Err(msg) => self.toast_as(msg, Tone::Error),
             Ok(false) => self.deliver(id, text),
             Ok(true) => {
-                let count = text.matches(['\n', '\r']).count() + 1 - text.matches("\r\n").count();
-                let preview: String = text
-                    .chars()
-                    .take(44)
-                    .map(|c| match c {
-                        '\r' => '␍',
-                        '\n' => '↵',
-                        '\t' => '→',
-                        _ => c,
-                    })
-                    .collect();
+                let preview = Preview::new(&text);
                 let question = format!(
-                    "{} · {count} {} · {} B",
+                    "{} · {} {} · {} B",
                     self.lang.tr("Paste?", "貼上？"),
-                    self.lang.tr("lines", "行"),
+                    preview.total,
+                    match preview.total {
+                        1 => self.lang.tr("line", "行"),
+                        _ => self.lang.tr("lines", "行"),
+                    },
                     text.len()
                 );
                 self.dialog = Some(dialog::Dialog {
@@ -163,4 +222,38 @@ fn wrapped() {
     }
     all.extend(p.take(MIB));
     assert_eq!(all, format!("\x1b[200~{data}\x1b[201~reply").into_bytes())
+}
+#[test]
+fn preview_counts_lines_and_never_hides_text_silently() {
+    let shown = |text: &str| {
+        let p = Preview::new(text);
+        let (lines, hidden) = p.shown(p.rows(usize::MAX), 100);
+        assert_eq!(lines.len() + hidden, p.total);
+        (lines, hidden)
+    };
+    let list = |lines: &[&str]| lines.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(shown("a\nb\nc\n"), (list(&["a↵", "b↵", "c↵"]), 0));
+    assert_eq!(
+        shown("a\r\n\tb\r\n\r\nc"),
+        (list(&["a↵", "→b↵", "↵", "c"]), 0)
+    );
+    assert_eq!(shown("a\rb\r"), (list(&["a␍", "b␍"]), 0));
+    assert_eq!(shown("\n"), (list(&["↵"]), 0));
+    // The end of a command past the old limit of 44 characters is visible.
+    let long = format!("echo {}; rm -rf build", "x".repeat(50));
+    assert_eq!(shown(&long).0[0], long);
+    // Anything longer says so and still shows its line break.
+    for width in [120, 300] {
+        let (lines, _) = shown(&format!("{}\nb", "x".repeat(width)));
+        assert_eq!(cells(&lines[0]), 100);
+        assert!(lines[0].ends_with("…↵"));
+    }
+    // Text without any width cannot pass as an empty line.
+    assert!(shown(&"\u{200b}".repeat(300)).0[0].ends_with('…'));
+    let many = "x\n".repeat(20);
+    let (lines, hidden) = shown(&many);
+    assert_eq!((lines.len(), hidden), (Preview::LINES - 1, 13));
+    assert_eq!(shown(&"x\n".repeat(8)).1, 0);
+    let p = Preview::new(&many);
+    assert_eq!((p.rows(0), p.shown(2, 9).1), (2, 19));
 }

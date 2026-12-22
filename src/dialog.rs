@@ -6,7 +6,7 @@ pub struct Dialog {
     pub job: Job,
 }
 pub enum Job {
-    Paste(String, String),
+    Paste(String, paste::Preview),
     Rename(String),
     Color(usize),
     Close(Vec<u64>),
@@ -110,19 +110,32 @@ impl App {
         let d = self.dialog.as_ref();
         let text = d.map_or(0, |d| {
             cells(&d.question).max(match &d.job {
-                Job::Paste(_, p) => cells(p),
+                Job::Paste(_, p) => p.width(),
                 Job::Rename(s) => cells(s) + 4,
                 _ => 0,
             })
         });
-        let w = ((text + 6).clamp(36, 60) * cw).min(self.extent.width);
+        // Commands to paste need more room than questions.
+        let widest = match d.map(|d| &d.job) {
+            Some(Job::Paste(..)) => 100,
+            _ => 60,
+        };
+        let w = ((text + 6).clamp(36, widest) * cw).min(self.extent.width);
         let pad = self.px(14.);
         let row = ch + self.px(12.);
-        let body = matches!(d.map(|d| &d.job), Some(Job::Close(_))) as u32;
-        let h = 2 * pad + ch + self.px(10.) + (1 - body) * (row + self.px(10.)) + row;
+        let fixed = 2 * pad + ch + self.px(10.) + row;
+        let body = match d.map(|d| &d.job) {
+            Some(Job::Close(_)) => 0,
+            Some(Job::Paste(_, p)) => {
+                let room = self.extent.height.saturating_sub(fixed + self.px(22.)) / ch;
+                p.rows(room as usize) as u32 * ch + self.px(12.)
+            }
+            _ => row,
+        };
+        let h = fixed + if body > 0 { body + self.px(10.) } else { 0 };
         let x = (self.extent.width - w) / 2;
         let y = self.extent.height.saturating_sub(h) / 2;
-        let content = Rect(x + pad, y + pad + ch + self.px(10.), w - 2 * pad, row);
+        let content = Rect(x + pad, y + pad + ch + self.px(10.), w - 2 * pad, body);
         let bw = (cw * 10).max(cells(self.lang.tr("Confirm", "確認")) * cw + 2 * cw);
         let by = y + h - pad - row;
         let gap = self.px(8.);
@@ -183,13 +196,20 @@ impl App {
         match &d.job {
             Job::Paste(_, preview) => {
                 c.boxed([cx, cy, cwid, row], small, th.bg, th.border);
-                c.label(
-                    cx + c.cw / 2,
-                    cy,
-                    row,
-                    &ellipsize(preview, cwid / c.cw - 1),
-                    th.muted,
-                )
+                let (x, y) = (cx + c.cw / 2, cy + self.px(6.));
+                let rows = (row - self.px(12.)) / c.ch;
+                let (lines, hidden) = preview.shown(rows as usize, cwid / c.cw - 1);
+                for (i, line) in lines.iter().enumerate() {
+                    c.grid(x, y + i as u32 * c.ch, c.ch, line, th.fg)
+                }
+                if hidden > 0 {
+                    let more = if self.lang.0 {
+                        format!("… 另有 {hidden} 行未顯示")
+                    } else {
+                        format!("… {hidden} more lines")
+                    };
+                    c.grid(x, y + lines.len() as u32 * c.ch, c.ch, &more, th.warn)
+                }
             }
             Job::Rename(s) => {
                 c.boxed([cx, cy, cwid, row], small, th.bg, th.accent);
@@ -324,4 +344,38 @@ fn snapshot() {
     let mut now = vec![5, 7, 4];
     now.retain(|i| !ids.contains(i));
     assert_eq!(now, [5, 7]);
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn paste_preview_fits_the_window_and_leaves_the_buttons_clear() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    let ch = app.cell.1;
+    for (count, height, rows) in [
+        (1, 620, 1),
+        (3, 620, 3),
+        (8, 620, 8),
+        (30, 620, 8),
+        (30, 220, 0),
+    ] {
+        app.extent = PhysicalSize::new(880, height);
+        let text = "sample\n".repeat(count);
+        app.dialog = Some(Dialog {
+            target: app.active().id,
+            question: String::new(),
+            yes: false,
+            job: Job::Paste(text.clone(), paste::Preview::new(&text)),
+        });
+        let f = app.frame();
+        let shown = (f.content.3 - app.px(12.)) / ch;
+        if rows > 0 {
+            assert_eq!(shown, rows, "{count} lines");
+        } else {
+            assert!((2..8).contains(&shown), "{shown} rows");
+        }
+        assert!(f.outer.1 + f.outer.3 <= height);
+        assert!(f.content.1 + f.content.3 < f.no.1);
+        let mut frame = vec![0; 880 * height as usize * 4];
+        app.paint(&mut frame, false);
+    }
 }

@@ -25,7 +25,7 @@ If you prefer Ctrl+C and Ctrl+V, turn on **Settings → Clipboard → Ctrl+C cop
 
 ## Paste
 
-Paste with Ctrl+Shift+V, Shift+Insert, or the middle mouse button. If the text contains line breaks or is larger than 64 KiB, aconsole first shows the number of lines, the size, and a preview, and sends it only after you confirm.
+Paste with Ctrl+Shift+V, Shift+Insert, or the middle mouse button. If the text contains line breaks or is larger than 64 KiB, aconsole first shows the number of lines, the size, and a preview of up to 8 lines, and sends it only after you confirm. A line that ends with "…" continues past the preview, and any lines left out are counted.
 
 ![The paste confirmation shows the line count, size, and a preview of multiline text](images/en/paste.png)
 
