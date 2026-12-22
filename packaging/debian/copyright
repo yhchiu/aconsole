@@ -1,0 +1,25 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: aconsole
+Source: https://github.com/yhchiu/aconsole
+Comment:
+ Notices for the compiled-in third-party components are available offline in
+ the program, under Settings > About > Third-party licenses.
+
+Files: *
+Copyright: aconsole contributors
+License: GPL-3.0-only
+
+Files: JetBrainsMonoNL-*.ttf
+Copyright: 2020 The JetBrains Mono Project Authors
+License: OFL-1.1
+Comment: Embedded in /usr/bin/aconsole.
+
+License: GPL-3.0-only
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License version 3 as published by the Free
+ Software Foundation. It comes with no warranty.
+ .
+ On Debian systems, the full license text is in
+ /usr/share/common-licenses/GPL-3.
+
+License: OFL-1.1

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Check dispatch and build defaults without requiring Rust, Zig or MinGW.
+# Check dispatch, build defaults and packaging without Rust, Zig or MinGW.
+# Packaging itself needs Python 3.11, dpkg-deb and desktop-file-validate.
 set -eu
 cd "$(dirname "$0")/.."
 build="$PWD/tools/build.sh"
@@ -136,6 +137,7 @@ cmp expected "$dist/SHA256SUMS"
 # A script stands in for the Linux executable, so replace the ELF inspection too.
 bin="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/aconsole"
 archive="aconsole-$version-linux-x86_64.tar.gz"
+deb="aconsole-$version-linux-amd64.deb"
 mkdir -p "$(dirname "$bin")"
 printf '#!/bin/sh\necho "aconsole %s"\n' "$version" >"$bin"
 chmod +x "$bin"
@@ -154,8 +156,15 @@ chmod +x "$work/readelf"
 "$build" package-linux >/dev/null
 test ! -e "$dist/aconsole-0.0.1-linux-x86_64.tar.gz"
 tar -xzf "$dist/$archive" -O aconsole | cmp "$bin" -
+dpkg-deb --fsys-tarfile "$dist/$deb" | tar -xO ./usr/bin/aconsole | cmp "$bin" -
+test "$(dpkg-deb --field "$dist/$deb" Package Version Architecture)" = "Package: aconsole
+Version: $version
+Architecture: amd64"
+ar t "$dist/$deb" | grep -qxF data.tar.xz
+desktop-file-validate "$repo/assets/aconsole.desktop"
 # The Windows download from the same version keeps its checksum.
-test "$(awk '{ print $2 }' "$dist/SHA256SUMS" | sort)" = "$archive
+test "$(awk '{ print $2 }' "$dist/SHA256SUMS" | sort)" = "$deb
+$archive
 aconsole-$version-windows-x86_64.zip"
 cp "$dist/SHA256SUMS" expected
 echo 'echo "aconsole 9.9.9"' >"$bin"
