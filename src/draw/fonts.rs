@@ -81,7 +81,48 @@ impl Region {
 
 // Advanced shaping can silently substitute a system font. Check coverage before
 // shaping so that an explicit fallback gets a chance before that substitution.
+/// The installed family `name`, if its face can draw the whole cluster.
+fn named<'a>(
+    fs: &mut FontSystem,
+    name: &'a str,
+    weight: Weight,
+    cluster: impl IntoIterator<Item = char>,
+) -> Option<Attrs<'a>> {
+    let family = Family::Name(name);
+    let id = fs.db().query(&fontdb::Query {
+        families: &[family],
+        weight,
+        ..Default::default()
+    })?;
+    let face = fs.get_font(id)?;
+    let mut chars = cluster.into_iter();
+    if !chars.all(|c| face.rustybuzz().glyph_index(c).is_some()) {
+        return None;
+    }
+    let weight = fs.db().face(id)?.weight;
+    Some(Attrs::new().family(family).weight(weight))
+}
+
+/// Joiners and variation selectors shape their neighbors. Fonts often lack a
+/// glyph for them, and still draw the text correctly.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+}
+
+/// The font for one cluster. An explicit choice for its first character wins
+/// if that font has the rest of the cluster too.
 fn attributes<'a>(fs: &mut FontSystem, font: &'a Font, cluster: &str, weight: Weight) -> Attrs<'a> {
+    let mapped = (cluster.chars().next()).and_then(|c| font.codepoint_map.font(c));
+    mapped
+        .and_then(|name| {
+            let visible = cluster.chars().filter(|c| !invisible(*c));
+            named(fs, name, weight, visible)
+        })
+        .unwrap_or_else(|| ordered(fs, font, cluster, weight))
+}
+
+/// The font for one cluster from the main font, the fallback list, and the region.
+fn ordered<'a>(fs: &mut FontSystem, font: &'a Font, cluster: &str, weight: Weight) -> Attrs<'a> {
     let mono = Attrs::new().family(Family::Monospace).weight(weight);
     let primary = font
         .family
@@ -111,21 +152,8 @@ fn attributes<'a>(fs: &mut FontSystem, font: &'a Font, cluster: &str, weight: We
                 .flat_map(|r| -> [&'a str; 3] { r.families() }),
         );
     for name in names {
-        let family = Family::Name(name);
-        let Some(id) = fs.db().query(&fontdb::Query {
-            families: &[family],
-            weight,
-            ..Default::default()
-        }) else {
-            continue;
-        };
-        if let Some(face) = fs.get_font(id)
-            && cluster
-                .chars()
-                .all(|c| face.rustybuzz().glyph_index(c).is_some())
-            && let Some(info) = fs.db().face(id)
-        {
-            return Attrs::new().family(family).weight(info.weight);
+        if let Some(attrs) = named(fs, name, weight, cluster.chars()) {
+            return attrs;
         }
     }
     mono
@@ -135,7 +163,8 @@ pub(super) fn shape(fs: &mut FontSystem, buffer: &mut Buffer, font: &Font, text:
     let weight = if bold { Weight::BOLD } else { Weight::NORMAL };
     // Terminal cells usually hold a single cluster. Mixed labels need spans
     // so a fallback for a Han character doesn't also replace adjacent Latin.
-    if (text.is_ascii() && font.family.is_none()) || text.graphemes(true).nth(1).is_none() {
+    let plain = text.is_ascii() && font.family.is_none() && !font.codepoint_map.has_ascii();
+    if plain || text.graphemes(true).nth(1).is_none() {
         let attrs = attributes(fs, font, text, weight);
         buffer.set_text(fs, text, &attrs, Shaping::Advanced);
     } else {
@@ -150,10 +179,11 @@ pub(super) fn shape(fs: &mut FontSystem, buffer: &mut Buffer, font: &Font, text:
 
 impl Fonts {
     /// Resolve the same regular ASCII face as shaping. Wide glyphs and bold
-    /// variants share this grid, even when they come from another font.
+    /// variants share this grid, even when they come from another font. Fonts
+    /// for single code points do not change it either.
     fn measure(&mut self, font: &Font, px: f32) -> Option<(f32, f32)> {
         let fs = self.system();
-        let attrs = attributes(fs, font, "0", Weight::NORMAL);
+        let attrs = ordered(fs, font, "0", Weight::NORMAL);
         let id = fs.db().query(&fontdb::Query {
             families: &[attrs.family],
             ..Default::default()
@@ -220,6 +250,11 @@ impl Fonts {
     #[cfg(all(test, target_os = "linux"))]
     pub fn mask(&self, text: &str) -> &super::Mask {
         &self.cache[&(text.to_string(), false)]
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub fn drew(&self, text: &str) -> bool {
+        self.cache.contains_key(&(text.to_string(), false))
     }
 
     /// The family of every glyph in one cell and whether it has the character,
@@ -465,6 +500,87 @@ mod tests {
                     assert_eq!(Region::for_char(c, shared), expected, "{c}");
                 }
             }
+        }
+    }
+
+    /// Settings with code point rules on top of `toml`.
+    fn mapped(toml: &str, rules: &[(&str, &str)]) -> Font {
+        let rules: String = (rules.iter())
+            .map(|(range, font)| format!("'{range}'='{font}'\n"))
+            .collect();
+        let toml = format!("[font]\n{toml}\n[font.codepoint_map]\n{rules}");
+        Config::parse(&toml).unwrap().font
+    }
+
+    #[test]
+    fn code_point_rules_come_before_every_other_choice() {
+        let [tc, jp] = ["Noto Sans CJK TC", "Noto Sans CJK JP"];
+        let mut fonts = Fonts::regional("ja-JP");
+        let mut names = |font: &Font, text: &str, bold| -> Vec<String> {
+            let found = faces(fonts.system(), font, text, bold);
+            found.into_iter().map(|(name, _)| name).collect()
+        };
+        for toml in [
+            "",
+            "fallback=['Noto Sans CJK KR']",
+            "family='Noto Sans CJK KR'",
+            "cjk_locale='zh-CN'",
+        ] {
+            let plain = mapped(toml, &[]);
+            let rules = [("U+42", tc), ("U+FF5B-U+FF5C", tc), ("U+E9", "Missing")];
+            let font = mapped(toml, &rules);
+            for bold in [false, true] {
+                // Plain English, a mixed label, and a font that is not installed.
+                for text in ["ABC", "A｛B", "é", "B"] {
+                    let mut wanted = names(&plain, text, bold);
+                    for (name, c) in wanted.iter_mut().zip(text.chars()) {
+                        if "B｛".contains(c) {
+                            *name = tc.into();
+                        }
+                    }
+                    assert_eq!(names(&font, text, bold), wanted, "{toml} {text}");
+                }
+            }
+        }
+        // The first code point decides for the whole cluster.
+        let font = mapped("", &[("U+78", jp), ("U+301", tc)]);
+        assert!(names(&font, "x\u{301}", false).iter().all(|n| n == jp));
+        let font = mapped("", &[("U+301", tc)]);
+        assert!((names(&font, "x\u{301}", false).iter()).all(|n| n == DEFAULT_FAMILY));
+    }
+
+    #[test]
+    fn a_rule_without_the_glyph_leaves_the_normal_order() {
+        let mut fonts = Fonts::regional("en-US");
+        let text = ["繁", "A\u{489}", "❤\u{fe0f}"];
+        for text in text {
+            let plain = fonts.sources(&mapped("", &[]), text);
+            let rules = [
+                ("U+41", "Noto Sans CJK TC"),
+                ("U+2000-U+D7FF", "Noto Sans CJK TC"),
+            ];
+            assert_eq!(fonts.sources(&mapped("", &rules), text), plain, "{text}");
+        }
+        // A selector without a glyph of its own does not make the font unfit.
+        let font = mapped("", &[("U+2192", "Noto Sans CJK TC")]);
+        for text in ["→", "→\u{fe0e}", "→\u{fe0f}", "→\u{200d}"] {
+            let found = fonts.sources(&font, text);
+            assert_eq!(found[0], ("Noto Sans CJK TC".into(), true), "{text:?}");
+            assert!(found.iter().all(|(name, _)| name == "Noto Sans CJK TC"));
+        }
+    }
+
+    #[test]
+    fn code_point_rules_keep_the_grid() {
+        let mut fonts = Fonts::default();
+        let plain = mapped("", &[]);
+        let rules = [
+            ("U+0-U+D7FF", "DejaVu Sans"),
+            ("U+E000-U+10FFFF", "DejaVu Sans"),
+        ];
+        for dpi in [1., 1.5, 2.] {
+            let wanted = fonts.metrics(&plain, dpi);
+            assert_eq!(fonts.metrics(&mapped("", &rules), dpi), wanted);
         }
     }
 

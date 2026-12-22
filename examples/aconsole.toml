@@ -49,6 +49,10 @@ ligatures = false
 cjk_locale = "auto"
 fallback = []
 
+# Fonts for single code points or ranges, tried before all others, such as
+# "U+E000-U+F8FF" = "Symbols Nerd Font Mono". Ranges must not overlap.
+[font.codepoint_map]
+
 [tabs]
 position = "top"
 # Minimum width of top and bottom tabs, in terminal cells (4 to 26).

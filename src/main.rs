@@ -1461,7 +1461,12 @@ impl App {
                 let col = item.point.column;
                 if self.c.font.ligatures && "=-><!".contains(cell.c) && col.0 + 1 < self.size.0 {
                     let next = &grid[item.point.line][col + 1];
-                    if "=-><".contains(next.c) && next.fg == cell.fg && next.bg == cell.bg {
+                    let map = &self.c.font.codepoint_map;
+                    if "=-><".contains(next.c)
+                        && next.fg == cell.fg
+                        && next.bg == cell.bg
+                        && map.font(cell.c) == map.font(next.c)
+                    {
                         text.push(next.c);
                         skip_glyph = true;
                     }

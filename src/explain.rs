@@ -198,6 +198,17 @@ mod tests {
     }
 
     #[test]
+    fn rules_for_code_points_show_in_the_answer() {
+        let toml = "[font.codepoint_map]\n'U+42'='Noto Sans CJK KR'\n'U+7E41'='Noto Sans CJK KR'";
+        let font = Config::parse(toml).unwrap().font;
+        let found = rows(&mut Fonts::regional("en-US"), &font, "ABB\u{301}繁");
+        let families: Vec<_> = found.iter().map(|r| r.families.join("+")).collect();
+        let [own, mapped] = ["JetBrains Mono NL", "Noto Sans CJK KR"];
+        assert_eq!(families, [own, mapped, mapped, ""]);
+        assert!(found[3].missing);
+    }
+
+    #[test]
     #[cfg(target_os = "linux")]
     fn the_answer_covers_exactly_what_the_terminal_draws() {
         let dir = tempfile::tempdir().unwrap();

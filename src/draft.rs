@@ -185,6 +185,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn code_point_rules_survive_edits_to_other_font_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("font.toml");
+        let rules = "[font.codepoint_map] # icons\n\"U+E000-U+F8FF\" = \"Icons\" # keep\n";
+        for before in ["", "[font]\nsize = 14.0\n\n"] {
+            std::fs::write(&file, format!("{before}{rules}")).unwrap();
+            let rule = Config::load(&file).unwrap().font.codepoint_map;
+            let mut draft = Draft::open(&file).unwrap();
+            draft
+                .edit(&["font", "ligatures"], Some(true.into()))
+                .unwrap();
+            draft.edit(&["font", "size"], Some(16.0.into())).unwrap();
+            let font = draft.save().unwrap().font;
+            assert!(font.ligatures && font.size == 16.);
+            assert_eq!(font.codepoint_map, rule);
+            draft.edit(&["font", "size"], None).unwrap();
+            assert_eq!(draft.save().unwrap().font.codepoint_map, rule);
+            let saved = std::fs::read_to_string(&file).unwrap();
+            assert!(saved.contains(rules), "{saved}");
+        }
+    }
+
+    #[test]
     fn spacing_edit_and_reset_preserve_existing_font_settings() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("font.toml");

@@ -303,6 +303,49 @@ fn the_region_updates_drawn_characters_but_the_interface_language_does_not() {
 }
 #[cfg(all(test, target_os = "linux"))]
 #[test]
+fn code_point_rules_redraw_open_tabs_and_reject_mistakes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut app = App::fixture(path.clone(), "printf 'A=>'; exec cat");
+    app.fonts = crate::draw::Fonts::regional("en-US");
+    let (_, _, w, h) = app.margins();
+    app.extent = PhysicalSize::new(w + 800, h + 24 * 22);
+    app.pump_until(|a| {
+        let grid = a.active().screen.term.grid();
+        grid.display_iter().any(|cell| cell.c == '>')
+    });
+    let id = app.active().id;
+    let mut pixels = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    let mut draw = |app: &mut App, rules: &str| {
+        let toml = format!("[font]\nligatures=true\n[font.codepoint_map]\n{rules}");
+        std::fs::write(&path, toml).unwrap();
+        app.read_settings(false);
+        app.paint(&mut pixels, false);
+        assert_eq!((app.active().id, app.size), (id, Size(80, 24)));
+        // The stand-in for this region has bold shapes in its regular face.
+        (app.fonts.mask("A").clone(), app.fonts.drew("=>"))
+    };
+    let (plain, pair) = draw(&mut app, "");
+    assert!(pair);
+    let (bold, pair) = draw(&mut app, "'U+41'='Noto Sans CJK SC'");
+    assert_ne!(plain, bold);
+    assert!(pair);
+    // A mistake keeps the last rules and what is on screen.
+    let rules = app.c.font.codepoint_map.clone();
+    for bad in ["'U+42-U+41'='A'", "'U+41-U+43'='A'\n'U+42'='B'"] {
+        assert_eq!(draw(&mut app, bad).0, bold);
+        assert_eq!(app.c.font.codepoint_map, rules);
+        assert!(app.notice.contains("font.codepoint_map"), "{}", app.notice);
+    }
+    // A ligature may not hide a rule for one of its characters.
+    assert!(!draw(&mut app, "'U+3E'='Noto Sans CJK SC'").1);
+    assert!(app.fonts.drew("=") && app.fonts.drew(">"));
+    assert!(!draw(&mut app, "'U+3D'='Noto Sans CJK SC'").1);
+    assert!(draw(&mut app, "'U+3C-U+3E'='Noto Sans CJK SC'").1);
+    assert_eq!(draw(&mut app, "").0, plain);
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
 fn changing_tab_width_reveals_the_active_tab_without_resetting_zoom_or_fonts() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");

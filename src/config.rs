@@ -69,6 +69,58 @@ model!(Window {
     show_border: bool,
     initial_rows: usize
 });
+/// Fonts chosen for exact code points, checked on load and sorted by range.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(try_from = "Map<String, String>")]
+pub struct CodepointMap(Vec<(char, char, String)>);
+impl CodepointMap {
+    pub fn font(&self, c: char) -> Option<&str> {
+        let after = self.0.partition_point(|(first, ..)| *first <= c);
+        let (_, last, font) = self.0[..after].last()?;
+        (c <= *last).then_some(font)
+    }
+    /// Whether plain English text must be checked against the map.
+    pub fn has_ascii(&self) -> bool {
+        self.0.first().is_some_and(|(first, ..)| first.is_ascii())
+    }
+}
+impl TryFrom<Map<String, String>> for CodepointMap {
+    type Error = String;
+    fn try_from(map: Map<String, String>) -> Result<Self, String> {
+        let show = |c: char| format!("U+{:04X}", c as u32);
+        let mut rules = vec![];
+        for (range, font) in map {
+            let (first, last) = range.split_once('-').unwrap_or((&range, &range));
+            let rule = code_point(first).zip(code_point(last)).filter(|(a, b)| {
+                // No text contains surrogates, so such a range is a mistake.
+                a <= b && (*b <= '\u{d7ff}' || *a >= '\u{e000}')
+            });
+            match rule {
+                Some((a, b)) if !font.trim().is_empty() => rules.push((a, b, font.trim().into())),
+                _ => return Err(format!("font.codepoint_map \"{range}\"")),
+            }
+        }
+        rules.sort_unstable();
+        for pair in rules.windows(2) {
+            let [(a, b, _), (c, d, _)] = pair else {
+                continue;
+            };
+            if c <= b {
+                let [a, b, c, d] = [a, b, c, d].map(|c| show(*c));
+                return Err(format!("font.codepoint_map {a}-{b} / {c}-{d}"));
+            }
+        }
+        Ok(Self(rules))
+    }
+}
+/// `U+` and up to six hexadecimal digits.
+fn code_point(s: &str) -> Option<char> {
+    let hex = s.strip_prefix("U+")?;
+    if !(1..=6).contains(&hex.len()) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    char::from_u32(u32::from_str_radix(hex, 16).ok()?)
+}
 model!(Font {
     family: Option<String>,
     size: f32,
@@ -76,6 +128,7 @@ model!(Font {
     line_height: f32,
     ligatures: bool,
     cjk_locale: String,
+    codepoint_map: CodepointMap,
     fallback: Vec<String>
 });
 impl Font {
@@ -701,6 +754,85 @@ fn letter_spacing_is_an_optional_bounded_integer() {
     }
     for bad in ["-5", "9", "0.25", "'1'", "false"] {
         assert!(Config::parse(&format!("[font]\nletter_spacing={bad}")).is_err());
+    }
+}
+#[test]
+fn code_points_choose_fonts_by_range() {
+    let c = Config::parse(
+        r#"[font.codepoint_map]
+        "U+4E00-U+9FFF" = " Han "
+        "U+A000" = "Yi"
+        "U+3d" = "Equals"
+        "U+E000-U+10FFFF" = "Rest"
+        "U+0-U+1F" = "Control""#,
+    )
+    .unwrap();
+    let map = &c.font.codepoint_map;
+    for (c, font) in [
+        ('\0', Some("Control")),
+        ('\u{1f}', Some("Control")),
+        (' ', None),
+        ('<', None),
+        ('=', Some("Equals")),
+        ('>', None),
+        ('\u{4dff}', None),
+        ('\u{4e00}', Some("Han")),
+        ('\u{9fff}', Some("Han")),
+        ('\u{a000}', Some("Yi")),
+        ('\u{a001}', None),
+        ('\u{d7ff}', None),
+        ('\u{e000}', Some("Rest")),
+        (char::MAX, Some("Rest")),
+    ] {
+        assert_eq!(map.font(c), font, "{c:?}");
+    }
+    assert!(map.has_ascii());
+    let han = Config::parse("[font.codepoint_map]\n'U+4E00-U+9FFF'='Han'").unwrap();
+    assert!(!han.font.codepoint_map.has_ascii());
+    let none = Config::parse("").unwrap().font.codepoint_map;
+    assert_eq!(none, CodepointMap::default());
+    assert!(!none.has_ascii() && none.font('A').is_none());
+}
+#[test]
+fn unclear_code_point_rules_are_rejected_by_name() {
+    for bad in [
+        "U+9FFF-U+4E00",
+        "U+110000",
+        "U+0-U+110000",
+        "U+D800",
+        "U+DFFF",
+        "U+D7FF-U+E000",
+        "U+",
+        "U++41",
+        "U+0000041",
+        "4E00",
+        "u+4E00",
+        "U+4E00-9FFF",
+        "U+4E00-",
+        "U+4E00 - U+9FFF",
+        "U+1-U+2-U+3",
+        "",
+    ] {
+        let e = Config::parse(&format!("[font.codepoint_map]\n'{bad}'='A'")).unwrap_err();
+        assert!(e.contains(&format!("font.codepoint_map \"{bad}\"")), "{e}");
+    }
+    for bad in ["'U+41'=''", "'U+41'=' '", "'U+41'=1", "'U+41'=['A']"] {
+        assert!(Config::parse(&format!("[font.codepoint_map]\n{bad}")).is_err());
+    }
+    // Neither the order in the file nor an equal font makes an overlap clear.
+    for (a, b) in [
+        ("U+41-U+5A", "U+5A-U+60"),
+        ("U+5A-U+60", "U+41-U+5A"),
+        ("U+41-U+5A", "U+50"),
+        ("U+41-U+5A", "U+41-U+42"),
+        ("U+e9", "U+00E9"),
+    ] {
+        let toml = format!("[font.codepoint_map]\n'{a}'='A'\n'{b}'='A'");
+        let e = Config::parse(&toml).unwrap_err();
+        assert!(
+            e.contains("font.codepoint_map U+") && e.contains(" / U+"),
+            "{e}"
+        );
     }
 }
 #[test]

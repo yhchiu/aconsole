@@ -75,6 +75,15 @@ cjk_locale = "auto"
   | `ko-KR` | Malgun Gothic, Noto Sans CJK KR, Noto Sans KR |
 
   Bopomofo, kana, and Hangul always try the fonts for Taiwan, Japan, and Korea first. On Debian, install `fonts-noto-cjk`. If you use the Traditional Chinese interface on an English system, set `"zh-TW"` to keep Traditional Chinese shapes.
+- To choose a font for certain characters only, such as icons, add a table to the config file. It takes a single code point or a range, and is tried before all other fonts:
+
+  ~~~toml
+  [font.codepoint_map]
+  "U+E000-U+F8FF" = "Symbols Nerd Font Mono"
+  "U+2192" = "DejaVu Sans Mono"
+  ~~~
+
+  The first code point decides for a character with combining marks. If the font is not installed or lacks the character, the normal order applies. The column width and row height do not change, so a wider glyph is clipped to its columns. Ranges that overlap, run backward, or include surrogates are errors. The settings window does not show these rules, but keeps them when it saves.
 - The built-in NL edition has no programming ligatures. To use them, choose a font that has them and turn on `font.ligatures`. Only some symbol pairs are supported at present.
 
 To see which font draws each character, run `aconsole --explain-font` with the text. It uses your settings and the same rules as the terminal for regular weight, prints one line per character, and opens no window:
