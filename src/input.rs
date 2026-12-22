@@ -32,6 +32,34 @@ pub fn ctrl_copy_paste(k: &str, m: Mods) -> Option<&'static str> {
         None
     }
 }
+
+// Winit's text includes the layout and Shift. Only fall back to the physical
+// key for events without text, never for composed or non-ASCII input.
+fn control_byte(key: &str, text: &str) -> Option<u8> {
+    let byte = match text.as_bytes() {
+        [ch] => *ch,
+        [] => match key.as_bytes() {
+            b"space" => b' ',
+            b"slash" => b'/',
+            [ch] if ch.is_ascii_alphabetic() => *ch,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(match byte {
+        b'a'..=b'z' | b'A'..=b'Z' => byte & 31,
+        b' ' | b'2' | b'@' | b'`' => 0,
+        b'3' | b'[' | b'{' => 0x1b,
+        b'4' | b'\\' | b'|' => 0x1c,
+        b'5' | b']' | b'}' => 0x1d,
+        b'6' | b'^' | b'~' => 0x1e,
+        b'7' | b'_' => 0x1f,
+        b'/' if key != "numpaddivide" => 0x1f,
+        b'8' => 0x7f,
+        _ => return None,
+    })
+}
+
 pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
     let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
     // Screen and tmux expect literal digits after their prefixes. Less
@@ -54,6 +82,24 @@ pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
         };
         return format!("\x1bO{ch}");
     }
+    // With Num Lock off, reuse the navigation keys' modifier and cursor modes.
+    let k = if text.is_empty() {
+        match k {
+            "numpad0" => "insert",
+            "numpad1" => "end",
+            "numpad2" => "down",
+            "numpad3" => "pagedown",
+            "numpad4" => "left",
+            "numpad6" => "right",
+            "numpad7" => "home",
+            "numpad8" => "up",
+            "numpad9" => "pageup",
+            "numpaddecimal" => "delete",
+            _ => k,
+        }
+    } else {
+        k
+    };
     if let Some(i) = [
         "up", "down", "right", "left", "home", "end", "f1", "f2", "f3", "f4",
     ]
@@ -82,21 +128,22 @@ pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
             format!("\x1b[{n};{modifier}~")
         };
     }
-    let mut out = match k {
+    let text = match k {
         "escape" => "\x1b",
         "tab" if m.shift_key() => "\x1b[Z",
         "tab" => "\t",
         "enter" | "numpadenter" => "\r",
+        "backspace" if m.control_key() => "\x08",
         "backspace" => "\x7f",
-        "space" if m.control_key() => "\0",
-        // Ctrl+/ shares Ctrl+_'s byte. Other layouts can put a different character here.
-        "slash" if m.control_key() && matches!(text, "/" | "") => "\x1f",
         _ => text,
-    }
-    .to_owned();
-    if m.control_key() && k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic() {
-        out = ((k.as_bytes()[0] & 31) as char).into()
-    }
+    };
+    let mut out = if m.control_key()
+        && let Some(byte) = control_byte(k, text)
+    {
+        String::from(char::from(byte))
+    } else {
+        text.to_owned()
+    };
     if m.alt_key() && !out.is_empty() {
         out.insert(0, '\x1b')
     }
@@ -122,6 +169,137 @@ fn modes() {
     assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::SHIFT), None);
     assert_eq!(ctrl_copy_paste("c", Mods::CONTROL | Mods::ALT), None);
     assert_eq!(ctrl_copy_paste("x", Mods::CONTROL), None);
+}
+
+#[test]
+fn legacy_ctrl_printable_ascii() {
+    // Check both levels of a US keyboard, including punctuation that stays printable.
+    let check = |key: &str, plain: char, shifted: char, ctrl: u8, ctrl_shift: u8| {
+        for (shift, ch, byte) in [
+            (Mods::empty(), plain, ctrl),
+            (Mods::SHIFT, shifted, ctrl_shift),
+        ] {
+            let text = ch.to_string();
+            for (alt, prefix) in [(Mods::empty(), ""), (Mods::ALT, "\x1b")] {
+                let mods = shift | alt;
+                let mode = TermMode::empty();
+                assert_eq!(encode(key, &text, mods, mode), format!("{prefix}{ch}"));
+                assert_eq!(
+                    encode(key, &text, mods | Mods::CONTROL, mode),
+                    format!("{prefix}{}", char::from(byte)),
+                    "Ctrl with {ch:?} on {key}"
+                );
+            }
+        }
+    };
+    for (byte, ch) in (1..=26).zip('a'..='z') {
+        check(&ch.to_string(), ch, ch.to_ascii_uppercase(), byte, byte);
+    }
+    for (key, plain, shifted, ctrl, ctrl_shift) in [
+        ("0", '0', ')', b'0', b')'),
+        ("1", '1', '!', b'1', b'!'),
+        ("2", '2', '@', 0, 0),
+        ("3", '3', '#', 27, b'#'),
+        ("4", '4', '$', 28, b'$'),
+        ("5", '5', '%', 29, b'%'),
+        ("6", '6', '^', 30, 30),
+        ("7", '7', '&', 31, b'&'),
+        ("8", '8', '*', 127, b'*'),
+        ("9", '9', '(', b'9', b'('),
+        ("space", ' ', ' ', 0, 0),
+        ("backquote", '`', '~', 0, 30),
+        ("minus", '-', '_', b'-', 31),
+        ("equal", '=', '+', b'=', b'+'),
+        ("bracketleft", '[', '{', 27, 27),
+        ("bracketright", ']', '}', 29, 29),
+        ("backslash", '\\', '|', 28, 28),
+        ("semicolon", ';', ':', b';', b':'),
+        ("quote", '\'', '"', b'\'', b'"'),
+        ("comma", ',', '<', b',', b'<'),
+        ("period", '.', '>', b'.', b'>'),
+        ("slash", '/', '?', 31, b'?'),
+    ] {
+        check(key, plain, shifted, ctrl, ctrl_shift);
+    }
+}
+
+#[test]
+fn legacy_ctrl_follows_layout_text() {
+    for (key, text, mods, expected) in [
+        ("q", "a", Mods::CONTROL, "\x01"),
+        ("y", "Z", Mods::CONTROL, "\x1a"),
+        ("m", ",", Mods::CONTROL, ","),
+        ("7", "/", Mods::CONTROL | Mods::SHIFT, "\x1f"),
+        ("2", "é", Mods::CONTROL, "é"),
+        ("q", "й", Mods::CONTROL, "й"),
+        ("a", "a\u{301}", Mods::CONTROL, "a\u{301}"),
+        ("q", "@", Mods::empty(), "@"), // AltGr on a German layout
+        ("c", "", Mods::CONTROL, "\x03"),
+        ("space", "", Mods::CONTROL, "\0"),
+        ("backspace", "", Mods::CONTROL, "\x08"),
+        ("backspace", "", Mods::empty(), "\x7f"),
+        ("tab", "", Mods::CONTROL | Mods::SHIFT, "\x1b[Z"),
+        ("enter", "", Mods::CONTROL, "\r"),
+        ("escape", "", Mods::CONTROL, "\x1b"),
+    ] {
+        for (alt, prefix) in [(Mods::empty(), ""), (Mods::ALT, "\x1b")] {
+            assert_eq!(
+                encode(key, text, mods | alt, TermMode::empty()),
+                format!("{prefix}{expected}"),
+                "{key} with {text:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_ctrl_keypad_navigation_and_operators() {
+    for mods in [
+        Mods::empty(),
+        Mods::CONTROL,
+        Mods::SHIFT | Mods::CONTROL,
+        Mods::ALT | Mods::CONTROL,
+    ] {
+        for (key, nav, ss3) in [
+            ("numpad0", "insert", "p"),
+            ("numpad1", "end", "q"),
+            ("numpad2", "down", "r"),
+            ("numpad3", "pagedown", "s"),
+            ("numpad4", "left", "t"),
+            ("numpad6", "right", "v"),
+            ("numpad7", "home", "w"),
+            ("numpad8", "up", "x"),
+            ("numpad9", "pageup", "y"),
+            ("numpaddecimal", "delete", "n"),
+        ] {
+            for mode in [TermMode::empty(), TermMode::APP_CURSOR] {
+                assert_eq!(encode(key, "", mods, mode), encode(nav, "", mods, mode));
+            }
+            assert_eq!(
+                encode(key, "", mods, TermMode::APP_KEYPAD),
+                format!("\x1bO{ss3}")
+            );
+        }
+        assert_eq!(encode("numpad5", "", mods, TermMode::empty()), "");
+        assert_eq!(encode("numpad5", "", mods, TermMode::APP_KEYPAD), "\x1bOu");
+        for (key, text, ss3) in [
+            ("numpaddivide", "/", "o"),
+            ("numpadmultiply", "*", "j"),
+            ("numpadadd", "+", "k"),
+            ("numpadsubtract", "-", "m"),
+            ("numpaddecimal", ".", "n"),
+        ] {
+            let prefix = if mods.alt_key() { "\x1b" } else { "" };
+            assert_eq!(
+                encode(key, text, mods, TermMode::empty()),
+                format!("{prefix}{text}")
+            );
+            assert_eq!(
+                encode(key, text, mods, TermMode::APP_KEYPAD),
+                format!("\x1bO{ss3}")
+            );
+        }
+    }
 }
 
 #[test]
@@ -159,7 +337,12 @@ fn numpad_digits_match_the_number_row_when_num_lock_produces_text() {
         let key = format!("numpad{digit}");
         let text = digit.to_string();
         for mode in [TermMode::empty(), TermMode::APP_KEYPAD] {
-            for mods in [Mods::empty(), Mods::CONTROL, Mods::ALT] {
+            for mods in [
+                Mods::empty(),
+                Mods::CONTROL,
+                Mods::ALT,
+                Mods::CONTROL | Mods::ALT,
+            ] {
                 assert_eq!(
                     encode(&key, &text, mods, mode),
                     encode(&text, &text, mods, mode)

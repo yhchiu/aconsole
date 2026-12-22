@@ -274,6 +274,8 @@ aconsole --profile dev -e git status --short
 
 `[keys]` 的每個動作可以寫一組按鍵，或用清單寫多組，例如 `copy = ["Ctrl+Shift+C", "Ctrl+Insert"]`，選單顯示清單裡的第一組。按鍵依實體位置比對，以美式鍵盤的位置命名，可用的鍵包括字母、數字、F1 到 F12、方向鍵、Tab、PageUp、PageDown、Home、End、Insert、Equal、Minus、Comma、NumpadAdd 和 NumpadSubtract。第 11 到 19 頁預設不綁按鍵，因為 Alt+Shift+數字是 shell 和編輯器常用的鍵，需要時可在 `[keys.select_tab]` 自行指定。
 
+送往前景程式的 Ctrl 組合依鍵盤配置和 Shift 產生的字元編碼。例如 Ctrl+/ 和 Ctrl+7 都送出 `0x1F`，Ctrl+2 與 Ctrl+空白都送出 `0x00`。本機快捷鍵優先。美式鍵盤的 Ctrl+Shift+2 預設複製 ANSI，按 Ctrl+Shift+F12 開啟直通後才會送出 Ctrl+@。詳見[控制碼對照表](docs/plans/20261222_control_keys/map.md)。
+
 | 操作 | 預設方式 |
 |---|---|
 | 開啟 Profile | 右鍵點分頁列上的 + |

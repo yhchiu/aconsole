@@ -1960,6 +1960,40 @@ mod input_tests {
     }
 
     #[test]
+    fn legacy_ctrl_bindings_and_passthrough_reach_the_pty_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.c.bindings.insert("ctrl+3".into(), "zoom_in".into());
+        let size = app.c.font.size;
+        app.mods = Mods::CONTROL;
+        app.key("3", "3");
+        assert!(app.c.font.size > size);
+        app.key("0", "0");
+        assert_eq!(app.c.font.size, size);
+        app.key("2", "2");
+        app.mods |= Mods::SHIFT;
+        app.key("2", "@"); // Default copy_ansi binding consumes the key.
+        app.key("f12", "");
+        assert!(app.active().pass);
+        app.key("2", "@");
+        app.key("3", "#");
+        app.mods = Mods::CONTROL;
+        app.key("3", "3");
+        app.key("0", "0");
+        app.key("bracketleft", "[");
+        app.key("backspace", "");
+        app.key("numpad2", "");
+        app.mods |= Mods::ALT;
+        app.key("7", "7");
+        app.mods = Mods::CONTROL | Mods::SHIFT;
+        app.key("f12", "");
+        assert!(!app.active().pass);
+        app.mods = Mods::empty();
+        app.key("x", "x");
+        received(&dir, b"\0\0#\x1b0\x1b\x08\x1b[1;5B\x1b\x1fx");
+    }
+
+    #[test]
     fn ctrl_slash_reaches_the_pty_once_per_press() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = receiver(&dir);
