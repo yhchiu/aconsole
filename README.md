@@ -304,6 +304,8 @@ Windows 啟動時依 pixels 的規則選介面卡，若選到 Dx12 軟體裝置�
 
 ## 測試
 
+先依[測試與畫面驗證指南](docs/testing.md)選擇測程。修改介面時，在執行中的程式核對畫面和操作結果。指南提供可重跑的選單擷取範例、滑鼠拖選案例及驗證紀錄格式。各功能的預期結果見[驗收計畫](docs/plans/20261215_aconsole/acceptance.md)。
+
 從 Linux 驅動可還原的 Windows 和 Linux 客體，請參閱[遠端 KVM 測試](tools/vm/README.md)。可先在本機執行以下指令，檢查工具及列出完整測程，不會連線至遠端。
 
 ~~~sh
@@ -329,10 +331,11 @@ cargo build --locked --release
 
 最後一項依[驗收計畫 COPY-01](docs/plans/20261215_aconsole/acceptance.md)測試三種 shell 在 40、80、120 欄的選取及複製。請使用獨立、已解鎖的 Windows 測試桌面，顯示縮放設為 100%，使用英文鍵盤，保留至少 1280×800 的畫面。腳本會移動滑鼠、送出按鍵並覆寫系統剪貼簿。可用 `-App` 指定其他位置的 release 執行檔。
 
-先建置 release 版，再使用專用的 Xvfb 顯示器執行合成測試。需要 Python 3.11 或更新版本、xauth、xvfb、xdotool 和 xclip。測試會送出鍵盤事件並覆寫該顯示器的剪貼簿。
+先以 `sh tools/build.sh release` 建置，再使用專用的 Xvfb 顯示器執行合成測試。需要 Python 3.11 或更新版本、xauth、xvfb、xdotool 和 xclip。字型及像素測試另需 fonts-noto-cjk 和 Mesa 軟體 OpenGL。測試會送出鍵盤事件並覆寫該顯示器的剪貼簿。在 Wayland 桌面執行下列 X11 測試時，先在測試用的子 shell 內取消設定 `WAYLAND_DISPLAY` 和 `WAYLAND_SOCKET`。
 
 ~~~sh
 xvfb-run -a cargo test --locked --bin aconsole -- --ignored
+ACONSOLE_TEST_BINARY="$PWD/target/release/aconsole" xvfb-run -a cargo test --locked --test legacy_gl -- --ignored
 xvfb-run -a python3 tools/smoke.py
 xvfb-run -a python3 tools/settings.py
 xvfb-run -a -s "-screen 0 1600x1100x24" python3 tools/bench.py

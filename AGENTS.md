@@ -45,6 +45,13 @@
 - At each milestone and before every stable release, run the full benchmark on Linux and Windows. Review outstanding regressions against both baselines.
 - Before every stable release and for architectural changes, run the long-term stability tests in section 4.
 
+## Verify visible changes and interactions
+
+- Follow [the testing guide](docs/testing.md) for changes to appearance or interaction. Exercise the affected path in the running application on each affected desktop. Use an isolated display and synthetic data.
+- Inspect the rendered result on screen, in a fresh capture, or through pixel readback. Check the effect of the same action independently through focus, clipboard contents, PTY input, saved settings, or another observable result. Include cancellation and relevant boundary cases.
+- Record the build, environment, steps, expected and observed results, and evidence for each check in the plan's `verification.md`. Mark untested platforms and inconclusive checks explicitly. A build, unit test, or internal state check alone cannot establish desktop acceptance.
+- Update the affected behavior spec and acceptance cases when the intended behavior changes. Keep raw captures and logs outside Git.
+
 ## Run benchmarks safely
 
 - Use only authorized hosts. Point `$LAB` to a config outside the repository. Keep base images read-only.
