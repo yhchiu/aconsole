@@ -6,8 +6,8 @@ Download a release from [GitHub Releases](https://github.com/yhchiu/aconsole/rel
 
 | Platform | File | Requirements |
 |---|---|---|
-| Windows | `aconsole-windows-x86_64.zip` | x86-64. Tested on Windows 11 |
-| Linux | `aconsole-linux-x86_64.tar.gz` | x86-64, glibc 2.28 or later, an X11 or Wayland desktop. Tested on Debian 10 to 13 |
+| Windows | `aconsole-VERSION-windows-x86_64.zip` | x86-64. Tested on Windows 11 |
+| Linux | `aconsole-VERSION-linux-x86_64.tar.gz` | x86-64, glibc 2.28 or later, an X11 or Wayland desktop. Tested on Debian 10 to 13 |
 
 ## Verify the download
 
@@ -20,7 +20,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 On Windows, run this in PowerShell and compare the result with the value in `SHA256SUMS`.
 
 ~~~powershell
-Get-FileHash .\aconsole-windows-x86_64.zip
+Get-FileHash .\aconsole-*-windows-x86_64.zip
 ~~~
 
 ## Windows
@@ -33,7 +33,7 @@ The archive has no top-level directory, so create one before extracting.
 
 ~~~sh
 mkdir aconsole
-tar -xzf aconsole-linux-x86_64.tar.gz -C aconsole
+tar -xzf aconsole-*-linux-x86_64.tar.gz -C aconsole
 ./aconsole/aconsole
 ~~~
 

@@ -6,8 +6,8 @@
 
 | 平台 | 檔案 | 需求 |
 |---|---|---|
-| Windows | `aconsole-windows-x86_64.zip` | x86-64。以 Windows 11 測試 |
-| Linux | `aconsole-linux-x86_64.tar.gz` | x86-64，glibc 2.28 以上，X11 或 Wayland 桌面。以 Debian 10 至 13 測試 |
+| Windows | `aconsole-VERSION-windows-x86_64.zip` | x86-64。以 Windows 11 測試 |
+| Linux | `aconsole-VERSION-linux-x86_64.tar.gz` | x86-64，glibc 2.28 以上，X11 或 Wayland 桌面。以 Debian 10 至 13 測試 |
 
 ## 核對下載檔案
 
@@ -20,7 +20,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 在 Windows PowerShell 執行以下指令，再與 `SHA256SUMS` 中的數值比對。
 
 ~~~powershell
-Get-FileHash .\aconsole-windows-x86_64.zip
+Get-FileHash .\aconsole-*-windows-x86_64.zip
 ~~~
 
 ## Windows
@@ -33,7 +33,7 @@ Get-FileHash .\aconsole-windows-x86_64.zip
 
 ~~~sh
 mkdir aconsole
-tar -xzf aconsole-linux-x86_64.tar.gz -C aconsole
+tar -xzf aconsole-*-linux-x86_64.tar.gz -C aconsole
 ./aconsole/aconsole
 ~~~
 

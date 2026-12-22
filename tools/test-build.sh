@@ -35,13 +35,28 @@ for mode in linux package-linux; do
     grep -qxF '1 0 zigbuild --locked --release --target x86_64-unknown-linux-gnu.2.28' calls
 done
 
+# The manifest is the only version source. A tag must repeat it exactly.
+version=$(sh "$repo/tools/version.sh")
+test "$(sh "$repo/tools/version.sh" "v$version")" = "$version"
+for tag in "$version" "v$version-rc.1" "v$version.0" v0.0.0 "V$version" ''; do
+    if sh "$repo/tools/version.sh" "$tag" 2>/dev/null; then exit 1; fi
+done
+mkdir -p manifest/tools
+cp "$repo/tools/version.sh" manifest/tools/
+for invalid in 1.2 1.2.3-beta.1 01.2.3 1.2.65536 '1.2.3 '; do
+    printf '[package]\nversion = "%s"\n' "$invalid" >manifest/Cargo.toml
+    if sh manifest/tools/version.sh 2>/dev/null; then exit 1; fi
+done
+printf '[package]\nversion = "10.20.30"\n' >manifest/Cargo.toml
+test "$(sh manifest/tools/version.sh v10.20.30)" = 10.20.30
+
 # Exercise packaging from outside the repository with an isolated Cargo target.
 export CARGO_TARGET_DIR="$work/output with spaces"
 bin="$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/aconsole.exe"
 dist="$CARGO_TARGET_DIR/dist"
-archive=aconsole-windows-x86_64.zip
+archive="aconsole-$version-windows-x86_64.zip"
 mkdir -p "$(dirname "$bin")" "$dist"
-python3 - "$bin" "$repo/assets/icon/aconsole.ico" <<'PY'
+python3 - "$bin" "$repo/assets/icon/aconsole.ico" "$version" <<'PY'
 from pathlib import Path
 import struct
 import sys
@@ -56,10 +71,15 @@ struct.pack_into("<H", image, 128 + 24 + 68, 2)
 icon = Path(sys.argv[2]).read_bytes()
 count = struct.unpack_from("<H", icon, 4)[0]
 image.extend(icon[6 + 16 * count:])
+for key in ("FileVersion", "ProductVersion"):
+    image.extend(f"{key}\0\0{sys.argv[3]}\0".encode("utf-16-le"))
 Path(sys.argv[1]).write_bytes(image)
 PY
-(cd "$dist" && echo linux >aconsole && sha256sum aconsole >SHA256SUMS)
+other="aconsole-$version-linux-x86_64.tar.gz"
+stale=aconsole-0.0.1-windows-x86_64.zip
+(cd "$dist" && echo linux >"$other" && echo old >"$stale" && sha256sum "$other" "$stale" >SHA256SUMS)
 "$build" package-windows >calls
+test ! -e "$dist/$stale"
 grep -qxF '1 0 build --locked --release --target x86_64-pc-windows-gnu' calls
 printf 'second build' >>"$bin"
 "$build" package-windows >/dev/null
@@ -85,7 +105,7 @@ with ZipFile(archive) as package:
     for name in files:
         assert package.read(name) == (repo / name).read_bytes()
 PY
-(cd "$dist" && sha256sum aconsole "$archive" | sort >expected-sums && sort SHA256SUMS | cmp expected-sums -)
+(cd "$dist" && sha256sum "$other" "$archive" | sort >"$work/expected-sums" && sort SHA256SUMS | cmp "$work/expected-sums" -)
 cp "$dist/SHA256SUMS" expected
 status=0
 FAIL_AT=build "$build" package-windows >/dev/null || status=$?
@@ -96,9 +116,50 @@ truncate -s 512 "$bin"
 if "$build" package-windows >/dev/null 2>&1; then exit 1; fi
 cmp expected "$dist/SHA256SUMS"
 cp "$work/with-icon.exe" "$bin"
+# Reject an executable left over from another version.
+python3 - "$bin" "$version" <<'PY'
+from pathlib import Path
+import sys
+
+exe = Path(sys.argv[1])
+exe.write_bytes(exe.read_bytes().replace(sys.argv[2].encode("utf-16-le"), "9.9.9".encode("utf-16-le")))
+PY
+if "$build" package-windows >/dev/null 2>&1; then exit 1; fi
+cmp expected "$dist/SHA256SUMS"
+cp "$work/with-icon.exe" "$bin"
 # The console subsystem must not replace the last good GUI package.
 printf '\003' | dd of="$bin" bs=1 seek=$((128 + 24 + 68)) conv=notrunc 2>/dev/null
 if "$build" package-windows >/dev/null 2>&1; then exit 1; fi
+cmp expected "$dist/SHA256SUMS"
+(cd "$dist" && sha256sum -c SHA256SUMS)
+
+# A script stands in for the Linux executable, so replace the ELF inspection too.
+bin="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/aconsole"
+archive="aconsole-$version-linux-x86_64.tar.gz"
+mkdir -p "$(dirname "$bin")"
+printf '#!/bin/sh\necho "aconsole %s"\n' "$version" >"$bin"
+chmod +x "$bin"
+cat >"$work/readelf" <<'STUB'
+#!/bin/sh
+cat <<'ELF'
+  Class:                             ELF64
+  Machine:                           Advanced Micro Devices X86-64
+      [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+  0x0010:   Name: GLIBC_2.28  Flags: none  Version: 2
+ELF
+STUB
+chmod +x "$work/readelf"
+(cd "$dist" && echo old >aconsole-0.0.1-linux-x86_64.tar.gz)
+"$build" package-linux >/dev/null
+test ! -e "$dist/aconsole-0.0.1-linux-x86_64.tar.gz"
+tar -xzf "$dist/$archive" -O aconsole | cmp "$bin" -
+# The Windows download from the same version keeps its checksum.
+test "$(awk '{ print $2 }' "$dist/SHA256SUMS" | sort)" = "$archive
+aconsole-$version-windows-x86_64.zip"
+cp "$dist/SHA256SUMS" expected
+echo 'echo "aconsole 9.9.9"' >"$bin"
+if "$build" package-linux >/dev/null 2>&1; then exit 1; fi
 cmp expected "$dist/SHA256SUMS"
 (cd "$dist" && sha256sum -c SHA256SUMS)
 

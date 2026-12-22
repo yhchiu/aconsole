@@ -11,8 +11,7 @@ dist="${CARGO_TARGET_DIR:-target}/dist"
 (cd "$dist" && sha256sum -c --ignore-missing SHA256SUMS)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-tar -xzf "$dist/aconsole-linux-x86_64.tar.gz" -C "$work" aconsole
-cmp "$dist/aconsole" "$work/aconsole"
+tar -xzf "$dist/aconsole-$(sh tools/version.sh)-linux-x86_64.tar.gz" -C "$work" aconsole
 docker build --build-arg suite="$suite" -t "aconsole-test:$suite" - <tools/compat/Dockerfile
 timeout 150 docker run --rm --network none \
     -v "$PWD/tools:/tools:ro" -v "$work/aconsole:/aconsole:ro" \

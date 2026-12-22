@@ -5,10 +5,12 @@ cd "$(dirname "$0")/../.."
 dist="${CARGO_TARGET_DIR:-target}/dist"
 (cd "$dist" && sha256sum -c --ignore-missing SHA256SUMS)
 docker build -t aconsole-test:kernel419 - <tools/compat/kernel.Dockerfile
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+log="$work/log"
+tar -xzf "$dist/aconsole-$(sh tools/version.sh)-linux-x86_64.tar.gz" -C "$work" aconsole
 timeout 320 docker run --rm --network none \
-    -v "$(realpath "$dist")/aconsole:/aconsole:ro" \
+    -v "$work/aconsole:/aconsole:ro" \
     -v "$PWD/tools/compat/guest-init.sh:/init:ro" \
     aconsole-test:kernel419 sh -ec '
         cd /

@@ -26,12 +26,12 @@ aconsole 仍在開發中。
 
 從 [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest) 下載最新版本。
 
-- **Windows（x64）**　解壓 `aconsole-windows-x86_64.zip`，執行 `aconsole.exe`。
-- **Linux（x86-64，glibc 2.28 以上）**　解壓 `aconsole-linux-x86_64.tar.gz`，執行 `aconsole`。
+- **Windows（x64）**　解壓 `aconsole-VERSION-windows-x86_64.zip`，執行 `aconsole.exe`。
+- **Linux（x86-64，glibc 2.28 以上）**　解壓 `aconsole-VERSION-linux-x86_64.tar.gz`，執行 `aconsole`。
 
   ~~~sh
   mkdir aconsole
-  tar -xzf aconsole-linux-x86_64.tar.gz -C aconsole
+  tar -xzf aconsole-*-linux-x86_64.tar.gz -C aconsole
   ./aconsole/aconsole
   ~~~
 

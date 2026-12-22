@@ -26,12 +26,12 @@ aconsole is under active development.
 
 Download the latest version from [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest).
 
-- **Windows (x64)**: extract `aconsole-windows-x86_64.zip` and run `aconsole.exe`.
-- **Linux (x86-64, glibc 2.28 or later)**: extract `aconsole-linux-x86_64.tar.gz` and run `aconsole`.
+- **Windows (x64)**: extract `aconsole-VERSION-windows-x86_64.zip` and run `aconsole.exe`.
+- **Linux (x86-64, glibc 2.28 or later)**: extract `aconsole-VERSION-linux-x86_64.tar.gz` and run `aconsole`.
 
   ~~~sh
   mkdir aconsole
-  tar -xzf aconsole-linux-x86_64.tar.gz -C aconsole
+  tar -xzf aconsole-*-linux-x86_64.tar.gz -C aconsole
   ./aconsole/aconsole
   ~~~
 

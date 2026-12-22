@@ -2,20 +2,30 @@
 # Build and verify the Windows GUI release before replacing the previous ZIP.
 set -eu
 cd "$(dirname "$0")/.."
+version=$(sh tools/version.sh)
 sh tools/build.sh windows
 target=${CARGO_TARGET_DIR:-target}
 bin="$target/x86_64-pc-windows-gnu/release/aconsole.exe"
 dist="$target/dist"
-archive=aconsole-windows-x86_64.zip
+archive="aconsole-$version-windows-x86_64.zip"
 mkdir -p "$dist"
 stage=$(mktemp -d "$dist/.package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-python3 - "$bin" "$stage/$archive" <<'PY'
+python3 - "$version" "$bin" "$stage/$archive" <<'PY'
 from pathlib import Path
 from struct import unpack_from
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
+
+
+def check_version(data):
+    # windres stores the version strings from build.rs as UTF-16 pairs of key and value.
+    for key in ("FileVersion", "ProductVersion"):
+        start = data.find(f"{key}\0".encode("utf-16-le"))
+        value = data[start + 2 * len(key):start + 2 * len(key) + 64].decode("utf-16-le", "replace")
+        if start < 0 or value.strip("\0").split("\0")[0] != version:
+            raise SystemExit(f"Expected {key} {version} in aconsole.exe")
 
 
 def check_gui(data, icon):
@@ -42,7 +52,8 @@ def check_gui(data, icon):
             raise SystemExit(f"Missing application icon frame {index} in aconsole.exe")
 
 
-exe, archive = map(Path, sys.argv[1:])
+version = sys.argv[1]
+exe, archive = map(Path, sys.argv[2:])
 icon = Path("assets/icon/aconsole.ico")
 paths = [
     Path("LICENSE"), Path("examples/aconsole.toml"), Path("assets/jetbrains-mono/OFL.txt"),
@@ -66,11 +77,7 @@ with ZipFile(archive) as package:
             raise SystemExit(f"ZIP verification failed for {name}")
         if name == "aconsole.exe":
             check_gui(data, icon.read_bytes())
+            check_version(data)
 PY
 
-(cd "$stage" && sha256sum "$archive") >"$stage/SHA256SUMS"
-if [ -f "$dist/SHA256SUMS" ]; then
-    awk -v archive="$archive" '$2 != archive' "$dist/SHA256SUMS" >>"$stage/SHA256SUMS"
-fi
-mv "$stage/$archive" "$stage/SHA256SUMS" "$dist/"
-(cd "$dist" && sha256sum -c --ignore-missing SHA256SUMS)
+sh tools/replace-dist.sh windows "$stage" "$archive"

@@ -34,18 +34,18 @@ cargo run --locked --release
 | Linux 開發測試 | `sh tools/build.sh dev` | `target/debug/aconsole` |
 | Linux 本機使用 | `sh tools/build.sh release` | `target/release/aconsole` |
 | Linux 跨版本部署 | `sh tools/build.sh linux` | `target/x86_64-unknown-linux-gnu/release/aconsole` |
-| Linux 建置並封裝 | `sh tools/build.sh package-linux` | `target/dist/aconsole-linux-x86_64.tar.gz` |
+| Linux 建置並封裝 | `sh tools/build.sh package-linux` | `target/dist/aconsole-VERSION-linux-x86_64.tar.gz` |
 | Windows x64 交叉編譯 | `sh tools/build.sh windows` | `target/x86_64-pc-windows-gnu/release/aconsole.exe` |
-| Windows x64 建置並封裝 | `sh tools/build.sh package-windows` | `target/dist/aconsole-windows-x86_64.zip` |
+| Windows x64 建置並封裝 | `sh tools/build.sh package-windows` | `target/dist/aconsole-VERSION-windows-x86_64.zip` |
 | 格式、Clippy 與測試 | `sh tools/build.sh check` | |
 
-若設定了 `CARGO_TARGET_DIR`，請將路徑開頭的 `target/` 換成該目錄。
+若設定了 `CARGO_TARGET_DIR`，請將路徑開頭的 `target/` 換成該目錄。`VERSION` 是 `Cargo.toml` 中的版號。封裝時會移除 `target/dist` 中同一平台的其他版本。
 
 開發版（`debug`）啟用除錯斷言，編譯較快。正式版（`release`）啟用最佳化，執行較快。兩種 Windows 版本都使用 GUI 子系統，從檔案總管開啟時只會看到 aconsole 視窗。
 
 ## Linux 發行包
 
-Debian 10 至 13 共用同一個動態連結的 x86-64 執行檔，最低 glibc 為 2.28。建置主機需要 Rust 1.94.0、C 編譯工具、pkg-config、`libwayland-dev`、binutils、GNU tar 及 Python venv。
+Debian 10 至 13 共用同一個動態連結的 x86-64 執行檔，最低 glibc 為 2.28。建置主機需要 Rust 1.94.0、C 編譯工具、pkg-config、`libwayland-dev`、binutils、GNU tar 及 Python 3.11 以上（含 venv）。
 
 ~~~sh
 python3 -m venv target/zig-tools
@@ -53,15 +53,15 @@ python3 -m venv target/zig-tools
 python -m pip install cargo-zigbuild==0.20.1 ziglang==0.14.1
 export PATH="$(python -c 'import ziglang; print(ziglang.__path__[0])'):$PATH"
 sh tools/package-linux.sh
-sh tools/test-linux-abi.sh target/dist/aconsole
+sh tools/test-linux-abi.sh target/x86_64-unknown-linux-gnu/release/aconsole
 (cd target/dist && sha256sum -c SHA256SUMS)
 ~~~
 
-腳本使用 [cargo-zigbuild 的 glibc 版本目標](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28`，產生 `target/dist/aconsole`、`aconsole-linux-x86_64.tar.gz` 和 `SHA256SUMS`。建置與解包後都會用 `readelf` 檢查架構、載入器、直接依賴和版本需求。若未來 Zig 連結遇到相容性問題，可用 Debian 10 建置環境或對應的 sysroot 重建，再通過相同的 ELF 與桌面檢查。
+腳本使用 [cargo-zigbuild 的 glibc 版本目標](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28`，將壓縮檔和 `SHA256SUMS` 寫入 `target/dist`。建置與解包後都會用 `readelf` 檢查架構、載入器、直接依賴和版本需求。若未來 Zig 連結遇到相容性問題，可用 Debian 10 建置環境或對應的 sysroot 重建，再通過相同的 ELF 與桌面檢查。
 
 ## Windows 發行包
 
-從 Linux 交叉編譯需要 Rust 的 `x86_64-pc-windows-gnu` 目標，以及包含 `x86_64-w64-mingw32-windres` 的 MinGW-w64。封裝另需 Python 3 和 GNU `sha256sum`。
+從 Linux 交叉編譯需要 Rust 的 `x86_64-pc-windows-gnu` 目標，以及包含 `x86_64-w64-mingw32-windres` 的 MinGW-w64。封裝另需 Python 3.11 以上和 GNU `sha256sum`。
 
 ~~~sh
 sh tools/build.sh package-windows
