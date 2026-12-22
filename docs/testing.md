@@ -87,14 +87,17 @@ sh tools/compat/kernel.sh
 
 ### Packages
 
-`tools/test-build.sh` checks the packaging scripts with stand-in executables. It needs Python 3.11 or later, dpkg-deb, NSIS, 7z, and desktop-file-validate. `tools/test-workflow.py` runs the shell steps of the release workflow with a stub `gh` and needs PyYAML.
+`tools/test-build.sh` checks the packaging scripts with stand-in executables. It needs Python 3.11 or later, dpkg-deb, rpmbuild, cpio, NSIS, 7z, and desktop-file-validate. `tools/test-workflow.py` runs the shell steps of the release workflow with a stub `gh` and needs PyYAML.
 
-The following tests use the files in `target/dist` and compare the installed executable with the portable one. `deb.sh` needs Docker and network access. In a clean container for each Debian release, it lets apt resolve the dependencies, upgrades from a simulated older version, starts the installed program on X11 and Wayland, and removes it.
+The following tests use the files in `target/dist` and compare the installed executable with the portable one. `deb.sh` and `rpm.sh` need Docker and network access. For each distribution, they let apt or dnf resolve the dependencies in a clean container, upgrade from a simulated older version, start the installed program on X11 and Wayland, and remove it. AlmaLinux 8 has no Weston package and AlmaLinux 10 has no X server, so those two cover only X11 or only Wayland.
 
 ~~~sh
 sh tools/check-release.sh
 for suite in buster bullseye bookworm trixie; do
     sh tools/compat/deb.sh "$suite" || exit 1
+done
+for image in fedora:45 almalinux:8 almalinux:9 almalinux:10; do
+    sh tools/compat/rpm.sh "$image" || exit 1
 done
 ~~~
 

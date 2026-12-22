@@ -33,6 +33,12 @@ aconsole 仍在開發中。
   sudo apt install ./aconsole-*-linux-amd64.deb
   ~~~
 
+- **Fedora、RHEL 8 以上及相容系統（x86-64）**
+
+  ~~~sh
+  sudo dnf install ./aconsole-*-linux-x86_64.rpm
+  ~~~
+
 - **其他 Linux（x86-64，glibc 2.28 以上）**　解壓 `aconsole-VERSION-linux-x86_64.tar.gz`，執行 `aconsole`。
 
   ~~~sh

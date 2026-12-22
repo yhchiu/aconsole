@@ -8,6 +8,7 @@
 |---|---|---|
 | Windows | `aconsole-VERSION-windows-x86_64-setup.exe`（安裝版）或 `aconsole-VERSION-windows-x86_64.zip`（免安裝版） | x86-64，Windows 10 1809 以上。以 Windows 11 測試 |
 | Debian | `aconsole-VERSION-linux-amd64.deb` | x86-64，X11 或 Wayland 桌面。以 Debian 10 至 13 測試 |
+| Fedora、RHEL 及相容系統 | `aconsole-VERSION-linux-x86_64.rpm` | x86-64，RHEL 8 以上，X11 或 Wayland 桌面。以 Fedora 45 和 AlmaLinux 8 至 10 測試 |
 | 其他 Linux | `aconsole-VERSION-linux-x86_64.tar.gz`（免安裝版） | x86-64，glibc 2.28 以上，X11 或 Wayland 桌面 |
 
 ## 核對下載檔案
@@ -43,6 +44,14 @@ sudo apt install ./aconsole-*-linux-amd64.deb
 ~~~
 
 apt 會安裝所需的函式庫，預設也會安裝軟體繪圖驅動和中日韓字型。安裝後可從應用程式選單開啟 aconsole。
+
+## RPM 套件
+
+~~~sh
+sudo dnf install ./aconsole-*-linux-x86_64.rpm
+~~~
+
+和 Debian 套件一樣，dnf 會一併安裝所需的函式庫、軟體繪圖驅動和中日韓字型。套件沒有簽章。在 Fedora 上，dnf 會顯示警告並繼續安裝，但 `rpm` 指令可能會拒絕，因此請使用 dnf 安裝。
 
 ## Linux 免安裝版
 
@@ -88,4 +97,5 @@ install -Dm644 assets/aconsole.desktop "$data/applications/aconsole.desktop"
 |---|---|---|
 | Windows 安裝程式 | 執行新版安裝程式，會沿用安裝目錄和捷徑選擇 | 「設定 → 應用程式」，或執行安裝目錄中的 `Uninstall.exe` |
 | Debian 套件 | 以相同指令安裝新的 `.deb` | `sudo apt remove aconsole` |
+| RPM 套件 | 以相同指令安裝新的 `.rpm` | `sudo dnf remove aconsole` |
 | 免安裝版 | 以新版執行檔取代舊檔 | 刪除執行檔，以及加入選單時複製的檔案 |

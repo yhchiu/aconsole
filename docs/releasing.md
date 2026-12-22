@@ -9,15 +9,16 @@ Pushing a tag such as `v1.2.3` publishes that version to [GitHub Releases](https
 | `aconsole-VERSION-windows-x86_64-setup.exe` | Per-user installer for Windows |
 | `aconsole-VERSION-windows-x86_64.zip` | Portable copy for Windows |
 | `aconsole-VERSION-linux-amd64.deb` | Debian package |
+| `aconsole-VERSION-linux-x86_64.rpm` | RPM for Fedora, RHEL, and compatible systems |
 | `aconsole-VERSION-linux-x86_64.tar.gz` | Portable copy for Linux |
-| `SHA256SUMS` | Checksums of the four files |
+| `SHA256SUMS` | Checksums of the five files |
 
 GitHub adds the source code of the tag, which includes the build scripts and `vendor/wgpu-hal` that the [license](licensing.md#distributing-executables) requires. The files are not code-signed, and the release notes say so.
 
 ## Publish a version
 
 1. Complete the checks that [AGENTS.md](../AGENTS.md) requires before a stable release.
-2. Set `version` in `Cargo.toml` and update the lockfile. This is the only place to change the version. The About page, `--version`, the Windows version resource, both installers, and the file names follow it. Only stable `X.Y.Z` versions are accepted.
+2. Set `version` in `Cargo.toml` and update the lockfile. This is the only place to change the version. The About page, `--version`, the Windows version resource, all packages, and the file names follow it. Only stable `X.Y.Z` versions are accepted.
 
    ~~~sh
    cargo update --workspace --offline
@@ -50,8 +51,8 @@ GitHub adds the source code of the tag, which includes the build scripts and `ve
 |---|---|
 | `version` | Stops before the build if a `v*` tag does not match `Cargo.toml` |
 | `checks` | Formatting, Clippy, tests, and desktop tests from [build.yml](../.github/workflows/build.yml) |
-| `package` | Builds each platform once and makes the portable copy and the installer from the same executable |
-| `linux`, `windows` | Install, upgrade, start, and remove the files from `package` |
+| `package` | Builds each platform once and makes the portable copy and the installable packages from the same executable |
+| `debian`, `rpm`, `windows` | Install, upgrade, start, and remove the files from `package` |
 | `publish` | Verifies the checksums and creates the release. Runs only for a pushed `v*` tag |
 
 ## If something fails

@@ -33,6 +33,12 @@ Download the latest version from [GitHub Releases](https://github.com/yhchiu/aco
   sudo apt install ./aconsole-*-linux-amd64.deb
   ~~~
 
+- **Fedora, RHEL 8 or later, and compatible systems (x86-64)**:
+
+  ~~~sh
+  sudo dnf install ./aconsole-*-linux-x86_64.rpm
+  ~~~
+
 - **Other Linux (x86-64, glibc 2.28 or later)**: extract `aconsole-VERSION-linux-x86_64.tar.gz` and run `aconsole`.
 
   ~~~sh

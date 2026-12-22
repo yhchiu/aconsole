@@ -20,4 +20,4 @@ aconsole 採用 [GNU 通用公共授權條款第 3 版](../LICENSE)（僅限第 
 
 ## 散布執行檔
 
-免安裝壓縮檔和 Windows 安裝程式均附有 `LICENSE`。Debian 套件的 `copyright` 檔會指向 Debian 系統內建的 GPL 全文。散布執行檔時，請依 GPL 第 6 節提供該版本的完整對應原始碼，包含本專案的建置腳本及 `vendor/wgpu-hal` 的原始碼。
+免安裝壓縮檔、Windows 安裝程式和 RPM 均附有 `LICENSE`。Debian 套件的 `copyright` 檔會指向 Debian 系統內建的 GPL 全文。散布執行檔時，請依 GPL 第 6 節提供該版本的完整對應原始碼，包含本專案的建置腳本及 `vendor/wgpu-hal` 的原始碼。

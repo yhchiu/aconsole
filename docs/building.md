@@ -45,7 +45,7 @@ Development builds (`debug`) turn on debug assertions and compile faster. Releas
 
 ## Linux packages
 
-Debian 10 to 13 share one dynamically linked x86-64 executable that needs glibc 2.28 or later. The build host needs Rust 1.94.0, a C toolchain, pkg-config, `libwayland-dev`, binutils, GNU tar, dpkg-deb, and Python 3.11 or later with venv.
+Debian, Fedora, and RHEL share one dynamically linked x86-64 executable that needs glibc 2.28 or later. The build host needs Rust 1.94.0, a C toolchain, pkg-config, `libwayland-dev`, binutils, GNU tar, cpio, dpkg-deb, rpmbuild, and Python 3.11 or later with venv.
 
 ~~~sh
 python3 -m venv target/zig-tools
@@ -57,7 +57,7 @@ sh tools/test-linux-abi.sh target/x86_64-unknown-linux-gnu/release/aconsole
 (cd target/dist && sha256sum -c SHA256SUMS)
 ~~~
 
-The script uses [cargo-zigbuild's glibc version target](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28` and writes a portable `.tar.gz`, a `.deb`, and `SHA256SUMS` to `target/dist`. Both packages contain the same executable. After building and again after unpacking, it checks the architecture, loader, direct dependencies, and version requirements with `readelf`. If linking with Zig ever causes compatibility problems, rebuild on Debian 10 or with a matching sysroot, then pass the same ELF and desktop checks.
+The script uses [cargo-zigbuild's glibc version target](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28` and writes a portable `.tar.gz`, a `.deb`, an `.rpm`, and `SHA256SUMS` to `target/dist`. All three packages contain the same executable. After building and again after unpacking, it checks the architecture, loader, direct dependencies, and version requirements with `readelf`. If linking with Zig ever causes compatibility problems, rebuild on Debian 10 or with a matching sysroot, then pass the same ELF and desktop checks.
 
 ## Windows packages
 
@@ -70,7 +70,7 @@ sh tools/build.sh package-windows
 
 The packaging script reads the ZIP back, compares every file, and confirms that the executable is a Windows x86-64 GUI program with every icon size and the current version. It then builds the [installer](../packaging/installer.nsi) around the same executable. Only after that does it replace the previous files and update their entries in `SHA256SUMS`, leaving the Linux checksums in place.
 
-The two portable archives contain the license, the README and `docs/` guides in both languages, screenshots, the example config, the font license, and icons. The installer and the Debian package leave out the guides and screenshots. To publish the files, see [Releasing](releasing.md).
+The two portable archives contain the license, the README and `docs/` guides in both languages, screenshots, the example config, the font license, and icons. The installer, the Debian package, and the RPM leave out the guides and screenshots. To publish the files, see [Releasing](releasing.md).
 
 ## Diagnostic builds
 

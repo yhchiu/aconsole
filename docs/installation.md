@@ -8,6 +8,7 @@ Download a release from [GitHub Releases](https://github.com/yhchiu/aconsole/rel
 |---|---|---|
 | Windows | `aconsole-VERSION-windows-x86_64-setup.exe` (installer) or `aconsole-VERSION-windows-x86_64.zip` (portable) | x86-64, Windows 10 version 1809 or later. Tested on Windows 11 |
 | Debian | `aconsole-VERSION-linux-amd64.deb` | x86-64, an X11 or Wayland desktop. Tested on Debian 10 to 13 |
+| Fedora, RHEL, and compatible | `aconsole-VERSION-linux-x86_64.rpm` | x86-64, RHEL 8 or later, an X11 or Wayland desktop. Tested on Fedora 45 and AlmaLinux 8 to 10 |
 | Other Linux | `aconsole-VERSION-linux-x86_64.tar.gz` (portable) | x86-64, glibc 2.28 or later, an X11 or Wayland desktop |
 
 ## Verify the download
@@ -43,6 +44,14 @@ sudo apt install ./aconsole-*-linux-amd64.deb
 ~~~
 
 apt installs the libraries that aconsole needs, and by default also the software graphics drivers and a font for Chinese, Japanese, and Korean text. aconsole then appears in the application menu.
+
+## RPM package
+
+~~~sh
+sudo dnf install ./aconsole-*-linux-x86_64.rpm
+~~~
+
+As with the Debian package, dnf also installs the libraries, software graphics drivers, and a font for Chinese, Japanese, and Korean text. The package has no signature. On Fedora, dnf prints a warning about this and continues, but the `rpm` command may refuse the package, so install it with dnf.
 
 ## Portable Linux archive
 
@@ -88,4 +97,5 @@ Your settings live in [a separate directory](configuration.md#file-locations). U
 |---|---|---|
 | Windows installer | Run the new installer. It keeps the directory and your shortcut choice | **Settings → Apps**, or `Uninstall.exe` in the installation directory |
 | Debian package | Install the new `.deb` the same way | `sudo apt remove aconsole` |
+| RPM package | Install the new `.rpm` the same way | `sudo dnf remove aconsole` |
 | Portable copy | Replace the old executable with the new one | Delete the executable and any files you copied for the application menu |

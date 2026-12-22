@@ -87,14 +87,17 @@ sh tools/compat/kernel.sh
 
 ### 安裝套件
 
-`tools/test-build.sh` 用替身執行檔檢查打包腳本，需要 Python 3.11 以上、dpkg-deb、NSIS、7z 和 desktop-file-validate。`tools/test-workflow.py` 以模擬的 `gh` 執行發布 workflow 中的 shell 步驟，需要 PyYAML。
+`tools/test-build.sh` 用替身執行檔檢查打包腳本，需要 Python 3.11 以上、dpkg-deb、rpmbuild、cpio、NSIS、7z 和 desktop-file-validate。`tools/test-workflow.py` 以模擬的 `gh` 執行發布 workflow 中的 shell 步驟，需要 PyYAML。
 
-以下測試使用 `target/dist` 中的檔案，並比對安裝後與免安裝版的執行檔。`deb.sh` 需要 Docker 和網路。它會為每個 Debian 版本建立乾淨的容器，由 apt 解析相依套件，再從模擬的舊版升級，在 X11 和 Wayland 啟動安裝後的程式，最後移除。
+以下測試使用 `target/dist` 中的檔案，並比對安裝後與免安裝版的執行檔。`deb.sh` 和 `rpm.sh` 需要 Docker 和網路。它們會為每個發行版在乾淨的容器中由 apt 或 dnf 解析相依套件，再從模擬的舊版升級，在 X11 和 Wayland 啟動安裝後的程式，最後移除。AlmaLinux 8 沒有 Weston 套件，AlmaLinux 10 沒有 X server，因此分別只測 X11 和 Wayland。
 
 ~~~sh
 sh tools/check-release.sh
 for suite in buster bullseye bookworm trixie; do
     sh tools/compat/deb.sh "$suite" || exit 1
+done
+for image in fedora:45 almalinux:8 almalinux:9 almalinux:10; do
+    sh tools/compat/rpm.sh "$image" || exit 1
 done
 ~~~
 

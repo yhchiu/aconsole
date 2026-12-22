@@ -45,7 +45,7 @@ cargo run --locked --release
 
 ## Linux 發行包
 
-Debian 10 至 13 共用同一個動態連結的 x86-64 執行檔，最低 glibc 為 2.28。建置主機需要 Rust 1.94.0、C 編譯工具、pkg-config、`libwayland-dev`、binutils、GNU tar、dpkg-deb 及 Python 3.11 以上（含 venv）。
+Debian、Fedora 和 RHEL 共用同一個動態連結的 x86-64 執行檔，最低 glibc 為 2.28。建置主機需要 Rust 1.94.0、C 編譯工具、pkg-config、`libwayland-dev`、binutils、GNU tar、cpio、dpkg-deb、rpmbuild 及 Python 3.11 以上（含 venv）。
 
 ~~~sh
 python3 -m venv target/zig-tools
@@ -57,7 +57,7 @@ sh tools/test-linux-abi.sh target/x86_64-unknown-linux-gnu/release/aconsole
 (cd target/dist && sha256sum -c SHA256SUMS)
 ~~~
 
-腳本使用 [cargo-zigbuild 的 glibc 版本目標](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28`，將免安裝的 `.tar.gz`、`.deb` 和 `SHA256SUMS` 寫入 `target/dist`。兩種套件的執行檔相同。建置與解包後都會用 `readelf` 檢查架構、載入器、直接依賴和版本需求。若未來 Zig 連結遇到相容性問題，可用 Debian 10 建置環境或對應的 sysroot 重建，再通過相同的 ELF 與桌面檢查。
+腳本使用 [cargo-zigbuild 的 glibc 版本目標](https://github.com/rust-cross/cargo-zigbuild#specify-glibc-version) `x86_64-unknown-linux-gnu.2.28`，將免安裝的 `.tar.gz`、`.deb`、`.rpm` 和 `SHA256SUMS` 寫入 `target/dist`。三種套件的執行檔相同。建置與解包後都會用 `readelf` 檢查架構、載入器、直接依賴和版本需求。若未來 Zig 連結遇到相容性問題，可用 Debian 10 建置環境或對應的 sysroot 重建，再通過相同的 ELF 與桌面檢查。
 
 ## Windows 發行包
 
@@ -70,7 +70,7 @@ sh tools/build.sh package-windows
 
 封裝腳本會讀回 ZIP 逐檔比對，確認執行檔為 Windows x86-64 GUI 程式、包含各尺寸圖示且版號相符，再用同一個執行檔製作[安裝程式](../packaging/installer.nsi)。全部通過後才會取代舊檔，並更新 `SHA256SUMS` 中對應的項目，保留 Linux 的校驗碼。
 
-兩個免安裝壓縮檔都包含授權、兩種語言的 README 與 `docs/` 文件、截圖、範例設定、字型授權與圖示。Windows 安裝程式和 Debian 套件不含說明文件與截圖。發布方式見[發布版本](releasing.zh-TW.md)。
+兩個免安裝壓縮檔都包含授權、兩種語言的 README 與 `docs/` 文件、截圖、範例設定、字型授權與圖示。Windows 安裝程式、Debian 套件和 RPM 不含說明文件與截圖。發布方式見[發布版本](releasing.zh-TW.md)。
 
 ## 診斷版本
 
