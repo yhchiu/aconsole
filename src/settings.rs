@@ -3,6 +3,7 @@ mod instance;
 mod window;
 pub use instance::{Target, claim};
 pub use window::run;
+mod fonts;
 mod form;
 mod licenses;
 mod process;
@@ -267,6 +268,7 @@ impl Settings {
             if !matches!(next, Action::None) {
                 action = next;
             }
+            self.form.fonts.load(ctx, || self.fonts.families());
         });
         // Route explicit copies through the system clipboard exactly once.
         let mut copied = None;

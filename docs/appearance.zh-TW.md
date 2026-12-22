@@ -49,6 +49,8 @@ selection = [0, 72, 160]
 
 預設使用內建的 **JetBrains Mono NL** Regular 和 Bold，不必另外安裝。在「設定 → 字型與游標」或 `[font]` 可改用其他等寬字型，並指定缺字時依序嘗試的遞補字型。
 
+在設定中可直接輸入字型名稱，也可按箭頭或向下鍵展開清單搜尋。按 Enter 選用，按 Esc 返回而不變更。未安裝的字型名稱會保留。新安裝的字型在重新開啟設定後列出，重新啟動 aconsole 後才能使用。
+
 ~~~toml
 [font]
 family = "DejaVu Sans Mono"

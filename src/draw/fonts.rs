@@ -222,6 +222,11 @@ impl Fonts {
         &self.cache[&(text.to_string(), false)]
     }
 
+    /// The names of every installed family, in all languages the fonts state.
+    pub fn families(&mut self) -> Vec<String> {
+        family_names(self.system().db())
+    }
+
     /// A font for the Chinese text in the settings window, which egui cannot find itself.
     pub fn settings_font(&mut self) -> Option<egui::FontData> {
         let db = self.system().db();
@@ -231,6 +236,19 @@ impl Fonts {
             data
         })
     }
+}
+
+/// Sorted regardless of case, once per name however many weights a family has.
+fn family_names(db: &fontdb::Database) -> Vec<String> {
+    let mut names: Vec<_> = (db.faces())
+        .flat_map(|face| &face.families)
+        .map(|(name, _)| name.as_str())
+        .filter(|name| !name.trim().is_empty())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    names.into_iter().map(String::from).collect()
 }
 
 /// Characters from the Traditional Chinese interface. A font without them would
@@ -541,6 +559,26 @@ mod tests {
         db.push_face_info(face);
         assert_eq!(name(&db, "Ag"), Some((TRADITIONAL.into(), Weight::NORMAL)));
         assert_eq!(name(&db, SAMPLE), None);
+    }
+
+    #[test]
+    fn families_are_listed_once_with_their_translated_names() {
+        let mut db = embedded_fonts();
+        assert_eq!(family_names(&db), [DEFAULT_FAMILY]);
+        let face = db.faces().next().unwrap().clone();
+        let language = face.families[0].1;
+        for names in [
+            &["Zeta", "思源黑體"][..],
+            &["alpha"],
+            &["Beta", " "],
+            &["ALPHA", "Beta"],
+        ] {
+            let mut face = face.clone();
+            face.families = names.iter().map(|s| (s.to_string(), language)).collect();
+            db.push_face_info(face);
+        }
+        let expected = ["ALPHA", "alpha", "Beta", DEFAULT_FAMILY, "Zeta", "思源黑體"];
+        assert_eq!(family_names(&db), expected);
     }
 
     #[test]

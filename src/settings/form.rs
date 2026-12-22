@@ -242,7 +242,7 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         "字型與游標",
         &[
             ("font.cjk_locale", "CJK character shapes", "CJK 字形偏好"),
-            ("font.family", "Font family", "字型名稱"),
+            ("font.family", "Main font", "主字型"),
             ("font.size", "Size in points", "字級（點）"),
             (
                 "font.letter_spacing",
@@ -455,6 +455,7 @@ pub struct Form {
     /// Shortcuts that matched when the query was typed. Editing one must not hide it.
     key_found: Option<Vec<Vec<String>>>,
     recording: Option<Recording>,
+    pub(super) fonts: fonts::Picker,
     state: EditState,
     pub(super) close_prompt: Option<ClosePrompt>,
     pub external: bool,
@@ -494,6 +495,7 @@ impl Form {
             key_query: String::new(),
             key_found: None,
             recording: None,
+            fonts: fonts::Picker::default(),
             state: EditState::Clean,
             close_prompt: None,
             external: false,
@@ -516,6 +518,7 @@ impl Form {
         fresh.about = std::mem::take(&mut self.about);
         fresh.key_query = std::mem::take(&mut self.key_query);
         fresh.key_found = self.key_found.take();
+        fresh.fonts = std::mem::take(&mut self.fonts);
         *self = fresh;
     }
     /// Whether the draft uses the desktop's light or dark preference.
@@ -648,6 +651,10 @@ impl Form {
 
     pub fn show(&mut self, ctx: &egui::Context, c: &Config, path: &Path, l: Lang) -> Action {
         let mut action = Action::None;
+        self.fonts.tidy(ctx);
+        if self.close_prompt.is_some() {
+            self.fonts.close(ctx);
+        }
         let recording = self.recording.as_ref().map(|r| (r.path.clone(), r.index));
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -1157,13 +1164,11 @@ impl Form {
                 Value::String(_) | Value::Array(_) if name.starts_with("keys.") => {
                     key_list(ui, &mut value, path, &mut self.recording, l)
                 }
-                Value::String(s) if name == "font.family" => ui
-                    .add(
-                        egui::TextEdit::singleline(s)
-                            .hint_text(DEFAULT_FAMILY)
-                            .desired_width(380.),
-                    )
-                    .changed(),
+                Value::String(s) if name == "font.family" => {
+                    let field = egui::Id::new(name);
+                    self.fonts
+                        .field(ui, field, s, Some(DEFAULT_FAMILY), 380., l)
+                }
                 Value::String(s) => ui
                     .add(egui::TextEdit::singleline(s).desired_width(380.))
                     .changed(),
@@ -2143,6 +2148,114 @@ mod tests {
         assert!(matches!(run(&mut form, escape()), Action::None));
         assert!(form.key_query.is_empty());
         assert!(matches!(run(&mut form, escape()), Action::Close));
+    }
+
+    #[test]
+    fn the_font_list_keeps_the_draft_and_survives_pages_and_reloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let original = "# Mine\n[font]\nfamily = \"Not Installed\" # keep\nsize = 13.0\n";
+        std::fs::write(&path, original).unwrap();
+        let c = Config::safe();
+        let ctx = egui::Context::default();
+        let mut form = Form::new(&path);
+        let mut reads = 0;
+        let mut run = |form: &mut Form, events: Vec<egui::Event>| {
+            let size = egui::vec2(960., 620.);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            };
+            let mut action = Action::None;
+            let _ = ctx.run(input, |ctx| {
+                action = form.show(ctx, &c, &path, Lang(false));
+                form.fonts.load(ctx, || {
+                    reads += 1;
+                    vec!["First".into(), "Second".into()]
+                });
+            });
+            (action, reads)
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let field = egui::Id::new("font.family");
+        let family = |form: &Form| {
+            let value = form.draft().get(&["font", "family"]);
+            value.and_then(Value::as_str).map(String::from)
+        };
+        fn open(
+            ctx: &egui::Context,
+            form: &mut Form,
+            mut run: impl FnMut(&mut Form, Vec<egui::Event>),
+            down: egui::Event,
+        ) {
+            ctx.memory_mut(|m| m.request_focus(egui::Id::new("font.family")));
+            for events in [vec![], vec![down], vec![]] {
+                run(form, events);
+            }
+            assert!(egui::Popup::is_any_open(ctx));
+        }
+        let down = || key(egui::Key::ArrowDown);
+        form.page = PAGES.iter().position(|p| p.0 == "Font & cursor").unwrap();
+        for _ in 0..3 {
+            assert_eq!(
+                run(&mut form, vec![]).1,
+                0,
+                "opening the page reads no names"
+            );
+        }
+        open(&ctx, &mut form, |f, e| _ = run(f, e), down());
+        run(&mut form, vec![egui::Event::Text("sec".into())]);
+        assert!(!form.modified());
+        // Escape leaves the list, then the window. Nothing was chosen or written.
+        assert!(matches!(
+            run(&mut form, vec![key(egui::Key::Escape)]).0,
+            Action::None
+        ));
+        assert!(ctx.memory(|m| m.has_focus(field)));
+        assert!(!form.modified());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        // Another setting leaves the unlisted name alone.
+        form.edit(&["cursor", "blink"], Some(true.into()));
+        form.save(Lang(false)).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.starts_with(original), "{saved}");
+        // The same list serves after a page change and a reload from disk.
+        open(&ctx, &mut form, |f, e| _ = run(f, e), down());
+        form.page = 0;
+        run(&mut form, vec![]);
+        run(&mut form, vec![]);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        form.reload(&path, Lang(false));
+        form.page = PAGES.iter().position(|p| p.0 == "Font & cursor").unwrap();
+        run(&mut form, vec![]);
+        open(&ctx, &mut form, |f, e| _ = run(f, e), down());
+        run(&mut form, vec![egui::Event::Text("sec".into())]);
+        assert_eq!(
+            run(&mut form, vec![key(egui::Key::Enter)]).1,
+            1,
+            "read once"
+        );
+        assert!(form.modified());
+        assert_eq!(family(&form).as_deref(), Some("Second"));
+        assert_eq!(
+            form.save(Lang(false)).unwrap().font.family.as_deref(),
+            Some("Second")
+        );
+        form.edit(&["font", "family"], None);
+        assert_eq!(family(&form), None);
+        assert_eq!(form.save(Lang(false)).unwrap().font.family, None);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("family"));
+        assert!(matches!(
+            run(&mut form, vec![key(egui::Key::Escape)]).0,
+            Action::Close
+        ));
     }
 
     #[test]

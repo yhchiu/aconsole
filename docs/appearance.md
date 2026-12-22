@@ -49,6 +49,8 @@ In **Appearance → Interface**, or `[ui.colors]` in the config file, you can ch
 
 aconsole uses its built-in **JetBrains Mono NL** Regular and Bold by default, with nothing to install. In **Settings → Font & cursor** or `[font]`, you can choose another monospaced font and a list of fallback fonts to try in order for missing characters.
 
+In settings, type a font name or open the list with the arrow or the Down key, then search it. Press Enter to choose and Esc to go back without a change. Names of fonts that are not installed are kept. Restart settings to list newly installed fonts, and restart aconsole to use them.
+
 ~~~toml
 [font]
 family = "DejaVu Sans Mono"
