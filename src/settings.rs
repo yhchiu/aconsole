@@ -95,7 +95,8 @@ impl Graphics {
             let mut defs = egui::FontDefinitions::default();
             defs.font_data.insert("cjk".into(), Arc::new(data));
             for family in defs.families.values_mut() {
-                family.push("cjk".into());
+                // Ahead of the emoji fonts, which also contain full-width brackets.
+                family.insert(1.min(family.len()), "cjk".into());
             }
             ctx.set_fonts(defs);
         }

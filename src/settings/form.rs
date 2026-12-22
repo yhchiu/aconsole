@@ -14,6 +14,29 @@ const APPEARANCE_TABS: [(&str, &str); 3] = [
     ("Terminal", "終端機"),
     ("Interface", "介面"),
 ];
+/// Headings within a page, shown above the field they name.
+const SECTIONS: &[Field] = &[
+    ("ui.language", "Interface", "介面"),
+    ("window.hide_title_bar", "Window", "視窗"),
+    ("tabs.close_on_exit", "Sessions", "工作階段"),
+    ("tabs.position", "Tab bar", "分頁列"),
+    ("tabs.show_numbers", "Titles", "標題"),
+    ("tabs.confirm_close", "Opening and closing", "開啟與關閉"),
+    ("tabs.new_button.visible", "Buttons", "按鈕"),
+    ("font.family", "Font", "字型"),
+    ("cursor.shape", "Cursor", "游標"),
+    ("mouse.cursor", "Pointer and buttons", "指標與按鍵"),
+    ("scrolling.wheel_lines", "Scrolling", "捲動"),
+    ("clipboard.default_copy_format", "Copying", "複製"),
+    (
+        "clipboard.osc52_write",
+        "Writes from programs",
+        "程式寫入剪貼簿",
+    ),
+    ("clipboard.confirm_multiline_paste", "Pasting", "貼上"),
+];
+/// Rows narrower than this put the control below its title.
+const TWO_COLUMNS: f32 = 520.;
 const PAGES: &[(&str, &str, &[Field])] = &[
     (
         "General",
@@ -561,13 +584,12 @@ impl Form {
                     ui.add_space(8.);
                     for (i, (en, zh, _)) in PAGES.iter().enumerate() {
                         ui.add_space(3.);
-                        if ui
-                            .add_sized(
-                                [ui.available_width(), 28.],
-                                egui::Button::selectable(self.page == i, l.tr(en, zh)),
-                            )
-                            .clicked()
-                        {
+                        let size = egui::vec2(ui.available_width(), 28.);
+                        // An empty text on the right keeps the name at the left edge.
+                        let button = egui::Button::selectable(self.page == i, l.tr(en, zh))
+                            .right_text("")
+                            .min_size(size);
+                        if ui.add(button).clicked() {
                             self.page = i;
                         }
                     }
@@ -578,8 +600,8 @@ impl Form {
                 ui.disable();
             }
             let (en, zh, fields) = PAGES[self.page];
-            ui.heading(RichText::new(l.tr(en, zh)).strong());
-            ui.add_space(6.);
+            ui.heading(RichText::new(l.tr(en, zh)).size(23.).strong());
+            ui.add_space(2.);
             if en == ABOUT {
                 self.about.show(ui, l);
                 return;
@@ -600,6 +622,7 @@ impl Form {
                         self.appearance(ui, fields, l);
                     } else {
                         for (key, en, zh) in fields {
+                            section(ui, key, l);
                             let path = key.split('.').collect::<Vec<_>>();
                             self.row(ui, &path, l.tr(en, zh), l);
                         }
@@ -803,151 +826,179 @@ impl Form {
             self.edit(&["ui", "colors"], None);
         }
     }
+    /// Whether a setting has an effect together with the rest of the draft.
+    fn applies(&self, name: &str) -> bool {
+        match name {
+            "tabs.min_width" | "tabs.vertical_width" => {
+                let position = self.draft().get(&["tabs", "position"]);
+                let side = matches!(position.and_then(Value::as_str), Some("left" | "right"));
+                side == (name == "tabs.vertical_width")
+            }
+            "tabs.close_button.position" | "tabs.new_button.position" => {
+                let button = name.split('.').nth(1).unwrap_or_default();
+                let visible = self.draft().get(&["tabs", button, "visible"]);
+                visible.and_then(Value::as_bool) != Some(false)
+            }
+            _ => true,
+        }
+    }
+    /// One setting: its title on the left, the control on the right and a reset button
+    /// at the end once it differs from the default.
     fn row(&mut self, ui: &mut Ui, path: &[&str], title: &str, l: Lang) {
         ui.push_id(path, |ui| {
             let name = path.join(".");
-            if matches!(name.as_str(), "tabs.min_width" | "tabs.vertical_width")
-                && let Some(side) = self.draft().get(&["tabs", "position"]).and_then(Value::as_str)
-                && matches!(side, "left" | "right") != (name == "tabs.vertical_width")
-            {
+            if !self.applies(&name) {
                 ui.disable();
             }
-            if name == "tabs.close_button.position"
-                && self
-                    .draft()
-                    .get(&["tabs", "close_button", "visible"])
-                    .and_then(Value::as_bool)
-                    == Some(false)
-            {
-                ui.disable();
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.strong(title).on_hover_ui(|ui| {
-                    ui.label(&name);
-                    if name == "window.show_border" {
-                        ui.label(l.tr(
-                            "Hidden when maximized or fullscreen. Change the colors in Appearance → Interface.",
-                            "最大化或全螢幕時自動隱藏。可在「外觀 → 介面」調整顏色。",
-                        ));
-                    }
-                    if name == "tabs.min_width" {
-                        ui.label(l.tr(
-                            "Applies to top and bottom tabs. Tabs narrower than 8 cells hide the close button.",
-                            "適用於上方和下方的分頁列。分頁寬度不足 8 字格時會隱藏關閉按鈕。",
-                        ));
-                    }
-                    if matches!(name.as_str(), "mouse.keep_right_click" | "mouse.keep_middle_click") {
-                        ui.label(l.tr(
-                            "Use the selected action even when an application requests mouse input.",
-                            "即使前景程式啟用滑鼠回報，仍使用上方設定的動作。",
-                        ));
-                    }
+            let width = ui.available_width();
+            // All sixteen colors read best as two rows of eight.
+            let wide = width >= TWO_COLUMNS && name != "colors.ansi";
+            ui.spacing_mut().item_spacing.y = 4.;
+            ui.add_space(5.);
+            if wide {
+                let reset = 72.;
+                let label = (width * 0.42).min(326.);
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui(egui::vec2(label, 0.), |ui| {
+                        ui.set_width(label);
+                        ui.vertical(|ui| {
+                            // Line up with the text inside the control.
+                            ui.add_space(3.);
+                            row_title(ui, &name, title, l);
+                        });
+                    });
+                    let room = ui.available_width() - reset;
+                    ui.allocate_ui(egui::vec2(room, 0.), |ui| {
+                        ui.set_width(room);
+                        ui.spacing_mut().combo_width = room.min(280.);
+                        ui.vertical(|ui| self.control(ui, path, &name, l));
+                    });
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                        ui.add_space(3.);
+                        self.reset_button(ui, path, l)
+                    });
                 });
-                if self.draft().overridden(path) && ui.small_button(l.tr("Reset", "重設")).clicked()
-                {
-                    self.edit(path, None);
-                }
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    row_title(ui, &name, title, l);
+                    self.reset_button(ui, path, l);
+                });
+                self.control(ui, path, &name, l);
+            }
+            ui.add_space(5.);
+            let rect = ui.min_rect();
+            let line = ui.visuals().widgets.noninteractive.bg_stroke;
+            ui.painter().hline(rect.x_range(), rect.bottom(), line);
+        });
+    }
+    fn reset_button(&mut self, ui: &mut Ui, path: &[&str], l: Lang) {
+        if self.draft().overridden(path) && ui.small_button(l.tr("Reset", "重設")).clicked() {
+            self.edit(path, None);
+        }
+    }
+    fn control(&mut self, ui: &mut Ui, path: &[&str], name: &str, l: Lang) {
+        let mut value = self
+            .draft()
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| match path.last() {
+                Some(&"args") => Value::Array(vec![]),
+                _ => "".into(),
             });
-            let mut value = self
-                .draft()
-                .get(path)
-                .cloned()
-                .unwrap_or_else(|| match path.last() {
-                    Some(&"args") => Value::Array(vec![]),
-                    _ => "".into(),
+        let options = config::choices(name);
+        let changed = if !options.is_empty() {
+            let mut current = value.as_str().unwrap_or("").to_owned();
+            let mut selected = false;
+            egui::ComboBox::from_id_salt("choice")
+                .selected_text(option_label(name, &current, l))
+                .show_ui(ui, |ui| {
+                    for &v in options {
+                        selected |= ui
+                            .selectable_value(&mut current, v.into(), option_label(name, v, l))
+                            .changed();
+                    }
                 });
-            let options = config::choices(&name);
-            let changed = if !options.is_empty() {
-                let mut current = value.as_str().unwrap_or("").to_owned();
-                let mut selected = false;
-                egui::ComboBox::from_id_salt("choice")
-                    .selected_text(option_label(&name, &current, l))
-                    .show_ui(ui, |ui| {
-                        for &v in options {
-                            selected |= ui
-                                .selectable_value(&mut current, v.into(), option_label(&name, v, l))
-                                .changed();
+            value = current.into();
+            selected
+        } else {
+            match &mut value {
+                Value::Boolean(b) => ui
+                    .checkbox(
+                        b,
+                        if *b {
+                            l.tr("On", "開啟")
+                        } else {
+                            l.tr("Off", "關閉")
+                        },
+                    )
+                    .changed(),
+                Value::Integer(n) if matches!(name, "font.size" | "font.line_height") => {
+                    let mut f = *n as f64;
+                    let edited = ui.add(egui::DragValue::new(&mut f).speed(0.05)).changed();
+                    value = f.into();
+                    edited
+                }
+                Value::Integer(n) if name == "font.letter_spacing" => ui
+                    .add(
+                        egui::DragValue::new(n)
+                            .range(config::Font::LETTER_SPACING)
+                            .clamp_existing_to_range(false),
+                    )
+                    .changed(),
+                Value::Integer(n) if name == "tabs.min_width" => ui
+                    .add(
+                        egui::DragValue::new(n)
+                            .range(config::Tabs::WIDTH_CELLS)
+                            .clamp_existing_to_range(false),
+                    )
+                    .changed(),
+                Value::Integer(n) if name == "tabs.vertical_width" => ui
+                    .add(
+                        egui::DragValue::new(n)
+                            .range(config::Tabs::VERTICAL_CELLS)
+                            .clamp_existing_to_range(false),
+                    )
+                    .changed(),
+                Value::Integer(n) => ui.add(egui::DragValue::new(n)).changed(),
+                Value::Float(n) => ui.add(egui::DragValue::new(n).speed(0.05)).changed(),
+                Value::String(_) | Value::Array(_) if name.starts_with("keys.") => {
+                    key_list(ui, &mut value, l)
+                }
+                Value::String(s) if name == "font.family" => ui
+                    .add(
+                        egui::TextEdit::singleline(s)
+                            .hint_text(DEFAULT_FAMILY)
+                            .desired_width(380.),
+                    )
+                    .changed(),
+                Value::String(s) => ui
+                    .add(egui::TextEdit::singleline(s).desired_width(380.))
+                    .changed(),
+                Value::Array(a) if name == "colors.ansi" => {
+                    let mut change = false;
+                    egui::Grid::new("ansi").spacing([10., 6.]).show(ui, |ui| {
+                        for (i, color) in a.iter_mut().take(16).enumerate() {
+                            ui.push_id(i, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(format!("{i:>2}"));
+                                    change |= color_array(ui, color);
+                                });
+                            });
+                            if i % 8 == 7 {
+                                ui.end_row();
+                            }
                         }
                     });
-                value = current.into();
-                selected
-            } else {
-                match &mut value {
-                    Value::Boolean(b) => ui
-                        .checkbox(
-                            b,
-                            if *b {
-                                l.tr("On", "開啟")
-                            } else {
-                                l.tr("Off", "關閉")
-                            },
-                        )
-                        .changed(),
-                    Value::Integer(n)
-                        if matches!(name.as_str(), "font.size" | "font.line_height") =>
-                    {
-                        let mut f = *n as f64;
-                        let edited = ui.add(egui::DragValue::new(&mut f).speed(0.05)).changed();
-                        value = f.into();
-                        edited
-                    }
-                    Value::Integer(n) if name == "font.letter_spacing" => ui
-                        .add(egui::DragValue::new(n)
-                            .range(config::Font::LETTER_SPACING)
-                            .clamp_existing_to_range(false))
-                        .changed(),
-                    Value::Integer(n) if name == "tabs.min_width" => ui
-                        .add(egui::DragValue::new(n)
-                            .range(config::Tabs::WIDTH_CELLS)
-                            .clamp_existing_to_range(false))
-                        .changed(),
-                    Value::Integer(n) if name == "tabs.vertical_width" => ui
-                        .add(egui::DragValue::new(n)
-                            .range(config::Tabs::VERTICAL_CELLS)
-                            .clamp_existing_to_range(false))
-                        .changed(),
-                    Value::Integer(n) => ui.add(egui::DragValue::new(n)).changed(),
-                    Value::Float(n) => ui.add(egui::DragValue::new(n).speed(0.05)).changed(),
-                    Value::String(_) | Value::Array(_) if name.starts_with("keys.") => {
-                        key_list(ui, &mut value, l)
-                    }
-                    Value::String(s) if name == "font.family" => ui
-                        .add(
-                            egui::TextEdit::singleline(s)
-                                .hint_text(DEFAULT_FAMILY)
-                                .desired_width(380.),
-                        )
-                        .changed(),
-                    Value::String(s) => ui
-                        .add(egui::TextEdit::singleline(s).desired_width(380.))
-                        .changed(),
-                    Value::Array(a) if name == "colors.ansi" => {
-                        let mut change = false;
-                        egui::Grid::new("ansi").spacing([10., 6.]).show(ui, |ui| {
-                            for (i, color) in a.iter_mut().take(16).enumerate() {
-                                ui.push_id(i, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.label(format!("{i:>2}"));
-                                        change |= color_array(ui, color);
-                                    });
-                                });
-                                if i % 8 == 7 {
-                                    ui.end_row();
-                                }
-                            }
-                        });
-                        change
-                    }
-                    Value::Array(_) if name.starts_with("colors.") => color_array(ui, &mut value),
-                    Value::Array(a) => strings(ui, a, l),
-                    _ => false,
+                    change
                 }
-            };
-            if changed {
-                self.edit(path, Some(value));
+                Value::Array(_) if name.starts_with("colors.") => color_array(ui, &mut value),
+                Value::Array(a) => strings(ui, a, l),
+                _ => false,
             }
-            ui.separator();
-        });
+        };
+        if changed {
+            self.edit(path, Some(value));
+        }
     }
     fn names(&self, path: &[&str]) -> Vec<String> {
         self.draft()
@@ -1093,6 +1144,43 @@ impl Form {
     }
 }
 
+/// The heading that starts at this field, if any.
+fn section(ui: &mut Ui, key: &str, l: Lang) {
+    if let Some((_, en, zh)) = SECTIONS.iter().find(|s| s.0 == key) {
+        section_title(ui, l.tr(en, zh));
+    }
+}
+fn section_title(ui: &mut Ui, title: &str) {
+    ui.add_space(12.);
+    ui.label(
+        RichText::new(title)
+            .size(17.)
+            .color(ui.visuals().hyperlink_color),
+    );
+}
+fn row_title(ui: &mut Ui, name: &str, title: &str, l: Lang) {
+    ui.strong(title).on_hover_ui(|ui| {
+        ui.label(name);
+        if name == "window.show_border" {
+            ui.label(l.tr(
+                "Hidden when maximized or fullscreen. Change the colors in Appearance → Interface.",
+                "最大化或全螢幕時自動隱藏。可在「外觀 → 介面」調整顏色。",
+            ));
+        }
+        if name == "tabs.min_width" {
+            ui.label(l.tr(
+                "Applies to top and bottom tabs. Tabs narrower than 8 cells hide the close button.",
+                "適用於上方和下方的分頁列。分頁寬度不足 8 字格時會隱藏關閉按鈕。",
+            ));
+        }
+        if matches!(name, "mouse.keep_right_click" | "mouse.keep_middle_click") {
+            ui.label(l.tr(
+                "Use the selected action even when an application requests mouse input.",
+                "即使前景程式啟用滑鼠回報，仍使用上方設定的動作。",
+            ));
+        }
+    });
+}
 fn option_label(field: &str, v: &str, l: Lang) -> String {
     if let Some(s) = aconsole::scheme::get(v) {
         let tone = if s.dark() {
@@ -1341,23 +1429,11 @@ mod tests {
         let placement = &["tabs", "close_button", "position"];
         form.edit(mode, Some("never".into()));
         form.edit(placement, Some("start".into()));
-        let ctx = egui::Context::default();
         for visible in [false, true, false] {
             form.edit(&["tabs", "close_button", "visible"], Some(visible.into()));
-            let _ = ctx.run(Default::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    for (path, enabled) in
-                        [(placement.as_slice(), visible), (mode.as_slice(), true)]
-                    {
-                        form.row(ui, path, "Label", Lang(false));
-                        let id = ui
-                            .id()
-                            .with(egui::Id::new(path))
-                            .with(egui::Id::new("choice"));
-                        assert_eq!(ctx.read_response(id).unwrap().enabled(), enabled);
-                    }
-                });
-            });
+            assert_eq!(form.applies("tabs.close_button.position"), visible);
+            assert!(form.applies("tabs.tab_close_button"));
+            assert!(form.applies("tabs.new_button.position"));
         }
         let saved = form.save(Lang(true)).unwrap();
         assert!(!saved.tabs.close_button.visible);
@@ -1549,6 +1625,52 @@ mod tests {
                     form.assert_draft();
                     assert!(!path.exists());
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn sections_start_at_existing_fields_and_disabled_rows_ignore_input() {
+        for (i, (key, en, zh)) in SECTIONS.iter().enumerate() {
+            assert!(
+                PAGES.iter().any(|p| p.2.iter().any(|f| f.0 == *key)),
+                "{key}"
+            );
+            assert!(!en.is_empty() && !zh.is_empty());
+            assert!(SECTIONS[..i].iter().all(|s| s.0 != *key));
+        }
+        // Click where the checkbox or drag value is, in both layouts.
+        let dir = tempfile::tempdir().unwrap();
+        let mut form = Form::new(&dir.path().join("settings.toml"));
+        for (width, x) in [(700., 310.), (400., 10.)] {
+            for (side, enabled) in [("top", false), ("left", true)] {
+                form.edit(&["tabs", "position"], Some(side.into()));
+                let ctx = egui::Context::default();
+                let mut hit = None;
+                for frame in 0..2 {
+                    let mut input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 300.),
+                        )),
+                        ..Default::default()
+                    };
+                    if frame == 1 {
+                        let y = if width >= TWO_COLUMNS { 20. } else { 45. };
+                        input
+                            .events
+                            .push(egui::Event::PointerMoved(egui::pos2(x, y)));
+                    }
+                    let _ = ctx.run(input, |ctx| {
+                        let frame = egui::Frame::NONE;
+                        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+                            form.row(ui, &["tabs", "vertical_width"], "Width", Lang(false));
+                        });
+                        hit = Some(ctx.output(|o| o.cursor_icon));
+                    });
+                }
+                let drag = hit == Some(egui::CursorIcon::ResizeHorizontal);
+                assert_eq!(drag, enabled, "{width} {side}");
             }
         }
     }

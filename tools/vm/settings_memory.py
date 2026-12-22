@@ -139,7 +139,7 @@ def close_editor(app, target, window, editor, save, config):
         # Ctrl+S needs a modification. Toggle twice to keep the same appearance.
         xdo("mousemove", "--window", target, "360", "215")
         time.sleep(.1)
-        xdo("mousemove", "--window", target, "185", "187")
+        xdo("mousemove", "--window", target, "517", "169")
         time.sleep(.15)
         xdo("click", "--repeat", "2", "--delay", "300", "1")
         time.sleep(.3)

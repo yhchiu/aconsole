@@ -11,6 +11,9 @@ sys.dont_write_bytecode = True
 from bench import sample, xdo
 from titlebar import wait_for
 
+# Controls keep this position in windows at least 960 wide, the default.
+MENU_BAR = 517, 169  # The show_menu_bar checkbox on the General page.
+
 
 def key(*keys):
     xdo("key", "--delay", "50", *keys)
@@ -78,7 +81,7 @@ def edit(window, config, original):
     click(window, int(size["WIDTH"]) - 15, 10)  # Tab bar menu
     key("Left", "Left", "Return")
     editor = wait_window(window, True)
-    click(editor, 185, 187)  # Show menu bar
+    click(editor, *MENU_BAR)  # Show menu bar
     key("Escape")
     expect_unsaved(editor)
     key("Return")  # Keep editing by default.
@@ -93,7 +96,7 @@ def edit(window, config, original):
     editor = wait_window(window, True)
     xdo("windowmove", editor, "160", "40")  # Keep the terminal partly visible.
     click(editor, 60, 123)  # Shortcuts
-    click(editor, 235, 280)  # About
+    click(editor, 588, 195)  # About
     xdo("type", "--delay", "55", "Ctrl+Shift+C")
     key("ctrl+s")
     wait_window(window, True)
@@ -114,12 +117,12 @@ def edit(window, config, original):
     assert tomllib.loads(edited)["keys"]["about"] == "F8"
     assert edited.startswith("# hand edited")
     click(editor, 60, 56)  # General
-    click(editor, 185, 187)  # Leave an unsaved menu bar change.
+    click(editor, *MENU_BAR)  # Leave an unsaved menu bar change.
     xdo("windowfocus", window)
     key("F8")
     assert wait_window(window, True) == editor
     # This spot toggles the change back on General, but is empty on About.
-    click(editor, 185, 187)
+    click(editor, *MENU_BAR)
     key("Escape")
     expect_unsaved(editor)
     key("shift+Tab", "Return")
@@ -128,14 +131,14 @@ def edit(window, config, original):
 
     key("ctrl+shift+m", "Up", "Return")  # About from the panel
     editor = wait_window(window, True)
-    click(editor, 185, 187)  # Opening About must not land on General.
+    click(editor, *MENU_BAR)  # Opening About must not land on General.
     key("Escape")
     wait_window(window, False)
     assert config.read_text() == edited
 
     key("F9")
     editor = wait_window(window, True)
-    click(editor, 185, 187)
+    click(editor, *MENU_BAR)
     external = edited + "\n[font]\nsize = 15.0 # external\n"
     config.write_text(external)
     time.sleep(.6)
@@ -145,14 +148,14 @@ def edit(window, config, original):
     height = editor_height(editor)
     click(editor, 300, height - 20)  # Reload from disk
     xdo("windowsize", "--sync", editor, "960", "700")
-    click(editor, 185, 187)
-    click(editor, 185, 260)  # Hide title bar
-    click(editor, 185, 334)  # Turn off the inner window border
-    click(editor, 218, 638)  # When a session ends
-    click(editor, 218, 579)  # Always close
+    click(editor, *MENU_BAR)
+    click(editor, 517, 253)  # Hide title bar
+    click(editor, 517, 298)  # Turn off the inner window border
+    click(editor, 650, 519)  # When a session ends
+    click(editor, 580, 580)  # Always close
     click(editor, 60, 260)  # Mouse
-    click(editor, 211, 110)  # Mouse pointer shape
-    click(editor, 214, 172)  # I-beam
+    click(editor, 650, 123)  # Mouse pointer shape
+    click(editor, 600, 184)  # I-beam
     key("ctrl+s")
     wait_window(window, False)
     saved = config.read_text()
@@ -260,7 +263,7 @@ def lifecycle(binary):
                 key(shortcut, shortcut)
                 editor = wait_window(main, True)
                 child = int(xdo("getwindowpid", editor))
-                click(editor, 185, 187)
+                click(editor, *MENU_BAR)
                 xdo("windowfocus", main)
                 key(shortcut)
                 assert wait_window(main, True) == editor
@@ -270,7 +273,7 @@ def lifecycle(binary):
                 key(shortcut)
                 editor = wait_window(main, True)
                 child = int(xdo("getwindowpid", editor))
-                click(editor, 185, 187)
+                click(editor, *MENU_BAR)
                 xdo("windowfocus", main)
                 key(shortcut)
                 assert wait_window(main, True) == editor

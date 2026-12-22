@@ -36,7 +36,7 @@ def check(binary, default):
                 xdo("windowfocus", wins[0])
                 time.sleep(.2)
                 if not default:
-                    xdo("mousemove", "--window", wins[0], "185", "187")
+                    xdo("mousemove", "--window", wins[0], "517", "169")
                     time.sleep(.2)
                     xdo("click", "1")
                     time.sleep(.3)

@@ -55,7 +55,7 @@ copy_tab="Ctrl+Shift+D"
         Send-Key 120
         Wait-Settings $true
         Click-Point 60 123
-        Click-Point 235 280
+        Click-Point 588 195
         Set-Clipboard -Value 'Ctrl+Shift+C'
         Send-Key 17,86
         Send-Key 17,83
@@ -78,7 +78,7 @@ copy_tab="Ctrl+Shift+D"
         $edited = [IO.File]::ReadAllText($file)
         if ($edited -notmatch 'about\s*=\s*"F8"') { throw }
         Click-Point 60 56
-        Click-Point 185 187
+        Click-Point 517 169
         Send-Key 27
         Wait-Condition {
             $script:editor.Refresh()
@@ -91,14 +91,14 @@ copy_tab="Ctrl+Shift+D"
         Send-Key 119
         Wait-Settings $true
         # This point is empty on About and would toggle a checkbox on General.
-        Click-Point 185 187
+        Click-Point 517 169
         Send-Key 27
         Wait-Settings $false 0
         Check-File $edited
 
         Send-Key 120
         Wait-Settings $true
-        Click-Point 185 187
+        Click-Point 517 169
         $external = $edited + "`n[font]`nsize = 15.0 # external`n"
         [IO.File]::WriteAllText($file,$external)
         Start-Sleep -Milliseconds 800
@@ -106,7 +106,7 @@ copy_tab="Ctrl+Shift+D"
         Wait-Settings $true
         Check-File $external
         Click-Point 300 ($size[3]-20)
-        Click-Point 185 187
+        Click-Point 517 169
         Send-Key 17,83
         Wait-Settings $false 10
         $saved = [IO.File]::ReadAllText($file)

@@ -87,7 +87,7 @@ def settings(window, lang):
         if not window:
             linux.xdo("windowfocus", target)
         time.sleep(0.4)
-        linux.xdo("mousemove", "--window", target, "185", "187")
+        linux.xdo("mousemove", "--window", target, "517", "169")
         time.sleep(0.25)
         linux.xdo("click", "1")
         time.sleep(0.3)
@@ -113,7 +113,7 @@ def settings(window, lang):
                     ("— Settings reloaded", "— 設定已重新載入")))
             linux.check(linux.children() == pids | {editor})
             linux.check(linux.xdo("getwindowfocus") == target)
-            linux.xdo("mousemove", "--window", target, "185", "187")
+            linux.xdo("mousemove", "--window", target, "517", "169")
             time.sleep(.25)
             linux.xdo("click", "1")
             time.sleep(.3)

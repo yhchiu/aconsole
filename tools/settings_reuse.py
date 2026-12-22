@@ -11,7 +11,7 @@ import tomllib
 
 sys.dont_write_bytecode = True
 from bench import private, sample, xdo
-from settings import click, editors
+from settings import MENU_BAR, click, editors
 from titlebar import wait_for
 
 
@@ -75,7 +75,7 @@ def exercise(binary, root):
         editor = window(pid)
         raised(editor)
         time.sleep(1)
-        click(editor, 185, 187)  # Change show_menu_bar, leave the draft unsaved.
+        click(editor, *MENU_BAR)  # Change show_menu_bar, leave the draft unsaved.
         xdo("windowminimize", "--sync", editor)
         activate(b)
         xdo("key", "F9")
@@ -168,7 +168,7 @@ def exercise(binary, root):
         applied_window = window(applied_pid)
         raised(applied_window)
         time.sleep(.8)
-        click(applied_window, 185, 187)
+        click(applied_window, *MENU_BAR)
         click(applied_window, 140, 600)
         wait_for(lambda: (root / "applied.toml").exists(), "apply")
         assert editors(applied.pid) == [applied_pid]
@@ -189,7 +189,7 @@ def exercise(binary, root):
             draft = window(draft_pid)
             raised(draft)
             time.sleep(.8)
-            click(draft, 185, 187)
+            click(draft, *MENU_BAR)
 
             def expect(title):
                 wait_for(lambda: xdo("getwindowname", draft) == "aconsole — " + title, title)
