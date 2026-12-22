@@ -26,6 +26,8 @@ mod reclaim;
 mod recovery;
 #[cfg(any(windows, target_os = "linux"))]
 mod software;
+#[cfg(target_os = "linux")]
+mod wayland;
 use recovery::{Fault, Recovery, Signal};
 mod reload;
 mod selection;
@@ -161,7 +163,9 @@ enum Tone {
 struct App {
     editor: Option<settings::Editor>,
     #[cfg(target_os = "linux")]
-    settings_activation: settings::Activation,
+    wayland: wayland::Client,
+    #[cfg(target_os = "linux")]
+    num_lock: std::cell::OnceCell<Option<bool>>,
     composition: Option<u64>,
     ime_active: bool,
     held: input::Held,
@@ -296,6 +300,8 @@ impl App {
         }
     }
     fn focus_changed(&mut self, focused: bool) {
+        #[cfg(target_os = "linux")]
+        self.num_lock.take();
         let changed = self.focused != focused;
         self.focused = focused;
         if focused {
@@ -719,6 +725,14 @@ impl App {
                 is_synthetic,
                 ..
             } => {
+                // Re-read the actual state on demand. Lock keys can be
+                // remapped, repeated or toggled while another window has focus.
+                #[cfg(target_os = "linux")]
+                if event.logical_key == winit::keyboard::NamedKey::NumLock
+                    || event.physical_key == winit::keyboard::KeyCode::NumLock
+                {
+                    self.num_lock.take();
+                }
                 if *is_synthetic
                     || !self.accept_key(event.physical_key, event.state.is_pressed(), event.repeat)
                 {
@@ -834,6 +848,27 @@ impl App {
             self.timing = Some((Instant::now(), menu));
         }
     }
+    fn num_lock(&mut self) -> Option<bool> {
+        #[cfg(target_os = "linux")]
+        {
+            *self.num_lock.get_or_init(|| {
+                let window = self.window.as_ref()?;
+                if wayland::is_wayland(window) {
+                    self.wayland.num_lock(window)
+                } else {
+                    native::num_lock()
+                }
+            })
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_NUMLOCK};
+            // SAFETY: query the toggle bit on the window's message thread.
+            Some(unsafe { GetKeyState(i32::from(VK_NUMLOCK)) } & 1 != 0)
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        None
+    }
     fn terminal_shortcut(&self, k: &str, mode: TermMode) -> Option<&str> {
         let action = self.c.bindings.get(&input::chord(k, self.mods))?;
         if self.active().pass && action != "toggle_passthrough" {
@@ -930,6 +965,7 @@ impl App {
             mode,
             self.active().screen.backarrow(),
             logical,
+            || self.num_lock(),
         );
         if self.bench && k == "x" {
             self.start_timing(false)
@@ -1529,7 +1565,7 @@ impl ApplicationHandler<()> for App {
         self.clipboard = None;
         #[cfg(target_os = "linux")]
         {
-            self.settings_activation = Default::default();
+            self.wayland = Default::default();
         }
         self.window = None;
     }
@@ -1776,7 +1812,9 @@ impl App {
         Self {
             editor: None,
             #[cfg(target_os = "linux")]
-            settings_activation: Default::default(),
+            wayland: Default::default(),
+            #[cfg(target_os = "linux")]
+            num_lock: Default::default(),
             composition: None,
             ime_active: false,
             held: Default::default(),
@@ -2109,6 +2147,33 @@ mod input_tests {
         app.mods = Mods::empty();
         app.key(&slash, "/");
         received(&dir, b"\x1f\x1f/");
+    }
+
+    #[test]
+    fn application_operators_respect_shortcuts_and_focus_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b=");
+        app.mods = Mods::CONTROL;
+        app.key("numpadadd", "+"); // Local zoom must not query the keyboard.
+        assert!(app.num_lock.get().is_none());
+        app.key("0", "0");
+        app.tab().pass = true;
+        app.num_lock.set(Some(false)).unwrap();
+        app.key("numpadadd", "+");
+        app.key("numpaddivide", "/");
+        app.focus_changed(false);
+        app.focus_changed(true);
+        assert!(app.num_lock.get().is_none());
+        app.num_lock.set(Some(true)).unwrap();
+        app.mods = Mods::CONTROL | Mods::ALT;
+        app.key("numpadadd", "+");
+        app.key("numpaddivide", "/");
+        app.tab().screen.feed(b"\x1b>");
+        app.key("numpaddivide", "/");
+        app.mods = Mods::CONTROL;
+        app.key("slash", "/");
+        received(&dir, b"\x1bO5k\x1bO5o+/\x1b/\x1f");
     }
 
     #[test]

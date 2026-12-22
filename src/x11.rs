@@ -11,6 +11,33 @@ use x11rb::{
 
 pub const NAME: &str = "X11";
 
+// Only queried on the first application keypad operator after a focus or
+// lock change. The named XKB indicator also works with remapped modifiers.
+pub fn num_lock() -> Option<bool> {
+    use x11rb::protocol::xkb::{ConnectionExt, ID, LedClass};
+
+    let (conn, _) = RustConnection::connect(None).ok()?;
+    let name = conn.intern_atom(true, b"Num Lock").ok()?;
+    if !conn.xkb_use_extension(1, 0).ok()?.reply().ok()?.supported {
+        return None;
+    }
+    let atom = name.reply().ok()?.atom;
+    if atom == x11rb::NONE {
+        return None;
+    }
+    let led = conn
+        .xkb_get_named_indicator(
+            ID::USE_CORE_KBD.into(),
+            LedClass::DFLT_XI_CLASS,
+            ID::DFLT_XI_ID,
+            atom,
+        )
+        .ok()?
+        .reply()
+        .ok()?;
+    led.found.then_some(led.on)
+}
+
 // Let X11 start copying earlier strips while we send the rest of the frame.
 // Respect smaller server limits, including the BIG-REQUESTS length word.
 fn upload_rows(stride: usize, limit: usize) -> usize {

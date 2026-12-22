@@ -1,5 +1,4 @@
-//! The compositor decides whether to grant focus. winit can apply an activation
-//! token at creation, but an existing window needs xdg_activation_v1.activate.
+//! Share winit's display for activation tokens and keypad lock state.
 use super::*;
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
@@ -34,12 +33,11 @@ pub fn startup(el: &ActiveEventLoop, attrs: WindowAttributes) -> WindowAttribute
     attrs
 }
 
-// Allocate only on the first settings request. A compositor without the
-// protocol needs no further discovery and no timer or background task.
+// Discover globals once on first use, without a timer or background task.
 #[derive(Default)]
-pub struct Activation(std::cell::OnceCell<Option<Box<Protocol>>>);
+pub struct Client(std::cell::OnceCell<Option<Box<Protocol>>>);
 
-impl Activation {
+impl Client {
     fn protocol(&mut self, window: &Arc<Window>) -> Option<&mut Protocol> {
         self.0.get_or_init(|| Protocol::bind(window).map(Box::new));
         self.0.get_mut()?.as_deref_mut()
@@ -48,12 +46,17 @@ impl Activation {
     pub fn raise(&mut self, window: &Arc<Window>, token: Option<String>) {
         if let Some(token) = token
             && let Some(p) = self.protocol(window)
+            && let Some(manager) = &p.manager
         {
-            p.manager.activate(token, &p.surface);
+            manager.activate(token, &p.surface);
             let _ = p.queue.flush();
         } else {
             window.request_user_attention(Some(UserAttentionType::Informational));
         }
+    }
+
+    pub fn num_lock(&mut self, window: &Arc<Window>) -> Option<bool> {
+        self.protocol(window)?.keyboard(None)
     }
 
     pub fn request(&mut self, window: &Arc<Window>) -> Option<String> {
@@ -63,25 +66,9 @@ impl Activation {
         let p = self.protocol(window)?;
         let mut state = State::default();
         let handle = p.queue.handle();
-        let token = p.manager.get_activation_token(&handle, ());
+        let token = p.manager.as_ref()?.get_activation_token(&handle, ());
         token.set_surface(&p.surface);
-        // winit does not expose the input serial. A temporary keyboard gets
-        // an enter event only for the surface that actually has seat focus.
-        // Never keep a second input subscription or interpret any key events.
-        if let Ok(seat) = p.globals.bind::<wl_seat::WlSeat, _, _>(&handle, 5..=5, ()) {
-            p.queue.roundtrip(&mut state).ok()?;
-            if state.keyboard {
-                let keyboard = seat.get_keyboard(&handle, ());
-                p.queue.roundtrip(&mut state).ok()?;
-                keyboard.release();
-                if let Some((serial, surface)) = state.enter.take()
-                    && surface == p.surface
-                {
-                    token.set_serial(serial, &seat);
-                }
-            }
-            seat.release();
-        }
+        p.keyboard(Some(&token));
         token.commit();
         p.queue.roundtrip(&mut state).ok()?;
         token.destroy();
@@ -91,7 +78,7 @@ impl Activation {
 
 // All proxies and the guest backend are dropped before the borrowed window.
 struct Protocol {
-    manager: XdgActivationV1,
+    manager: Option<XdgActivationV1>,
     surface: WlSurface,
     globals: GlobalList,
     queue: EventQueue<State>,
@@ -118,7 +105,7 @@ impl Protocol {
         let connection = Connection::from_backend(backend);
         let surface = WlSurface::from_id(&connection, id).ok()?;
         let (globals, queue) = registry_queue_init::<State>(&connection).ok()?;
-        let manager = globals.bind(&queue.handle(), 1..=1, ()).ok()?;
+        let manager = globals.bind(&queue.handle(), 1..=1, ()).ok();
         Some(Self {
             manager,
             surface,
@@ -127,11 +114,45 @@ impl Protocol {
             _window: window.clone(),
         })
     }
+
+    // The compositor sends modifiers immediately after enter. Read only the
+    // snapshot for our own surface and release the temporary keyboard and seat.
+    fn keyboard(
+        &mut self,
+        token: Option<&xdg_activation_token_v1::XdgActivationTokenV1>,
+    ) -> Option<bool> {
+        let mut state = State::default();
+        let handle = self.queue.handle();
+        let seat = self
+            .globals
+            .bind::<wl_seat::WlSeat, _, _>(&handle, 5..=5, ())
+            .ok()?;
+        let mut locked = None;
+        if self.queue.roundtrip(&mut state).is_ok() && state.keyboard {
+            let keyboard = seat.get_keyboard(&handle, ());
+            let ready = self.queue.roundtrip(&mut state).is_ok();
+            keyboard.release();
+            if ready
+                && let Some((serial, surface)) = state.enter
+                && surface == self.surface
+            {
+                if let Some(token) = token {
+                    token.set_serial(serial, &seat);
+                }
+                locked = state.num_lock;
+            }
+        }
+        seat.release();
+        let _ = self.queue.flush();
+        locked
+    }
 }
 
 impl Drop for Protocol {
     fn drop(&mut self) {
-        self.manager.destroy();
+        if let Some(manager) = &self.manager {
+            manager.destroy();
+        }
     }
 }
 
@@ -139,6 +160,7 @@ impl Drop for Protocol {
 struct State {
     keyboard: bool,
     enter: Option<(u32, WlSurface)>,
+    num_lock: Option<bool>,
     token: Option<String>,
 }
 
@@ -185,7 +207,15 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
         match event {
             wl_keyboard::Event::Enter {
                 serial, surface, ..
-            } => state.enter = Some((serial, surface)),
+            } => {
+                state.enter = Some((serial, surface));
+                state.num_lock = None;
+            }
+            wl_keyboard::Event::Modifiers { mods_locked, .. } => {
+                // The standard XKB Num Lock modifier (XKB_MOD_NAME_NUM) is Mod2.
+                const MOD2: u32 = 1 << 4;
+                state.num_lock = Some(mods_locked & MOD2 != 0);
+            }
             wl_keyboard::Event::Leave { .. } => state.enter = None,
             _ => (),
         }

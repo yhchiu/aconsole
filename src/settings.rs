@@ -1,9 +1,5 @@
 use super::*;
 mod instance;
-#[cfg(target_os = "linux")]
-mod wayland;
-#[cfg(target_os = "linux")]
-pub use wayland::Activation;
 mod window;
 pub use instance::{Target, claim};
 pub use window::run;

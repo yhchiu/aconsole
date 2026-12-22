@@ -97,7 +97,15 @@ fn higher_function_keys_follow_the_keysym() {
             };
             let k = format!("{key:?}").to_lowercase();
             assert_eq!(
-                encode_key(&k, "", m, TermMode::empty(), false, &Key::Named(key)),
+                encode_key(
+                    &k,
+                    "",
+                    m,
+                    TermMode::empty(),
+                    false,
+                    &Key::Named(key),
+                    || None
+                ),
                 format!("\x1b[{code}{suffix}~")
             );
         }
@@ -110,7 +118,8 @@ fn higher_function_keys_follow_the_keysym() {
             Mods::empty(),
             TermMode::empty(),
             false,
-            &Key::Named(AudioVolumeUp)
+            &Key::Named(AudioVolumeUp),
+            || None,
         ),
         ""
     );
@@ -136,7 +145,7 @@ fn keypad_navigation_follows_num_lock_and_shift() {
                     ("numpaddecimal", Delete, "delete"),
                 ] {
                     assert_eq!(
-                        encode_key(physical, "", m, mode, false, &Key::Named(logical)),
+                        encode_key(physical, "", m, mode, false, &Key::Named(logical), || None),
                         encode(nav, "", m, mode),
                         "{physical} {m:?} {mode:?}"
                     );
@@ -150,7 +159,7 @@ fn keypad_navigation_follows_num_lock_and_shift() {
                         "\x1bOE".into()
                     };
                     assert_eq!(
-                        encode_key("numpad5", "", m, mode, false, &logical),
+                        encode_key("numpad5", "", m, mode, false, &logical, || None),
                         expected
                     );
                 }
@@ -162,12 +171,73 @@ fn keypad_navigation_follows_num_lock_and_shift() {
                             m,
                             mode,
                             false,
-                            &Key::Character(decimal.into())
+                            &Key::Character(decimal.into()),
+                            || None,
                         ),
                         encode("period", decimal, m, mode)
                     );
                 }
             }
         }
+    }
+}
+
+#[test]
+fn application_operators_follow_num_lock_and_modifiers() {
+    for (key, text, suffix) in [
+        ("numpadadd", "+", 'k'),
+        ("numpadsubtract", "-", 'm'),
+        ("numpadmultiply", "*", 'j'),
+        ("numpaddivide", "/", 'o'),
+    ] {
+        for (mods, parameter) in modifiers()
+            .into_iter()
+            .zip(["", "2", "3", "4", "5", "6", "7", "8"])
+        {
+            for cursor in [TermMode::empty(), TermMode::APP_CURSOR] {
+                let app = cursor | TermMode::APP_KEYPAD;
+                let logical = Key::Character(text.into());
+                let send = |lock| encode_key(key, text, mods, app, false, &logical, || lock);
+                assert_eq!(send(Some(true)), text, "{key} {mods:?}");
+                assert_eq!(
+                    send(Some(false)),
+                    format!("\x1bO{parameter}{suffix}"),
+                    "{key} {mods:?}"
+                );
+                assert_eq!(send(None), format!("\x1bO{suffix}"));
+                let prefix = if mods.alt_key() { "\x1b" } else { "" };
+                assert_eq!(
+                    encode_key(key, text, mods, cursor, false, &logical, || panic!(
+                        "normal keypad"
+                    )),
+                    format!("{prefix}{text}")
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn only_application_operators_need_lock_state() {
+    let app = TermMode::APP_KEYPAD;
+    for (k, text, expected) in [
+        ("slash", "/", "\x1f"),
+        ("numpad2", "2", "\0"),
+        ("numpad2", "", "\x1bOr"),
+        ("numpadenter", "\r", "\r"),
+        ("numpaddecimal", "", "\x1bOn"),
+    ] {
+        assert_eq!(
+            encode_key(
+                k,
+                text,
+                Mods::CONTROL,
+                app,
+                false,
+                &Key::Unidentified(NativeKey::Unidentified),
+                || panic!("unnecessary lookup for {k}")
+            ),
+            expected
+        );
     }
 }

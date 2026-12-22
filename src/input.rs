@@ -124,6 +124,7 @@ pub fn encode_key(
     mode: TermMode,
     backarrow: bool,
     logical: &Key,
+    num_lock: impl FnOnce() -> Option<bool>,
 ) -> String {
     let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
     let k = if k.starts_with("numpad") {
@@ -138,11 +139,24 @@ pub fn encode_key(
         && n != "enter"
         && !matches!(text.as_bytes(), [b'0'..=b'9'])
     {
+        let operator = match n {
+            "add" => Some(('+', 'k')),
+            "subtract" => Some(('-', 'm')),
+            "divide" => Some(('/', 'o')),
+            "multiply" => Some(('*', 'j')),
+            _ => None,
+        };
+        if let Some((literal, suffix)) = operator {
+            // xterm's numeric keypad sends literal operators, even with Alt.
+            // If the backend cannot report the lock, retain the old SS3 code.
+            return match num_lock() {
+                Some(true) if text.is_empty() => literal.into(),
+                Some(true) => text.into(),
+                Some(false) if modifier > 1 => format!("\x1bO{modifier}{suffix}"),
+                _ => format!("\x1bO{suffix}"),
+            };
+        }
         let ch = match n {
-            "add" => 'k',
-            "subtract" => 'm',
-            "divide" => 'o',
-            "multiply" => 'j',
             "decimal" => 'n',
             n if n.len() == 1 && n.as_bytes()[0].is_ascii_digit() => {
                 (b'p' + n.as_bytes()[0] - b'0') as char
@@ -222,6 +236,7 @@ fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
         mode,
         false,
         &Key::Unidentified(NativeKey::Unidentified),
+        || None,
     )
 }
 

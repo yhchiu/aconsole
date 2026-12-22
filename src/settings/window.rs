@@ -39,7 +39,7 @@ struct Host {
     saved: bool,
     focus_request: Arc<instance::Pending>,
     #[cfg(target_os = "linux")]
-    activation: Activation,
+    activation: wayland::Client,
 }
 
 impl Host {

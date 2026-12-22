@@ -152,10 +152,7 @@ impl App {
             return self.toast(opening);
         }
         #[cfg(target_os = "linux")]
-        let token = self
-            .window
-            .as_ref()
-            .and_then(|w| self.settings_activation.request(w));
+        let token = self.window.as_ref().and_then(|w| self.wayland.request(w));
         #[cfg(not(target_os = "linux"))]
         let token = None;
         if let Some(owner) = self.editor.as_ref().and_then(|e| e.owner.as_ref()) {
