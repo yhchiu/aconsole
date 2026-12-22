@@ -120,6 +120,10 @@ impl App {
         let horizontal_resize =
             width_changed && matches!(c.tabs.position.as_str(), "top" | "bottom");
         self.c.tabs.min_width = c.tabs.min_width;
+        let vertical_changed = self.c.tabs.vertical_width != c.tabs.vertical_width;
+        let vertical_resize =
+            vertical_changed && matches!(c.tabs.position.as_str(), "left" | "right");
+        self.c.tabs.vertical_width = c.tabs.vertical_width;
         if tab_close_changed {
             self.c
                 .tabs
@@ -159,13 +163,22 @@ impl App {
             if frame_changed || bar_close_changed || horizontal_resize {
                 self.reveal_tab();
             }
-            if (frame_changed || bar_close_changed) && self.menu.as_ref().is_some_and(Menu::panel) {
+            if vertical_resize {
+                // The terminal gets the columns the bar gives up, and the other way around.
+                self.pending.get_or_insert(self.extent);
+                self.dirty = true;
+            }
+            if (frame_changed || bar_close_changed || vertical_resize)
+                && self.menu.as_ref().is_some_and(Menu::panel)
+            {
                 self.menu = None;
                 self.open_panel();
             }
             let close_changed = tab_close_changed || bar_close_changed;
-            if close_changed || horizontal_resize {
-                if self.hover_hit.is_some() || (horizontal_resize && self.frame.pointer_inside) {
+            if close_changed || horizontal_resize || vertical_resize {
+                if self.hover_hit.is_some()
+                    || ((horizontal_resize || vertical_resize) && self.frame.pointer_inside)
+                {
                     self.hover_bar();
                 }
                 self.dirty = true;
@@ -178,7 +191,8 @@ impl App {
                 || mouse_changed
                 || exit_changed
                 || close_changed
-                || width_changed;
+                || width_changed
+                || vertical_changed;
         }
         self.lang = Lang::new(
             &c.ui.language,
@@ -390,4 +404,47 @@ fn changes() {
     assert_eq!(Config::load(&file).unwrap().bindings["f7"], "about");
     std::fs::remove_file(file).unwrap();
     std::fs::remove_file(key).unwrap();
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn vertical_width_moves_columns_between_the_bar_and_the_same_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    app.extent = PhysicalSize::new(1200, 600);
+    let mut config = app.c.clone();
+    config.tabs.position = "left".into();
+    app.apply_config(config.clone());
+    app.resize();
+    let (id, before) = (app.active().id, app.size.0);
+    app.act("zoom_in");
+    app.act("zoom_out");
+    let evictions = app.fonts.evictions;
+    let cw = app.cell.0;
+    for width in [8, 30] {
+        config.tabs.vertical_width = width;
+        assert!(app.apply_config(config.clone()));
+        app.resize();
+        assert_eq!(app.bar().area.2, width * cw);
+        assert_eq!(app.size.0 as u32, before as u32 + 18 - width);
+        assert!(!app.apply_config(config.clone()));
+    }
+    assert_eq!(
+        (app.active().id, app.fonts.evictions),
+        (id, evictions),
+        "same session and font cache"
+    );
+    // A wide bar still leaves half of a small window to the terminal.
+    app.pending = Some(PhysicalSize::new(400, 600));
+    app.resize();
+    assert_eq!(app.bar().area.2, 200);
+    assert!(app.size.0 as u32 * cw > 160);
+    // The setting has no effect on a horizontal bar.
+    config.tabs.position = "top".into();
+    app.apply_config(config.clone());
+    app.resize();
+    let size = app.size;
+    config.tabs.vertical_width = 12;
+    assert!(app.apply_config(config));
+    assert!(app.pending.is_none());
+    assert_eq!(app.size, size);
 }

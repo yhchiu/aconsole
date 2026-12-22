@@ -83,6 +83,7 @@ impl Font {
 model!(Tabs {
     position: String,
     min_width: u32,
+    vertical_width: u32,
     show_numbers: bool,
     number_format: String,
     tab_close_button: String,
@@ -94,6 +95,7 @@ model!(Tabs {
 });
 impl Tabs {
     pub const WIDTH_CELLS: std::ops::RangeInclusive<u32> = 4..=26;
+    pub const VERTICAL_CELLS: std::ops::RangeInclusive<u32> = 8..=40;
 
     pub fn should_close_on_exit(&self, code: u32) -> bool {
         match self.close_on_exit.as_str() {
@@ -364,6 +366,10 @@ impl Config {
         }
         let t = &c.tabs;
         require!(Tabs::WIDTH_CELLS.contains(&t.min_width), "tabs.min_width");
+        require!(
+            Tabs::VERTICAL_CELLS.contains(&t.vertical_width),
+            "tabs.vertical_width"
+        );
         for (key, value) in [
             ("ui.theme", &c.ui.theme),
             ("terminal.theme", &c.terminal.theme),
@@ -514,6 +520,19 @@ fn horizontal_tab_width_defaults_to_twelve_and_stays_in_cell_bounds() {
     }
     for width in ["-1", "0", "3", "27", "8.5", "'12'"] {
         assert!(Config::parse(&format!("[tabs]\nmin_width={width}")).is_err());
+    }
+}
+#[test]
+fn vertical_tab_width_is_separate_and_bounded() {
+    let tabs = |s: &str| Config::parse(&format!("[tabs]\n{s}")).map(|c| c.tabs);
+    let c = tabs("position='left'\nmin_width=9").unwrap();
+    assert_eq!((c.min_width, c.vertical_width), (9, 18));
+    for width in [8, 40] {
+        let c = tabs(&format!("vertical_width={width}")).unwrap();
+        assert_eq!((c.min_width, c.vertical_width), (12, width));
+    }
+    for width in ["7", "41", "-1", "18.5", "'18'"] {
+        assert!(tabs(&format!("vertical_width={width}")).is_err());
     }
 }
 #[test]

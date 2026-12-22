@@ -198,7 +198,14 @@ impl App {
     }
     fn tab_thickness(&self) -> u32 {
         if matches!(self.c.tabs.position.as_str(), "left" | "right") {
-            18 * self.cell.0
+            let cw = self.cell.0;
+            let width = self.c.tabs.vertical_width * cw;
+            // Leave at least half of the window to the terminal. Before the window
+            // exists, its size is still derived from this width.
+            match self.extent.width {
+                0 => width,
+                w => width.min((w / 2).max(18 * cw)),
+            }
         } else {
             self.cell.1 + self.px(10.)
         }

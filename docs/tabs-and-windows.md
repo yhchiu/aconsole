@@ -33,6 +33,7 @@ Use **Settings → Tabs → Tab bar** to place the tab bar at the top, bottom, l
 | Setting | TOML | Description |
 |---|---|---|
 | Minimum tab width | `tabs.min_width` | For top and bottom tab bars, 4 to 26 cells, 12 by default. A smaller value shows more tabs at once |
+| Width of a side tab bar | `tabs.vertical_width` | For tab bars on the left or right, 8 to 40 cells, 18 by default, and at most half of the window. A larger value shows longer titles |
 | Number format | `tabs.number_format` | `"[{n}] "` by default. `{n:02}` pads to two digits |
 | Close button on each tab | `tabs.tab_close_button` | Closes the tab you click. Shown when active or hovered (`"active_or_hover"`, default), always (`"always"`), or never (`"never"`). Left out on tabs narrower than 8 cells |
 | Show close button on the tab bar | `tabs.close_button.visible` | A separate × that closes the active tab |

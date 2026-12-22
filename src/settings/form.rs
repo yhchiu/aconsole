@@ -68,6 +68,11 @@ const PAGES: &[(&str, &str, &[Field])] = &[
                 "Minimum tab width (4–26 cells)",
                 "分頁最小寬度（4–26 字格）",
             ),
+            (
+                "tabs.vertical_width",
+                "Width of a side tab bar (8–40 cells)",
+                "直式分頁列寬度（8–40 字格）",
+            ),
             ("tabs.show_numbers", "Show tab numbers", "顯示分頁編號"),
             ("tabs.number_format", "Number format", "編號格式"),
             ("tabs.confirm_close", "Confirm closing tabs", "關閉前確認"),
@@ -801,11 +806,9 @@ impl Form {
     fn row(&mut self, ui: &mut Ui, path: &[&str], title: &str, l: Lang) {
         ui.push_id(path, |ui| {
             let name = path.join(".");
-            if name == "tabs.min_width"
-                && matches!(
-                    self.draft().get(&["tabs", "position"]).and_then(Value::as_str),
-                    Some("left" | "right")
-                )
+            if matches!(name.as_str(), "tabs.min_width" | "tabs.vertical_width")
+                && let Some(side) = self.draft().get(&["tabs", "position"]).and_then(Value::as_str)
+                && matches!(side, "left" | "right") != (name == "tabs.vertical_width")
             {
                 ui.disable();
             }
@@ -896,6 +899,11 @@ impl Form {
                     Value::Integer(n) if name == "tabs.min_width" => ui
                         .add(egui::DragValue::new(n)
                             .range(config::Tabs::WIDTH_CELLS)
+                            .clamp_existing_to_range(false))
+                        .changed(),
+                    Value::Integer(n) if name == "tabs.vertical_width" => ui
+                        .add(egui::DragValue::new(n)
+                            .range(config::Tabs::VERTICAL_CELLS)
                             .clamp_existing_to_range(false))
                         .changed(),
                     Value::Integer(n) => ui.add(egui::DragValue::new(n)).changed(),
