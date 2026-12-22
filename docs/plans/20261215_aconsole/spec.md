@@ -119,18 +119,23 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 ### MENU-01　程式主選單
 
-分頁列固定顯示漢堡選單鈕（☰），水平列靠右，垂直列靠下。隱藏標題列時，視窗控制按鈕接在 ☰ 之後。左鍵點擊執行 `show_menu`，即使隱藏新增與關閉按鈕或解除快捷鍵仍可使用。
+分頁列固定顯示漢堡選單鈕（☰），水平列靠右，垂直列靠下。隱藏標題列時，視窗控制按鈕接在 ☰ 之後。左鍵點擊 ☰ 開關主選單面板，即使啟用常駐選單列、隱藏新增與關閉按鈕或解除快捷鍵仍可使用。
 
-`ui.show_menu_bar` 預設為 `false`，隱藏時不占空間。設為 `true` 時固定在視窗頂部，終端可用區扣除列高。`show_menu` 預設 `Ctrl+Shift+M`，隱藏時暫時覆蓋顯示並聚焦第一項，常駐時直接聚焦。暫顯不改變 PTY 尺寸或設定，執行動作或關閉整組後恢復原顯示狀態。遵守直通模式，不攔截單獨的 `Alt`。
+`show_menu` 預設為 `Ctrl+Shift+M`，遵守直通模式。單按 `Alt` 不開啟選單。快捷鍵的作用取決於 `ui.show_menu_bar`。
 
-| 主選單 | 首版操作 |
+- **預設關閉**　選單列不占高度。快捷鍵開啟與 ☰ 相同的浮動面板，依分頁、編輯、檢視、設定、說明分成五組。上下鍵移動，左右鍵切換組別。帶箭頭的項目按 → 或 Enter 展開子選單，按 ← 或 Esc 返回上一層。縮放列可點 − 或 +，點百分比還原字級。
+- **開啟常駐選單列**　視窗頂部固定顯示下表六類標題，終端可用區扣除一列選單高度。快捷鍵開啟「檔案」，退出導覽後仍顯示選單列。
+
+單純開關面板或下拉選單不改變 PTY 尺寸或設定。兩種入口共用下列動作。
+
+| 常駐選單列 | 操作 |
 |---|---|
 | 檔案 | 新增分頁、依 Profile 新增分頁、關閉目前分頁 |
 | 編輯 | 複製、指定格式複製、貼上、全選、搜尋、複製目前畫面、複製目前分頁、清除回捲紀錄 |
-| 檢視 | 放大、縮小、重設字級 |
+| 檢視 | 放大、縮小、重設字級、全螢幕 |
 | 分頁 | 上一頁、下一頁、依序號切換、重新命名、設定分頁色彩、關閉其他分頁 |
-| 設定 | 顯示目前設定檔路徑、切換快捷鍵直通 |
-| 說明 | 關於，開啟設定視窗的「關於」首頁，顯示版本與授權資訊 |
+| 設定 | 偏好設定、顯示目前設定檔路徑、切換快捷鍵直通 |
+| 說明 | 資源診斷、關於（開啟設定視窗的「關於」首頁，顯示版本與授權資訊） |
 
 ### MENU-03　分頁標籤右鍵選單
 
@@ -146,28 +151,35 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 ### KEY-01　自訂快捷鍵與輸入法
 
-每個動作都可在 TOML 中獨立改綁。下表的欄位位於 `[keys]`，指定序號的快捷鍵分別放在 `[keys.select_tab]`。
+每個動作都可在 TOML 中獨立改綁。下表的欄位位於 `[keys]`，指定序號的快捷鍵分別放在 `[keys.select_tab]`。可用字串或字串陣列指定快捷鍵，選單顯示第一組。完整預設值見[內建設定](../../../examples/aconsole.toml)。
 
 | 操作 | 設定欄位 | 預設快捷鍵 |
 |---|---|---|
-| 暫時顯示或聚焦主選單 | `show_menu` | `Ctrl+Shift+M` |
+| 開啟主選單面板或常駐列的「檔案」 | `show_menu` | `Ctrl+Shift+M` |
+| 偏好設定、資源診斷、全螢幕 | `settings`、`diagnostics`、`fullscreen` | `Ctrl+Shift+Comma`、`Ctrl+Shift+I`、`F11` |
 | 顯示設定檔路徑、關於 | `show_config_path`、`about` | 未綁定 |
-| 以預設格式複製選取文字、貼上 | `copy`、`paste` | `Ctrl+Shift+C`、`Ctrl+Shift+V` |
+| 以預設格式複製選取文字 | `copy` | `Ctrl+Shift+C` 或 `Ctrl+Insert` |
+| 貼上 | `paste` | `Ctrl+Shift+V` 或 `Shift+Insert` |
 | 複製為純文字 | `copy_plain` | `Ctrl+Shift+1` |
 | 複製為帶 ANSI 控制碼的文字 | `copy_ansi` | `Ctrl+Shift+2` |
 | 複製為 HTML | `copy_html` | `Ctrl+Shift+3` |
 | 全選 | `select_all` | `Ctrl+Shift+A` |
 | 複製目前畫面 | `copy_screen` | 未綁定 |
-| 複製目前分頁（含回捲紀錄） | `copy_tab` | `Ctrl+Shift+D` |
+| 複製分頁含歷史文字 | `copy_tab` | 未綁定 |
 | 新增、關閉目前分頁 | `new_tab`、`close_tab` | `Ctrl+Shift+T`、`Ctrl+Shift+W` |
 | 重新命名、設定分頁色彩 | `rename_tab`、`set_tab_color` | 未綁定 |
 | 關閉其他分頁 | `close_other_tabs` | 未綁定 |
-| 上一頁、下一頁 | `previous_tab`、`next_tab` | `Ctrl+Shift+Tab`、`Ctrl+Tab` |
+| 上一頁 | `previous_tab` | `Ctrl+Shift+Tab` 或 `Ctrl+PageUp` |
+| 下一頁 | `next_tab` | `Ctrl+Tab` 或 `Ctrl+PageDown` |
 | 切換至第 1 至 9 頁 | `select_tab.1` 至 `select_tab.9` | `Alt+1` 至 `Alt+9` |
 | 切換至第 10 頁 | `select_tab.10` | `Alt+0` |
-| 切換至第 11 至 19 頁 | `select_tab.11` 至 `select_tab.19` | `Alt+Shift+1` 至 `Alt+Shift+9` |
+| 切換至第 11 至 19 頁 | `select_tab.11` 至 `select_tab.19` | 未綁定 |
 | 搜尋目前分頁 | `search` | `Ctrl+Shift+F` |
-| 放大、縮小、重設字級 | `zoom_in`、`zoom_out`、`zoom_reset` | `Ctrl+Equal`、`Ctrl+Minus`、`Ctrl+0` |
+| 放大 | `zoom_in` | `Ctrl+Equal`、`Ctrl+Shift+Equal` 或 `Ctrl+NumpadAdd` |
+| 縮小 | `zoom_out` | `Ctrl+Minus` 或 `Ctrl+NumpadSubtract` |
+| 重設字級 | `zoom_reset` | `Ctrl+0` |
+| 上捲、下捲一頁 | `scroll_page_up`、`scroll_page_down` | `Shift+PageUp`、`Shift+PageDown` |
+| 捲到最上、最下 | `scroll_to_top`、`scroll_to_bottom` | `Ctrl+Shift+Home`、`Ctrl+Shift+End` |
 | 清除目前分頁回捲 | `clear_scrollback` | `Ctrl+Shift+K` |
 | 切換快捷鍵直通 | `toggle_passthrough` | `Ctrl+Shift+F12` |
 
@@ -195,7 +207,9 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 「設定 → 滑鼠 → 滑鼠指標形狀」對應 `mouse.cursor`。終端文字區預設顯示箭頭（`default`），可改為 I 字形（`text`）。分頁列、選單、捲軸、浮動介面與視窗縮放邊框沿用原有指標。僅在形狀改變時更新系統指標。單獨變更此設定立即生效，保留字型快取、縮放比例和分頁狀態。
 
-左鍵拖曳線性選取，雙擊選取單字，三擊選取完整邏輯行，`Ctrl+Alt` 加左鍵拖曳矩形範圍。矩形按畫面列複製，各列間保留換行。拖出上下邊界時自動捲動，放開即停止。`Esc` 可取消本機選取，沒有本機選取時傳給前景程式。選取操作加按 `Shift` 可略過滑鼠回報。已有本機選區時，`Shift+左鍵` 點在範圍外會保留另一端並向點擊方向擴大，點在範圍內則維持原選區。延伸時保留單字、整行或矩形模式，可繼續拖曳，放開時沿用自動複製設定。雙擊分隔字元可用 `mouse.word_delimiters` 設定。選取完成後自動複製列入 P1。
+一般左鍵拖曳從按下位置移動達一格寬度的 25% 時，選入完整起始字元。拖曳端越過相鄰字元中點才納入該字，寬字以兩格的整體中點判斷。回到按下位置時清空選區，按住再移動無須重新達到門檻。
+
+雙擊選取單字，三擊選取完整邏輯行，`Ctrl+Alt` 加左鍵拖曳矩形範圍。矩形按畫面列複製，各列間保留換行。拖出上下邊界時自動捲動，放開即停止。`Esc` 可取消本機選取，沒有本機選取時傳給前景程式。選取操作加按 `Shift` 可略過滑鼠回報。已有本機選區時，`Shift+左鍵` 點在範圍外會保留另一端並向點擊方向擴大，點在範圍內則維持原選區。延伸時保留單字、整行或矩形模式，可繼續拖曳，放開時沿用自動複製設定。雙擊分隔字元可用 `mouse.word_delimiters` 設定。滑鼠完成非空選取後預設自動複製，設定 `clipboard.copy_on_select = false` 可停用，詳見 COPY-03。
 
 `select_all` 依 COPY-06 的範圍，選取目前分頁保留的全部本機回捲紀錄與畫面文字，不改變捲動位置。只記錄選取範圍，預設不寫入剪貼簿。可再指定格式複製或按 `Esc` 取消。
 
@@ -253,7 +267,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 
 ### COPY-06　複製目前分頁
 
-按 `copy_tab` 快捷鍵或從「編輯」、終端區或分頁標籤選單選擇「複製目前分頁」，將該頁仍保留的全部本機回捲紀錄與目前終端畫面的文字一次寫入系統剪貼簿。無須先選取，已有選取也不限制範圍。操作保留選取、捲動位置與焦點，不新增分頁或向 PTY 傳送輸入。
+從「編輯」、終端區或分頁標籤選單選擇「複製分頁含歷史文字」，將該頁仍保留的全部本機回捲紀錄與目前終端畫面的文字一次寫入系統剪貼簿。`copy_tab` 預設未綁定，可自行設定快捷鍵。無須先選取，已有選取也不限制範圍。操作保留選取、捲動位置與焦點，不新增分頁或向 PTY 傳送輸入。
 
 - 從觸發當下最早保留的列起，依序複製到最新畫面的文字末端，排除未使用的填充格。即使捲到歷史中段，仍包含可見區上方及下方的內容，每列只取一次。持續輸出時不混入觸發後的新文字。
 - 使用替代畫面時，將保留的本機回捲紀錄接上作用中的替代畫面，排除隱藏的一般畫面。範圍不含其他分頁、介面文字、已清除或淘汰的歷史，以及只存在於遠端 tmux 的內容。
@@ -305,7 +319,7 @@ Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 和 `mouse.mi
 | Windows | `%APPDATA%\aconsole\aconsole.toml` |
 | Linux | `$XDG_CONFIG_HOME/aconsole/aconsole.toml`，未設定時使用 `~/.config/aconsole/aconsole.toml` |
 
-沒有檔案時使用內建預設，首版設定變更於重啟後生效。下表列出舊欄位 `mouse.paste_buttons` 的對應方式與設定範例。`right_click` 和 `middle_click` 可依 PASTE-01 自由組合，明確指定的動作逐鍵優先於舊值。
+沒有檔案時使用內建預設。啟動後變更主檔與鍵位檔時，依 CFG-02 熱載入。下表列出舊欄位 `mouse.paste_buttons` 的對應方式與設定範例。`right_click` 和 `middle_click` 可依 PASTE-01 自由組合，明確指定的動作逐鍵優先於舊值。
 
 | 直接貼上 | `right_click` | `middle_click` | 舊 `paste_buttons` |
 |---|---|---|---|
@@ -314,7 +328,7 @@ Windows、Linux X11 與 Wayland 共用規則。`mouse.right_click` 和 `mouse.mi
 | 僅中鍵（預設） | `menu` | `paste` | `["middle"]` |
 | 均不直接貼上 | `menu` | `none` | 無對應值 |
 
-下列範例為跨平台的預設值。
+下列範例與[內建設定](../../../examples/aconsole.toml)的跨平台預設值一致。
 
 ```toml
 [ui]
@@ -328,6 +342,7 @@ theme = "aconsole-dark"
 [window]
 initial_columns = 80
 initial_rows = 24
+remember = false
 hide_title_bar = false
 show_border = true
 
@@ -339,6 +354,7 @@ fallback = []
 
 [tabs]
 position = "top"
+min_width = 12
 show_numbers = true
 number_format = "[{n}] "
 tab_close_button = "active_or_hover"
@@ -364,37 +380,46 @@ show_scrollbar = "auto"
 
 [clipboard]
 default_copy_format = "plain"
+copy_on_select = true
 osc52_write = true
 osc52_background = false
 confirm_multiline_paste = true
 confirm_large_paste = true
 large_paste_threshold = 65536
+ctrl_copy_paste = "off"
 
 [keys]
 show_menu = "Ctrl+Shift+M"
+settings = "Ctrl+Shift+Comma"
 show_config_path = ""
 about = ""
+diagnostics = "Ctrl+Shift+I"
+fullscreen = "F11"
 enable_tab_numbers = true
 toggle_passthrough = "Ctrl+Shift+F12"
-zoom_in = "Ctrl+Equal"
-zoom_out = "Ctrl+Minus"
+zoom_in = ["Ctrl+Equal", "Ctrl+Shift+Equal", "Ctrl+NumpadAdd"]
+zoom_out = ["Ctrl+Minus", "Ctrl+NumpadSubtract"]
 zoom_reset = "Ctrl+0"
 clear_scrollback = "Ctrl+Shift+K"
+scroll_page_up = "Shift+PageUp"
+scroll_page_down = "Shift+PageDown"
+scroll_to_top = "Ctrl+Shift+Home"
+scroll_to_bottom = "Ctrl+Shift+End"
 new_tab = "Ctrl+Shift+T"
 close_tab = "Ctrl+Shift+W"
 close_other_tabs = ""
 rename_tab = ""
 set_tab_color = ""
-next_tab = "Ctrl+Tab"
-previous_tab = "Ctrl+Shift+Tab"
-copy = "Ctrl+Shift+C"
+next_tab = ["Ctrl+Tab", "Ctrl+PageDown"]
+previous_tab = ["Ctrl+Shift+Tab", "Ctrl+PageUp"]
+copy = ["Ctrl+Shift+C", "Ctrl+Insert"]
 copy_plain = "Ctrl+Shift+1"
 copy_ansi = "Ctrl+Shift+2"
 copy_html = "Ctrl+Shift+3"
 select_all = "Ctrl+Shift+A"
 copy_screen = ""
-copy_tab = "Ctrl+Shift+D"
-paste = "Ctrl+Shift+V"
+copy_tab = ""
+paste = ["Ctrl+Shift+V", "Shift+Insert"]
 search = "Ctrl+Shift+F"
 
 [keys.select_tab]
@@ -408,20 +433,24 @@ search = "Ctrl+Shift+F"
 8 = "Alt+8"
 9 = "Alt+9"
 10 = "Alt+0"
-11 = "Alt+Shift+1"
-12 = "Alt+Shift+2"
-13 = "Alt+Shift+3"
-14 = "Alt+Shift+4"
-15 = "Alt+Shift+5"
-16 = "Alt+Shift+6"
-17 = "Alt+Shift+7"
-18 = "Alt+Shift+8"
-19 = "Alt+Shift+9"
+11 = ""
+12 = ""
+13 = ""
+14 = ""
+15 = ""
+16 = ""
+17 = ""
+18 = ""
+19 = ""
 
 [scrollback]
 max_lines_per_tab = 10000
 max_mib_per_tab = 32
 max_mib_total = 128
+
+[cursor]
+shape = "block"
+blink = false
 ```
 
 可另指定 `font.family` 及 `font.fallback` 的字型名稱，`size` 以點為單位，`line_height` 為倍率。`show_scrollbar` 接受 `auto`、`always`、`never`。`Equal` 和 `Minus` 表示等號鍵與減號鍵。

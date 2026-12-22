@@ -165,6 +165,18 @@ Windows GNU 目標交叉編譯與 Clippy 通過。先前在 Wine 執行 `3e9b5cf
 - 拖選改用 14 點，第一格起點 (10, 40)，格寬 12 像素。依指南拖曳並讀回各格背景色，x=47 時無反白，48 與 52 時只有「中」兩格，53 時納入 B，回到 45 後反白消失。三次放開後剪貼簿依序為「中」、「中B」及原標記。
 - README 的 `legacy_gl` 指定 release 通過末列與設定區像素檢查，`tools/smoke.py` 通過英、繁中桌面操作。沙箱內無法連接 X11，改用沙箱外的隔離顯示器。這次範例未在 Wayland、Windows 或實體 GPU 執行。未改程式，未跑效能或穩定性測程。
 
+## 2026-12-22　主選單與快捷鍵驗收條件
+
+沿用上一節環境，版本 `9ad8c73`，繁中、80×24、12 點。依指南設定 `ui.show_menu_bar = true`，以 `menu_state` 等待「檔案」（0）、面板（11）和關閉（99），分別擷取畫面。用相同的 `A中B文C` 測資核對複製操作。
+
+| 案例 | 預期與實測結果 | 判定 |
+|---|---|---|
+| MENU-01 常駐列 | 頂部六類標題依序顯示。Ctrl+Shift+M 開啟「檔案」，點 ☰ 開啟五組面板。Esc 後常駐列仍在，PTY 只收到後續的 `a` | 通過 |
+| COPY-06 鍵位 | 每次先寫入不同於測資的剪貼簿標記。Ctrl+Shift+D 預設保留標記，將 `copy_tab` 綁至該鍵再改綁 F7，兩次都讀到完整測資 | 通過 |
+| CFG-01 預設值 | 依[驗收計畫](acceptance.md)解析 TOML，預設範例與 `examples/aconsole.toml` 相符 | 通過 |
+
+第一次送 F7 時 xdotool 不接受小寫鍵名，該輪逾時作廢。改用 `F7` 後整輪重跑通過。另跑 `cargo test --locked --lib -- config::validate action::dispatch` 及 `cargo test --locked --bin aconsole -- menu:: numbers`，共 8 項通過。只補測表列範圍，未重跑 20 個分頁的桌面操作、遠端 tmux 或其他平台。
+
 ## 實作邊界與待驗項目
 
 - 字形由 cosmic-text 在 CPU 產生遮罩，應用程式快取按估計容量 64 MiB 或 8,192 筆清理，透過 pixels 與 wgpu 呈現。連字目前只處理部分符號對。中日韓文字仍需對應的系統字型。自繪選單沒有原生螢幕閱讀器語意。
