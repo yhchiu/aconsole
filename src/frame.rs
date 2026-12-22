@@ -125,7 +125,7 @@ impl App {
         {
             return CursorIcon::Default;
         }
-        if !self.selecting
+        if self.selecting.is_none()
             && self.local_button.is_none()
             && self.report.is_none()
             && let Some(edge) = self.resize_edge()
@@ -467,7 +467,7 @@ fn frame_gestures_respect_scale_scrollbar_and_tab_actions() {
     assert!(app.frame.pressed.is_none());
     app.click(MouseButton::Left, false);
     assert!(app.frame.last_click.is_none());
-    assert!(app.drag.is_none() && !app.selecting);
+    assert!(app.drag.is_none() && app.selecting.is_none());
 }
 
 #[cfg(all(test, target_os = "linux"))]

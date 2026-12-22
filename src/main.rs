@@ -189,7 +189,7 @@ struct App {
     find: Option<find::Find>,
     scrubbing: bool,
     scroll_time: Instant,
-    selecting: bool,
+    selecting: Option<selection::Drag>,
     clicks: Option<(alacritty_terminal::index::Point, Instant, u8)>,
     dialog: Option<dialog::Dialog>,
     drag: Option<bar::Drag>,
@@ -283,7 +283,7 @@ impl App {
         self.drag = None;
         self.scrubbing = false;
         self.local_button = None;
-        self.selecting = false;
+        self.stop_selecting();
         self.clicks = None;
         self.preedit.clear();
         self.canceled_ime |= self.composition.take().is_some();
@@ -428,7 +428,7 @@ impl App {
     }
     fn move_pointer(&mut self, position: (u32, u32)) {
         let previous = std::mem::replace(&mut self.pointer, position);
-        if self.selecting && !self.dirty && previous != position {
+        if self.selecting.is_some() && !self.dirty && previous != position {
             // These overlays can change even when the selection stays put.
             self.dirty = self.hover.is_some()
                 || self.track().is_some_and(|track| {
@@ -450,7 +450,7 @@ impl App {
         if self.scrubbing {
             return self.scrub();
         }
-        if self.selecting {
+        if self.selecting.is_some() {
             return self.extend();
         }
         if let Some(d) = &mut self.drag {
@@ -617,6 +617,7 @@ impl App {
             }
             "paste" => self.paste(),
             "select_all" => {
+                self.stop_selecting();
                 selection::all(&mut self.tab().screen);
                 self.auto_copy()
             }
@@ -857,6 +858,7 @@ impl App {
             return self.find_key(k, text);
         }
         if k == "escape" && self.tab().screen.term.selection.take().is_some() {
+            self.selecting = None;
             self.dirty = true;
             return;
         }
@@ -904,10 +906,11 @@ impl App {
                 self.act("paste");
                 return;
             }
-            if self.active().screen.term.selection.is_some() {
+            if selection::range(&self.active().screen).is_some() {
                 // Copying clears the selection so the next Ctrl+C interrupts again.
                 self.act("copy");
                 self.tab().screen.term.selection = None;
+                self.selecting = None;
                 return;
             }
         }
@@ -1794,7 +1797,7 @@ impl App {
             find: None,
             scrubbing: false,
             scroll_time: Instant::now(),
-            selecting: false,
+            selecting: None,
             clicks: None,
             dialog: None,
             drag: None,

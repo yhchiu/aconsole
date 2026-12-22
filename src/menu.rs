@@ -431,7 +431,7 @@ impl App {
         if !down {
             if button == MouseButton::Left {
                 self.scrubbing = false;
-                if std::mem::take(&mut self.selecting) {
+                if self.stop_selecting() {
                     self.auto_copy()
                 }
             }

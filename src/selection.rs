@@ -3,6 +3,18 @@ use alacritty_terminal::{
     index::{Column, Line, Point, Side},
     selection::{Selection, SelectionRange, SelectionType},
 };
+
+pub enum Drag {
+    // Shift, word, line and block selections keep their existing anchor.
+    Extend,
+    Linear {
+        press: (u32, u32),
+        // None until the drag starts. The anchor then follows the text as
+        // the terminal scrolls, on either the left or right of the range.
+        anchor: Option<Side>,
+    },
+}
+
 pub fn range(s: &Screen) -> Option<SelectionRange> {
     selected_range(s, s.term.selection.as_ref()?)
 }
@@ -13,11 +25,16 @@ fn selected_range(s: &Screen, selection: &Selection) -> Option<SelectionRange> {
     let mut r = selection.to_range(&s.term)?;
     if !r.is_block {
         r.start = s.character_start(r.start);
-        if s.wide_at(r.end) {
-            r.end.column += 1;
-        }
+        r.end = last_column(s, r.end);
     }
     Some(r)
+}
+
+fn last_column(screen: &Screen, mut p: Point) -> Point {
+    if screen.wide_at(p) {
+        p.column += 1;
+    }
+    p
 }
 
 pub fn contains(s: &Screen, r: SelectionRange, p: Point) -> bool {
@@ -60,6 +77,50 @@ fn expanded(ty: SelectionType, r: SelectionRange, mut point: Point, mut side: Si
     selection
 }
 
+fn linear_drag(
+    screen: &Screen,
+    anchor: &mut Option<Side>,
+    point: Point,
+    x: u32,
+    cw: u32,
+    at_press: bool,
+) -> Option<Selection> {
+    // Read the anchor from the live selection, including when both ends
+    // coincide. A saved grid point would go stale as PTY output scrolls.
+    let mut previous = screen.term.selection.clone()?;
+    previous.include_all();
+    let bounds = previous.to_range(&screen.term)?;
+    let start = screen.character_start(if *anchor == Some(Side::Right) {
+        bounds.end
+    } else {
+        bounds.start
+    });
+    let end = screen.character_start(point);
+    let backwards = end < start;
+    let (origin, side) = if backwards {
+        (last_column(screen, start), Side::Right)
+    } else {
+        (start, Side::Left)
+    };
+    *anchor = Some(side);
+    let mut selection = Selection::new(SelectionType::Simple, origin, side);
+    if at_press {
+        return Some(selection);
+    }
+
+    // Compare twice the pixel offset to the full character width. A tie
+    // stays outside the selection in either direction.
+    let last = last_column(screen, end);
+    let width = if end == last { cw } else { 2 * cw };
+    let twice_offset = x.saturating_sub(end.column.0 as u32 * cw).saturating_mul(2);
+    if end == start || twice_offset > width || (backwards && twice_offset == width) {
+        selection.update(last, Side::Right);
+    } else {
+        selection.update(end, Side::Left);
+    }
+    Some(selection)
+}
+
 impl App {
     pub fn point(&self) -> Point {
         let (x, y) = self.coords();
@@ -80,7 +141,7 @@ impl App {
     pub fn select(&mut self) {
         let p = self.point();
         let side = self.side(p);
-        self.selecting = true;
+        self.selecting = Some(Drag::Extend);
         let screen = &mut self.tabs[self.index].screen;
         screen.selected_all = false;
         if self.mods == Mods::SHIFT
@@ -109,22 +170,65 @@ impl App {
             3 => SelectionType::Lines,
             _ => SelectionType::Simple,
         };
+        if ty == SelectionType::Simple {
+            self.selecting = Some(Drag::Linear {
+                press: self.pointer,
+                anchor: None,
+            });
+        }
+        self.dirty |=
+            !matches!(ty, SelectionType::Simple | SelectionType::Block) || range(screen).is_some();
         screen.term.selection = Some(Selection::new(ty, p, side));
-        self.dirty = true;
+    }
+    pub fn stop_selecting(&mut self) -> bool {
+        if self.selecting.take().is_none() {
+            return false;
+        }
+        if let Some(tab) = self.tabs.get_mut(self.index) {
+            let selection = &mut tab.screen.term.selection;
+            if selection.as_ref().is_some_and(Selection::is_empty) {
+                *selection = None;
+            }
+        }
+        true
     }
     pub fn extend(&mut self) {
         let p = self.point();
-        let side = self.side(p);
-        let screen = &mut self.tabs[self.index].screen;
-        if let Some(s) = &mut screen.term.selection {
-            // Keep the exact anchor for copying and future motion. Adjacent
-            // half-cells and different points in a word can paint the same range.
-            let previous = s.clone();
-            s.update(p, side);
-            if !self.dirty && previous != *s {
-                self.dirty = selected_range(screen, &previous) != range(screen);
+        let screen = &self.tabs[self.index].screen;
+        let Some(previous) = &screen.term.selection else {
+            self.selecting = None;
+            return;
+        };
+        let left = self.margins().0;
+        let next = match &mut self.selecting {
+            Some(Drag::Linear { press, anchor }) => {
+                if anchor.is_none() {
+                    let dx = f64::from(self.pointer.0.abs_diff(press.0));
+                    let dy = f64::from(self.pointer.1.abs_diff(press.1));
+                    if dx * dx + dy * dy < (f64::from(self.cell.0) / 4.).powi(2) {
+                        return;
+                    }
+                }
+                linear_drag(
+                    screen,
+                    anchor,
+                    p,
+                    self.pointer.0.saturating_sub(left),
+                    self.cell.0,
+                    self.pointer == *press,
+                )
             }
+            Some(Drag::Extend) => {
+                let mut next = previous.clone();
+                next.update(p, self.side(p));
+                Some(next)
+            }
+            None => return,
+        };
+        if !self.dirty && Some(previous) != next.as_ref() {
+            self.dirty = range(screen) != next.as_ref().and_then(|s| selected_range(screen, s));
         }
+        self.tabs[self.index].screen.term.selection = next;
     }
 }
 
@@ -143,8 +247,10 @@ fn dragging_across_either_half_highlights_and_copies_the_whole_character() {
     for (start, end, block, text, first, second) in [
         (2, 3, false, "中", 1..3, 0..0),
         (2, 1, false, "中", 1..3, 0..0),
-        (2, 4, false, "中文", 1..5, 0..0),
-        (4, 2, false, "中文", 1..5, 0..0),
+        (2, 4, false, "中", 1..3, 0..0),
+        (4, 2, false, "文", 3..5, 0..0),
+        (2, 5, false, "中文", 1..5, 0..0),
+        (4, 1, false, "中文", 1..5, 0..0),
         (2, 4, true, "中文\ncd", 1..5, 2..4),
     ] {
         app.mods = if block {
@@ -195,6 +301,129 @@ fn dragging_within_a_wide_character_preserves_the_anchor_and_skips_repainting() 
     assert!(!app.dirty);
     app.move_pointer(at(2));
     assert!(app.dirty && range(&app.active().screen).is_none());
+    app.dirty = false;
+    app.move_pointer((x + 2 * cw + 1, y + 1));
+    assert!(app.dirty && range(&app.active().screen).is_some());
+    app.move_pointer(at(2));
+    app.click(MouseButton::Left, false);
+    assert!(app.active().screen.term.selection.is_none());
+}
+
+#[test]
+fn drag_threshold_uses_distance_from_press_and_does_not_start_scrolling() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.cell.0 = 12;
+    let (x, y, _, _) = app.margins();
+    app.pointer = (x + 5, y);
+    app.select();
+    app.dirty = false;
+    app.move_pointer((x + 7, y + 2));
+    app.move_pointer((x + 3, y));
+    let mut next = None;
+    app.scroll_tick(&mut next);
+    assert!(next.is_none() && !app.dirty && range(&app.active().screen).is_none());
+    app.click(MouseButton::Left, false);
+    assert!(app.active().screen.term.selection.is_none());
+
+    for (dx, dy) in [(3, 0), (0, 3), (2, 3)] {
+        app.clicks = None;
+        app.pointer = (x + 11, y + 1);
+        app.select();
+        app.move_pointer((x + 11 + dx, y + 1 + dy));
+        let r = range(&app.active().screen).unwrap();
+        assert_eq!((r.start.column, r.end.column), (Column(0), Column(0)));
+    }
+}
+
+#[test]
+fn linear_drag_includes_the_pressed_character_and_crosses_whole_midpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.tab().screen.feed("A中B文C".as_bytes());
+    let (x, y, _, _) = app.margins();
+    let w = app.cell.0;
+    let colors = app.c.colors;
+    // Sweep every press pixel on a narrow and a wide character, then reverse.
+    for press in w..4 * w {
+        app.clicks = None;
+        app.pointer = (x + press, y + 1);
+        app.select();
+        let on_b = press >= 3 * w;
+        for (to, expected) in [
+            (7 * w, if on_b { "B文C" } else { "中B文C" }),
+            (5 * w + 1, if on_b { "B文" } else { "中B文" }),
+            (5 * w, if on_b { "B" } else { "中B" }),
+            (w / 2, if on_b { "中B" } else { "中" }),
+            (w / 2 - 1, if on_b { "A中B" } else { "A中" }),
+            (2 * w - 1, if on_b { "中B" } else { "中" }),
+            (2 * w, if on_b { "B" } else { "中" }),
+            (3 * w + w / 2, if on_b { "B" } else { "中" }),
+            (3 * w + w / 2 + 1, if on_b { "B" } else { "中B" }),
+        ] {
+            app.move_pointer((x + to, y + 1));
+            if to == press {
+                assert!(range(&app.active().screen).is_none());
+            } else {
+                let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+                assert_eq!(out.text, expected, "press={press} to={to}");
+            }
+        }
+    }
+}
+
+#[test]
+fn drag_direction_follows_row_order_across_hard_and_soft_wraps() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    let (x, y, _, _) = app.margins();
+    let (w, h) = app.cell;
+    let colors = app.c.colors;
+    app.tab().screen.feed("abc中x\r\nAB文C\r\n中de".as_bytes());
+    app.pointer = (x + 3 * w, y + h + 1);
+    app.select();
+    for (px, row, text) in [
+        (w, 2, "文C"),
+        (w + 1, 2, "文C\n中"),
+        (4 * w, 0, "x\nAB文"),
+        (4 * w - 1, 0, "中x\nAB文"),
+        (3 * w + 1, 1, "文"),
+    ] {
+        app.move_pointer((x + px, y + row * h + 1));
+        let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+        assert_eq!(out.text, text);
+    }
+    app.tab().screen.feed("\x1b[4;79H字a".as_bytes());
+    app.pointer = (x + 79 * w, y + 3 * h + 1);
+    app.select();
+    app.move_pointer((x + w, y + 4 * h + 1));
+    let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+    assert_eq!(out.text, "字a");
+}
+
+#[test]
+fn linear_anchor_follows_output_and_cannot_reappear_after_cancellation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    let (x, y, _, _) = app.margins();
+    let w = app.cell.0;
+    app.tab().screen.feed("A中B\r\nxyz".as_bytes());
+    app.pointer = (x + 3 * w - 1, y + 1);
+    app.select();
+    app.move_pointer((x, y + 1));
+    app.tab().screen.feed(b"\x1b[24;1H\n");
+    app.move_pointer((x + w, y + 1));
+    let colors = app.c.colors;
+    let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+    assert_eq!(out.text, "中B\nx");
+    app.move_pointer((x, y));
+    app.scroll_time = Instant::now();
+    app.scroll_tick(&mut None);
+    let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+    assert_eq!(out.text, "A中");
+    app.key("escape", "");
+    app.move_pointer((x + w, y + 1));
+    assert!(app.selecting.is_none() && range(&app.active().screen).is_none());
 }
 
 #[test]
@@ -230,7 +459,14 @@ impl App {
         self.dirty = true
     }
     pub fn scroll_tick(&mut self, next: &mut Option<Instant>) {
-        if !self.selecting || self.tabs.is_empty() {
+        if self.selecting.is_none() || self.tabs.is_empty() {
+            return;
+        }
+        let Some(selection) = &self.active().screen.term.selection else {
+            self.selecting = None;
+            return;
+        };
+        if matches!(self.selecting, Some(Drag::Linear { .. })) && selection.is_empty() {
             return;
         }
         let y = self.margins().1;
@@ -374,8 +610,17 @@ fn drag_tracks_grid_midpoints_in_both_directions_and_clamps_in_padding() {
                 app.pointer.0 = px;
                 app.extend();
                 let offset = px.clamp(x, right) - x;
-                let end = ((offset + width.div_ceil(2)) / width) as usize;
-                let expected = (end != 5).then(|| (end.min(5), end.max(5), block));
+                let expected = if block {
+                    let end = ((offset + width.div_ceil(2)) / width) as usize;
+                    (end != 5).then(|| (end.min(5), end.max(5), true))
+                } else if offset == 5 * width {
+                    None
+                } else if offset < 5 * width {
+                    Some((((offset + width / 2) / width) as usize, 6, false))
+                } else {
+                    let end = ((offset + (width - 1) / 2) / width) as usize;
+                    Some((5, end.max(6), false))
+                };
                 let actual = range(&app.active().screen)
                     .map(|r| (r.start.column.0, r.end.column.0 + 1, r.is_block));
                 assert_eq!(actual, expected, "x={px} width={width} tabs={tabs}");
@@ -392,6 +637,8 @@ fn redraw_only_when_drag_changes_the_range_or_an_overlay() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
     app.c.scrolling.show_scrollbar = "always".into();
+    // Leave a pixel between crossing the midpoint and entering the hover area.
+    app.cell.0 = 12;
     let (x, y, _, _) = app.margins();
     let w = app.cell.0;
     let y = y + 1;
@@ -403,12 +650,14 @@ fn redraw_only_when_drag_changes_the_range_or_an_overlay() {
     app.move_pointer((x + w - 1, y));
     assert!(!app.dirty);
     app.move_pointer((x + w / 2 - 1, y));
+    assert!(!app.dirty && range(&app.active().screen).is_some());
+    app.move_pointer((x, y));
     assert!(app.dirty && range(&app.active().screen).is_none());
     app.move_pointer((x, y));
     assert!(app.dirty, "must preserve pending redraws");
 
     let right = x + w * app.size.0 as u32;
-    app.move_pointer((right - w / 2, y));
+    app.move_pointer((right - w / 2 + 1, y));
     app.dirty = false;
     app.move_pointer((right, y));
     assert!(app.dirty, "scrollbar hover changed at the last cell");
@@ -429,15 +678,17 @@ fn word_and_line_drags_compare_expanded_ranges_and_preserve_scroll_redraws() {
     app.tab().screen.feed(b"\x1b[Hone two\r\nthree");
     let (x, y, _, _) = app.margins();
     let (w, h) = app.cell;
-    for ty in [SelectionType::Semantic, SelectionType::Lines] {
+    for count in [2, 3] {
         app.pointer = (x, y + 1);
-        app.select();
-        app.tab().screen.term.selection.as_mut().unwrap().ty = ty;
+        app.clicks = None;
+        for _ in 0..count {
+            app.select();
+        }
         app.dirty = false;
         app.move_pointer((x + w, y + 1));
         assert!(!app.dirty);
         app.move_pointer((x + 4 * w, y + 1));
-        assert_eq!(app.dirty, ty == SelectionType::Semantic);
+        assert_eq!(app.dirty, count == 2);
         app.dirty = false;
         app.move_pointer((x + 4 * w, y + h));
         assert!(app.dirty);
@@ -479,7 +730,7 @@ fn shift_click_grows_a_reverse_selection_and_can_continue_dragging() {
             range(&app.active().screen),
             Some(SelectionRange::new(start, end, false))
         );
-        assert!(!app.selecting && app.clicks.is_none());
+        assert!(app.selecting.is_none() && app.clicks.is_none());
     }
     app.pointer = at(9, 2);
     app.select();
