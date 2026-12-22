@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from common import LabError
 from provision.measure import check_load
-from settings_memory import identity, series
+from settings_memory import identity, phases, series
 
 
 class SettingsMemory(unittest.TestCase):
@@ -28,6 +28,45 @@ class SettingsMemory(unittest.TestCase):
         with patch("pathlib.Path.read_text", return_value="123 (x) Z"):
             with self.assertRaises(LabError):
                 identity(123)
+
+    def trace(self):
+        """Ten samples a second: open at 0.3 s, close at 0.7 s."""
+        rows = []
+        for i in range(12):
+            editor = ("7", "70") if 4 <= i <= 7 else None
+            extra = {4: 500, 5: 30, 6: 40, 7: 20}.get(i, 0)
+            rows.append((i / 10, (1, 2), editor, 100, extra, 0, i * 10,
+                         (i - 3) * 20 if editor else 0))
+        marks = [(.05, "idle"), (.35, "start"), (.55, "page"), (.75, "after"), (1.05, "end")]
+        return rows, marks
+
+    def test_stages_align_with_marks_and_keep_a_short_peak(self):
+        rows, marks = self.trace()
+        self.assertEqual(phases(rows, marks, .1), [
+            ("idle", 3, 300, 100, 100, 30, 0),
+            ("start", 2, 200, 365, 600, 20, 40),
+            ("page", 2, 200, 130, 140, 20, 40),
+            ("after", 3, 300, 100, 100, 30, 0),
+        ])
+
+    def test_stages_reject_gaps_exits_and_replaced_processes(self):
+        rows, marks = self.trace()
+        for broken in (
+            rows[:2] + rows[9:],                                   # samples missing
+            rows[1:],                                              # nothing before the first mark
+            rows[:-2],                                             # stopped before the last mark
+            [(*row[:3], 0, *row[4:]) for row in rows],             # terminal gone
+            [(row[0], (1, i // 6), *row[2:]) for i, row in enumerate(rows)],
+            [(*row[:2], ("7", str(i)), *row[3:]) if row[2] else row for i, row in enumerate(rows)],
+            [(*row[:4], 0, *row[5:]) for row in rows],             # settings without memory
+            [(*row[:6], 0 if i == 5 else row[6], row[7]) for i, row in enumerate(rows)],
+            rows[:3] + [rows[2]] + rows[3:],                       # time did not advance
+        ):
+            with self.assertRaises(LabError):
+                phases(broken, marks, .1)
+        for broken in (marks[:1], marks[::-1], []):
+            with self.assertRaises(LabError):
+                phases(rows, broken, .1)
 
     def test_interference(self):
         with self.assertRaises(LabError):

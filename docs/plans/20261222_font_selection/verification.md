@@ -49,3 +49,51 @@
 ## 2026-12-22　文件檢查
 
 三份規劃文件的 34 個相對連結與錨點、4 個表格的欄數、TOML 範例語法及 9 個工作編號均已核對。此輪只檢查文件，未變更程式或執行效能測程。
+
+## 2026-12-23　01 現況測程
+
+**環境**　Debian 13、4 核心、3.9 GB 記憶體、Xvfb、X11 Cpu 後端（設定視窗為 Vulkan Cpu）、100% 縮放、120×40、14 點、游標不閃爍、系統語系 `C.UTF-8`。A 為 `69b0bfd` 的 release，與字型工作開始前的程式相同，SHA-256 前綴 `2b7cfa101cfe`。字型庫為主機的 58 個字型面，加上只對測試行程開放的 Noto CJK 20240730（Debian 套件解壓至未納入版控的目錄，經 `XDG_DATA_HOME` 提供）。
+
+### 實際字型
+
+`FontSystem` 的語系分別固定為 `zh-TW`、`en-US`、`ja-JP`，三者結果相同，表中合併列出。測試程式未提交，改以 02 的固定字型庫測試取代。
+
+| 介面 | `font.fallback` | A、é | ｛ | 繁骨国ㄅ， | あ한 |
+|---|---|---|---|---|---|
+| 英文 | 空 | JetBrains Mono NL | JetBrains Mono NL | Unifont Sample | Unifont Sample |
+| 繁中 | 空 | JetBrains Mono NL | Noto Sans CJK TC | Noto Sans CJK TC | Unifont Sample |
+| 英文 | Noto Sans CJK JP | JetBrains Mono NL | JetBrains Mono NL | Noto Sans CJK JP | Noto Sans CJK JP |
+| 繁中 | Noto Sans CJK JP | JetBrains Mono NL | Noto Sans CJK JP | Noto Sans CJK JP | Noto Sans CJK JP |
+
+只換介面語言，共用漢字與全形標點就換了字型，與規劃時的觀察一致。假名與諺文不受介面語言影響。
+
+### 設定視窗
+
+`tools/vm/settings_memory.py --fonts A A`，每個行程開啟設定兩次，共四次。每 50 ms 取樣，更短的尖峰可能漏測。首幀時間從外部送鍵算起，含約 25 ms 的按鍵間隔。
+
+| 階段 | 同一終端第一次開啟 | 關閉後重開 |
+|---|---:|---:|
+| 送鍵至首幀 | 397、407 ms | 228、233 ms |
+| 啟動期間私有合計峰值 | 137.5、137.4 MiB | 130.5、129.3 MiB |
+| 啟動的設定行程 CPU | 440、440 ms | 270、290 ms |
+| 一般頁靜置，設定行程 CPU | 0、0 ms | 0、0 ms |
+| 進入字型頁並靜置，設定行程 CPU | 190、190 ms | 170、190 ms |
+| 字型頁，私有合計 | 137.6、138.7 MiB | 130.9、130.9 MiB |
+| 輸入 10 個字元，設定行程 CPU | 940、1,010 ms | 950、1,030 ms |
+| 儲存關閉後，終端私有 | 63.8、63.5 MiB | 63.8、63.5 MiB |
+
+直接執行 `--settings` 至視窗出現為 504、525、529 ms，1.2 秒後私有記憶體為 129.6、129.9、129.6 MiB。舊版沒有字型選單，首次展開與搜尋無可比項目。
+
+### 終端
+
+| 項目 | A | 重複 A |
+|---|---:|---:|
+| 開啟選單 P95，六輪各 200 次的平均 | 4.54 ms | 4.74 ms |
+| 五秒固定速率輸出純 ASCII 的 CPU | 380 ms | 410 ms |
+| 同上，中日韓混排 | 30 ms | 20 ms |
+| 同上，不斷換字使字形快取淘汰 | 3,690 ms | 3,520 ms |
+| 淘汰情境的私有記憶體 | 97 MiB | 97 MiB |
+
+本機回顯 P95 4.3 ms，九個忙碌背景分頁時 5.4 ms，單頁私有記憶體 52.7 MiB，十頁 54.8 MiB，閒置 CPU 0%。各項每次取 200 筆且暖機較短，只供前後比較，不能取代正式驗收。
+
+`sh tools/vm/test.sh` 通過。新取樣邏輯以合成資料測試階段對齊、短暫峰值、漏樣、行程退出與替換。

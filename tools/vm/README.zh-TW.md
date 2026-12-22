@@ -303,9 +303,10 @@ xvfb-run -a cargo test --locked --bin aconsole rebuild_with_live_sessions -- --i
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py "$A" "$B" "$B" "$A"
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --save "$A" "$B" "$B" "$A"
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --cycles "$B"
+xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --fonts "$A" "$B"
 ~~~
 
-before、open、after 依序列出私有合計中位、合計峰值、Swap 峰值、主行程與設定行程各自的私有中位（KiB）。啟動列為送鍵至首幀的毫秒數與啟動期間的觀測峰值。cycle 列出次數、終端私有 KiB、Swap KiB、執行緒與 FD。量測範圍和限制見[階段 11 紀錄](../../docs/plans/20261220_settings_process/verification.md)。
+before、open、after 依序列出私有合計中位、合計峰值、Swap 峰值、主行程與設定行程各自的私有中位（KiB）。啟動列為送鍵至首幀的毫秒數與啟動期間的觀測峰值。cycle 列出次數、終端私有 KiB、Swap KiB、執行緒與 FD。--fonts 開啟設定兩次，每次輸入字型名稱後儲存，每 50 ms 取樣一次。各階段依序列出樣本數、毫秒數、私有合計中位與峰值（KiB），以及終端和設定行程各自的 CPU 毫秒數。漏樣、行程退出或換成其他行程時該輪作廢，存檔內容也必須是輸入的名稱。字型欄位不在預設位置時，以 --field X,Y 指定視窗內座標。量測範圍和限制見[階段 11 紀錄](../../docs/plans/20261220_settings_process/verification.md)。
 
 同一個 release 終端開關設定前後的完整閒置與回顯測程如下。隱藏和常駐選單各啟動一次，每次量完第一組才開啟並取消設定，確認回到原 PTY。兩組都暖機 60 秒、逐秒取 300 筆，再暖機一鍵、驗證 1,000 筆回顯，echo_ms 列出最近秩 P95。每秒檢查焦點並沿用獨占條件。Wayland 將 x11 改為 wayland。
 

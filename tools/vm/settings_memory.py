@@ -8,6 +8,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import tempfile
+import threading
 import time
 import tomllib
 
@@ -51,6 +52,83 @@ def series(rows, count, interval):
         require(private > 0 and (extra > 0 if child else extra == 0), "samples")
         totals.append(private + extra)
     return statistics.median(totals), max(totals), max(row[-1] for row in rows)
+
+
+def phases(rows, marks, interval):
+    """Split continuous samples at marks, so no change of stage hides a peak."""
+    names = [name for _, name in marks[:-1]]
+    require(names and all(a[0] < b[0] for a, b in zip(marks, marks[1:])), "samples")
+    require(rows and rows[0][0] <= marks[0][0] and rows[-1][0] >= marks[-1][0], "samples")
+    result = []
+    for previous, row in zip(rows, rows[1:]):
+        require(0 < row[0] - previous[0] < interval * 6, "samples")
+        require(row[1] == previous[1], "process")
+        require(row[2] == previous[2] or None in (row[2], previous[2]), "process")
+        require(row[6] >= previous[6], "samples")
+        require(row[2] != previous[2] or row[7] >= previous[7], "samples")
+    for name, (start, _), (end, _) in zip(names, marks, marks[1:]):
+        # Keep the sample just before the stage: CPU time is a difference.
+        first = max(i for i, row in enumerate(rows) if row[0] <= start)
+        part = [row for row in rows[first:] if row[0] <= end]
+        inside = part[1:]
+        require(inside, "samples")
+        for row in inside:
+            require(row[3] > 0 and (row[4] > 0 if row[2] else row[4] == 0), "samples")
+        totals = [row[3] + row[4] for row in inside]
+        # A process that appears brings its whole CPU time, one that leaves none.
+        editor = sum(row[7] - (old[7] if old[2] else 0) for old, row in zip(part, inside) if row[2])
+        result.append((name, len(inside), round((end - start) * 1000), statistics.median(totals),
+                       max(totals), part[-1][6] - part[0][6], editor))
+    return result
+
+
+def ticks(key):
+    if key is None:
+        return 0
+    fields = Path("/proc", str(key[0]), "stat").read_text().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) * 1000 // os.sysconf("SC_CLK_TCK")
+
+
+class Trace:
+    """Sample both processes in the background while the driver sends input."""
+
+    def __init__(self, main, interval=.05):
+        self.main, self.editor, self.interval = main, None, interval
+        self.rows, self.marks, self.error = [], [], None
+        self.stopping = threading.Event()
+        self.thread = threading.Thread(target=self.run)
+        self.thread.start()
+
+    def run(self):
+        try:
+            while not self.stopping.wait(self.interval):
+                editor = self.editor
+                try:
+                    row = capture(self.main, editor)
+                    self.rows.append((*row, ticks(self.main), ticks(editor)))
+                except (FileNotFoundError, ProcessLookupError):
+                    # Only the settings window may close during a trace.
+                    require(editor is not None and Path("/proc", str(self.main[0])).exists(), "process")
+                    self.editor = None
+        except Exception as error:
+            self.error = error
+
+    def mark(self, name):
+        require(self.error is None and self.thread.is_alive(), "samples")
+        # A stage starts after its first sample, never between two of them.
+        count = len(self.rows)
+        while len(self.rows) == count:
+            require(self.error is None, "samples")
+            time.sleep(.002)
+        self.marks.append((time.monotonic(), name))
+
+    def finish(self):
+        self.mark("end")
+        time.sleep(self.interval * 3)
+        self.stopping.set()
+        self.thread.join(5)
+        require(self.error is None and not self.thread.is_alive(), "samples")
+        return phases(self.rows, self.marks, self.interval)
 
 
 def children(pid):
@@ -189,11 +267,70 @@ def measure(app, guard, args, config):
     print("mappings after", *snapshot(app), flush=True)
 
 
+def click(window, x, y):
+    xdo("mousemove", "--window", window, str(x), str(y))
+    time.sleep(.1)
+    xdo("click", "1")
+
+
+def fonts(app, guard, config, field):
+    """Trace the font page, then prove the typed name reached the file."""
+    window = xdo("search", "--sync", "--onlyvisible", "--pid", str(app.pid)).splitlines()[0]
+    xdo("windowfocus", window)
+    require(read_line(app.stdout) == "adapter X11 Cpu", "samples")
+    time.sleep(2)
+    main = identity(app.pid)
+    for name in ("Trace Mono", "Trace Sans"):
+        trace = Trace(main)
+        try:
+            trace.mark("idle")
+            time.sleep(2)
+            trace.mark("start")
+            xdo("key", "--delay", "25", "F9")
+            deadline = time.monotonic() + 10
+            while not select.select([app.stdout], [], [], .01)[0]:
+                require(time.monotonic() < deadline, "timeout")
+                trace.editor = trace.editor or current_editor(app)
+            require(read_line(app.stdout) == "settings_frame", "samples")
+            trace.editor = trace.editor or current_editor(app)
+            editor = trace.editor
+            target = xdo("search", "--sync", "--onlyvisible", "--pid", editor[0])
+            xdo("windowfocus", target)
+            guard.check(app.pid, editor)
+            trace.mark("general")
+            time.sleep(2)
+            trace.mark("page")
+            click(target, 60, 192)
+            time.sleep(2)
+            trace.mark("typing")
+            click(target, *field)
+            xdo("key", "ctrl+a")
+            xdo("type", "--delay", "40", name)
+            time.sleep(.5)
+            trace.mark("save")
+            xdo("key", "ctrl+s")
+            deadline = time.monotonic() + 8
+            while Path("/proc", editor[0]).exists():
+                require(time.monotonic() < deadline, "timeout")
+                time.sleep(.01)
+            trace.mark("after")
+            xdo("windowfocus", window)
+            time.sleep(2)
+            for row in trace.finish():
+                print(*row, flush=True)
+        finally:
+            trace.stopping.set()
+        require(tomllib.loads(config.read_text())["font"]["family"] == name, "config")
+        guard.check(app.pid)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binaries", type=Path, nargs="+")
     parser.add_argument("--save", action="store_true")
     parser.add_argument("--cycles", action="store_true")
+    parser.add_argument("--fonts", action="store_true", help="trace the font page by stage")
+    parser.add_argument("--field", default="650,122", help="font family field, X,Y in the window")
     args = parser.parse_args()
     guard = Guard()
     require(len(guard.owned) == 2, "environment")
@@ -209,7 +346,10 @@ def main():
                 cwd=work, env=env, stdout=subprocess.PIPE, bufsize=0,
             ) as app:
                 try:
-                    measure(app, guard, args, config)
+                    if args.fonts:
+                        fonts(app, guard, config, args.field.split(","))
+                    else:
+                        measure(app, guard, args, config)
                 finally:
                     if app.poll() is None:
                         # The editor normally outlives its parent. On test failure,
