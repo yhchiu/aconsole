@@ -1,6 +1,6 @@
 use super::Fonts;
 use aconsole::{config::Font, lang::Lang};
-use cosmic_text::{Attrs, Buffer, Family, FontSystem, Shaping, Weight, fontdb};
+use cosmic_text::{Attrs, Buffer, Family, FontSystem, Shaping, Weight, fontdb, ttf_parser};
 use std::sync::Arc;
 use unicode_script::{Script, UnicodeScript};
 use unicode_segmentation::UnicodeSegmentation;
@@ -146,25 +146,59 @@ impl Fonts {
         })
     }
 
+    /// A font for the Chinese text in the settings window, which egui cannot find itself.
     pub fn settings_font(&mut self) -> Option<egui::FontData> {
         let db = self.system().db();
-        for family in TRADITIONAL
-            .into_iter()
-            .chain(["Noto Sans CJK SC", "Microsoft YaHei"])
-        {
-            if let Some(id) = db.query(&fontdb::Query {
+        db.with_face_data(settings_face(db, SAMPLE)?, |bytes, index| {
+            let mut data = egui::FontData::from_owned(bytes.to_vec());
+            data.index = index;
+            data
+        })
+    }
+}
+
+/// Characters from the Traditional Chinese interface. A font without them would
+/// leave boxes in the settings window.
+const SAMPLE: &str = "繁體中文設定儲存關閉鍵盤啟動遞補";
+
+/// Prefer families known to read well, then take any installed font with these characters.
+fn settings_face(db: &fontdb::Database, sample: &str) -> Option<fontdb::ID> {
+    let covers = |&id: &fontdb::ID| {
+        let check = |bytes: &[u8], index| {
+            // Bitmap fonts map characters too, but egui draws only outlines.
+            ttf_parser::Face::parse(bytes, index).is_ok_and(|face| {
+                sample.chars().all(|c| {
+                    face.glyph_index(c)
+                        .is_some_and(|glyph| face.glyph_bounding_box(glyph).is_some())
+                })
+            })
+        };
+        db.with_face_data(id, check).unwrap_or(false)
+    };
+    let known = TRADITIONAL.into_iter().chain([
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+        "Source Han Sans TC",
+        "WenQuanYi Micro Hei",
+        "WenQuanYi Zen Hei",
+        "Droid Sans Fallback",
+    ]);
+    known
+        .filter_map(|family| {
+            db.query(&fontdb::Query {
                 families: &[Family::Name(family)],
                 ..Default::default()
-            }) {
-                return db.with_face_data(id, |bytes, index| {
-                    let mut data = egui::FontData::from_owned(bytes.to_vec());
-                    data.index = index;
-                    data
-                });
-            }
-        }
-        None
-    }
+            })
+        })
+        .find(covers)
+        .or_else(|| {
+            let mut faces: Vec<_> = db.faces().collect();
+            faces.sort_by_key(|f| {
+                let weight = f.weight.0.abs_diff(Weight::NORMAL.0);
+                (f.style != fontdb::Style::Normal, weight)
+            });
+            faces.into_iter().map(|f| f.id).find(covers)
+        })
 }
 
 #[cfg(test)]
@@ -297,6 +331,28 @@ mod tests {
         let id = buffer.layout_runs().next().unwrap().glyphs[0].font_id;
         assert_eq!(fs.db().face(id).unwrap().families[0].0, "Noto Sans CJK JP");
         assert!(fonts.settings_font().is_some());
+    }
+
+    #[test]
+    fn settings_use_any_installed_font_that_has_the_characters() {
+        let name = |db: &fontdb::Database, sample| {
+            let face = db.face(settings_face(db, sample)?)?;
+            Some((face.families[0].0.clone(), face.weight))
+        };
+        // The embedded font stands in for a font of an unlisted family.
+        let mut db = embedded_fonts();
+        let regular = Some((DEFAULT_FAMILY.into(), Weight::NORMAL));
+        assert_eq!(name(&db, "Ag"), regular);
+        assert_eq!(name(&db, SAMPLE), None);
+        // A listed family comes first, but only with the characters it needs.
+        let mut face = db.faces().next().unwrap().clone();
+        face.families[0].0 = TRADITIONAL[1].into();
+        db.push_face_info(face);
+        assert_eq!(
+            name(&db, "Ag"),
+            Some((TRADITIONAL[1].into(), Weight::NORMAL))
+        );
+        assert_eq!(name(&db, SAMPLE), None);
     }
 
     #[test]

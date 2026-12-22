@@ -31,7 +31,7 @@ WAYLAND_DISPLAY= ./aconsole
 
 ## Chinese text shows boxes or mixed fonts
 
-Install a suitable font, such as `fonts-noto-cjk` on Debian, then set the fallback order under [Fonts](appearance.md#fonts).
+Install a suitable font, such as `fonts-noto-cjk` on Debian, then set the fallback order under [Fonts](appearance.md#fonts). The order applies to the terminal, tabs, and menus. The settings window picks an installed Traditional Chinese font by itself, so reopen it after installing one.
 
 ## Settings have no effect
 

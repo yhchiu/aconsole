@@ -31,7 +31,7 @@ WAYLAND_DISPLAY= ./aconsole
 
 ## 中文顯示為方框或字型不一致
 
-請安裝繁體中文字型，例如 Debian 的 `fonts-noto-cjk`，再依[字型設定](appearance.zh-TW.md#字型)指定遞補順序。
+請安裝繁體中文字型，例如 Debian 的 `fonts-noto-cjk`，再依[字型設定](appearance.zh-TW.md#字型)指定遞補順序。遞補順序只影響終端機、分頁與選單。設定視窗會自動選用已安裝的繁體中文字型，安裝後重新開啟即可。
 
 ## 設定沒有生效
 
