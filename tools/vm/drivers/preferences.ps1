@@ -101,6 +101,25 @@ copy_tab="Ctrl+Shift+D"
 
         Send-Key 120
         Wait-Settings $true
+        # Escape leaves only the font list. Enter chooses the one match.
+        Click-Point 60 192
+        Set-Clipboard -Value 'jetbrains'
+        Click-Point 868 195
+        Send-Key 17,86
+        Send-Key 27
+        Wait-Settings $true
+        Check-File $edited
+        Click-Point 868 195
+        Send-Key 17,86
+        Send-Key 13
+        Send-Key 17,83
+        Wait-Settings $false 10
+        if ([IO.File]::ReadAllText($file) -notmatch 'family\s*=\s*"JetBrains Mono NL"') { throw }
+        [IO.File]::WriteAllText($file,$edited)
+        Start-Sleep -Milliseconds 800
+
+        Send-Key 120
+        Wait-Settings $true
         Click-Point 517 169
         $external = $edited + "`n[font]`nsize = 15.0 # external`n"
         [IO.File]::WriteAllText($file,$external)

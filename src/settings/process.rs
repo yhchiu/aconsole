@@ -19,6 +19,16 @@ pub(super) fn report_frame() {
     }
 }
 
+/// How long an input took to show a font list. Written only while measuring.
+pub(super) fn report_list(cause: &str, since: std::time::Instant, matches: usize, reads: usize) {
+    if std::env::var_os(FRAME).is_some() {
+        let us = since.elapsed().as_micros();
+        let line = format!("font_list {cause} {us} {matches} {reads}\n");
+        // A terminal closes this pipe after the first frame.
+        let _ = io::stdout().write_all(line.as_bytes());
+    }
+}
+
 pub(super) fn launcher() -> Option<u32> {
     std::env::var(CHILD)
         .ok()?

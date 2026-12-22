@@ -18,6 +18,10 @@ pub(super) struct Picker {
     /// One number per ordered row. It moves with the row and is never used again.
     rows: Vec<u64>,
     next_row: u64,
+    /// What this frame shows, for measurements: a list opened, searched, or closed,
+    /// and its matches.
+    pub(super) shown: Option<(&'static str, usize)>,
+    pub(super) reads: usize,
     #[cfg(test)]
     pub(super) drawn: usize,
     #[cfg(test)]
@@ -42,6 +46,7 @@ impl Picker {
     pub(super) fn load(&mut self, ctx: &egui::Context, read: impl FnOnce() -> Vec<String>) {
         if self.open.is_some() && self.names.is_none() {
             self.names = Some(read());
+            self.reads += 1;
             ctx.request_discard("installed fonts");
         }
     }
@@ -133,6 +138,7 @@ impl Picker {
         {
             // Escape goes back to the field. A click has already chosen where to go.
             self.open = None;
+            self.shown = Some(("close", 0));
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 ctx.memory_mut(|m| m.request_focus(field));
             }
@@ -311,6 +317,7 @@ impl Picker {
                 .unwrap_or(0);
             open.offset = (open.cursor as f32 * ROW - height / 2.).max(0.);
             open.reveal = true;
+            self.shown = Some((if first { "open" } else { "search" }, hits.len()));
             open.hits = Some(hits);
         }
         let hits = open.hits.as_deref().unwrap_or_default();

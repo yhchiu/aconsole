@@ -139,6 +139,98 @@ def settings(window, lang):
         print(action, "same PTY and first echo ok")
 
 
+def edit_fonts(target, kiosk, close):
+    """Cancel a search, pick the built-in font, and move the first fallback font down."""
+
+    def click(x, y):
+        linux.xdo("mousemove", "--window", target, str(x), str(y))
+        time.sleep(.25)
+        linux.xdo("click", "1")
+        time.sleep(.3)
+
+    def search():
+        click(868, 195)
+        linux.xdo("type", "--delay", "40", "jetbrains")
+        time.sleep(.2)
+
+    time.sleep(.4)
+    click(60, 192)
+    search()
+    # Held down, Escape closes the list and nothing else.
+    linux.xdo("keydown", "Escape")
+    time.sleep(1.2)
+    linux.xdo("keyup", "Escape")
+    time.sleep(.2)
+    search()
+    linux.xdo("key", "--delay", "60", "Return")
+    # The full-screen kiosk has room for a longer name before the buttons.
+    click(965 if kiosk else 781, 455)
+    linux.check(not close())
+    linux.xdo("key", "--delay", "60", "ctrl+s")
+    linux.wait(close)
+
+
+FALLBACK = '["DejaVu Sans", "Not Installed", "DejaVu Sans"]'
+
+
+def check_fonts(path, source):
+    font = tomllib.loads(path.read_text())["font"]
+    linux.check(font["family"] == "JetBrains Mono NL")
+    linux.check(font["fallback"] == ["Not Installed", "DejaVu Sans", "DejaVu Sans"])
+    linux.check(font["size"] == 14 and "# mine" in path.read_text())
+    linux.check("cjk_locale" not in font and source != path.read_text())
+
+
+def fonts(window, lang):
+    config = f'[ui]\nlanguage="{lang}"\n[keys]\nsettings="F9"\n' + linux.benchmark_config()
+    config = config.replace("[font]\n", f"[font]\nfallback={FALLBACK}\n")
+    config = config.replace("size=14.0", "size=14.0 # mine")
+    os.environ["ACONSOLE_SETTINGS_FRAME"] = "1"
+    print("fonts", lang, *linux.start(config, window))
+    path = Path("test.toml")
+    linux.wait(lambda: any(Path(".").glob("ready-*")))
+    pids = linux.children()
+    time.sleep(2)
+    if window:
+        linux.xdo("click", "1")
+    linux.echo()
+    linux.key("F9")
+    linux.check(read_line(linux.app.stdout, timeout=20) == "settings_frame")
+    editor, = linux.children() - pids
+    target = window or linux.xdo("search", "--sync", "--onlyvisible", "--pid", editor)
+    if not window:
+        linux.xdo("windowfocus", target)
+    edit_fonts(target, bool(window), lambda: linux.children() == pids)
+    check_fonts(path, config)
+    if not window:
+        linux.xdo("windowfocus", linux.handle)
+    time.sleep(.5)
+    # The first key reaches the same shell once.
+    linux.echo()
+    linux.check(linux.children() == pids)
+    print("terminal", "same PTY and first echo ok")
+    linux.stop()
+
+    path.write_text(config)
+    env = dict(os.environ)
+    if window:
+        del env["DISPLAY"]
+    with subprocess.Popen(
+        ["./aconsole", "--settings", "--config", path], env=env, stdout=subprocess.PIPE, bufsize=0
+    ) as app:
+        try:
+            linux.check(read_line(app.stdout, timeout=20) == "settings_frame")
+            target = window or linux.xdo("search", "--sync", "--onlyvisible", "--pid", str(app.pid))
+            linux.xdo("windowfocus", target)
+            edit_fonts(target, bool(window), lambda: app.poll() is not None)
+            linux.check(app.returncode == 0)
+            check_fonts(path, config)
+            print("direct", "ok")
+        finally:
+            if app.poll() is None:
+                app.terminate()
+
+
 def settings_idle(window, mode, guard):
     visible = str(mode == "bar").lower()
     config = (
@@ -180,7 +272,7 @@ def settings_idle(window, mode, guard):
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("display", choices=("x11", "wayland"))
-    parser.add_argument("case", choices=("settings", "settings-idle", "menus", "menu-cycles"))
+    parser.add_argument("case", choices=("settings", "fonts", "settings-idle", "menus", "menu-cycles"))
     parser.add_argument("--binary", type=Path, default=Path("target/release/aconsole"))
     parser.add_argument("--legacy-grid", action="store_true",
                         help="size the Wayland kiosk for a reference build with 12 × 24 px cells")
@@ -192,6 +284,7 @@ def run():
     idle_frames = []
     modes = {
         "settings": (("en", 0), ("zh-TW", 0)),
+        "fonts": (("en", 0), ("zh-TW", 0)),
         "settings-idle": (("hidden", 0), ("bar", 0)),
     }.get(args.case, linux.MODES)
     for mode, root in modes:
@@ -199,7 +292,7 @@ def run():
             Path("aconsole").symlink_to(binary)
             os.environ.update(XDG_RUNTIME_DIR=work, XDG_CONFIG_HOME=work)
             os.environ.pop("WAYLAND_DISPLAY", None)
-            guard = None if args.case == "settings" else Guard()
+            guard = None if args.case in ("settings", "fonts") else Guard()
             with desktop(args.display == "wayland", mode == "bar", guard, args.legacy_grid) as window:
                 try:
                     if args.case == "settings-idle":
@@ -213,6 +306,8 @@ def run():
                             guard=guard,
                         )
                         idle_frames.append(extra)
+                    elif args.case == "fonts":
+                        fonts(window, mode)
                     else:
                         settings(window, mode)
                 finally:

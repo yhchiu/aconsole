@@ -82,6 +82,22 @@ def phases(rows, marks, interval):
     return result
 
 
+def ranks(values):
+    """Median, nearest-rank P95, and maximum."""
+    require(values, "samples")
+    values = sorted(values)
+    return values[(len(values) - 1) // 2], values[(95 * len(values) - 1) // 100], values[-1]
+
+
+def shown(line, cause):
+    """A list on screen: microseconds from the input, matches, and reads of the library."""
+    fields = line.split()
+    require(len(fields) == 5 and fields[:2] == ["font_list", cause], "samples")
+    us, matches, reads = map(int, fields[2:])
+    require(us > 0 and reads == 1, "samples")
+    return us, matches
+
+
 def ticks(key):
     if key is None:
         return 0
@@ -324,12 +340,76 @@ def fonts(app, guard, config, field):
         guard.check(app.pid)
 
 
+def listing(app, guard, config, field, count):
+    """Time one font list in a settings process of its own, then open it again and again."""
+    require(read_line(app.stdout) == "settings_frame", "samples")
+    window = xdo("search", "--sync", "--onlyvisible", "--pid", str(app.pid))
+    xdo("windowfocus", window)
+    source = config.read_text()
+    main = identity(app.pid)
+    quiet = lambda: not select.select([app.stdout], [], [], 0)[0]
+    trace = Trace(main)
+    try:
+        time.sleep(1)
+        for name, action in (("general", None), ("page", ("60", "192")), ("first", field)):
+            require(quiet(), "samples")
+            trace.mark(name)
+            if action:
+                click(window, *action)
+            if name == "first":
+                xdo("key", "Down")
+                print("first_us", *shown(read_line(app.stdout), "open"), flush=True)
+            time.sleep(2)
+        # Matches most names, some, none, and all of them again.
+        trace.mark("search")
+        times = []
+        for key in (*"noto", *"zz", *["BackSpace"] * 6):
+            xdo("key", key)
+            times.append(shown(read_line(app.stdout), "search"))
+        print("search_us", *ranks([us for us, _ in times]), "matches", *(n for _, n in times))
+        trace.mark("scroll")
+        xdo("key", "--repeat", "40", "--delay", "20", "Down")
+        xdo("mousemove", "--window", window, "650", "300", "click", "--repeat", "20", "--delay", "20", "5")
+        time.sleep(.3)
+        trace.mark("open_idle")
+        time.sleep(3)
+        trace.mark("close")
+        xdo("key", "Escape")
+        shown(read_line(app.stdout), "close")
+        time.sleep(1)
+        trace.mark("closed_idle")
+        time.sleep(3)
+        for row in trace.finish():
+            print(*row, flush=True)
+    finally:
+        trace.stopping.set()
+    times = []
+    for index in range(count + 1):
+        if index % 100 == 0:
+            guard.check(app.pid)
+            require(xdo("getwindowfocus") == window, "focus")
+            proc = Path("/proc", str(app.pid))
+            print("cycle", index, *memory(main),
+                  *(len(list((proc / name).iterdir())) for name in ("task", "fd")), flush=True)
+        xdo("key", "--delay", "2", "Down")
+        times.append(shown(read_line(app.stdout), "open")[0])
+        xdo("key", "--delay", "2", "Escape")
+        shown(read_line(app.stdout), "close")
+    # The first one only warms up.
+    print("reopen_us", count, *ranks(times[1:]), flush=True)
+    require(quiet() and config.read_text() == source, "config")
+    xdo("key", "Escape")
+    require(app.wait(timeout=10) == 0, "process")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binaries", type=Path, nargs="+")
     parser.add_argument("--save", action="store_true")
     parser.add_argument("--cycles", action="store_true")
     parser.add_argument("--fonts", action="store_true", help="trace the font page by stage")
+    parser.add_argument("--list", choices=("main", "fallback"), help="time the list of one font field")
+    parser.add_argument("--count", type=int, default=300, help="how often --list opens it again")
     parser.add_argument("--field", default="650,195", help="font family field, X,Y in the window")
     args = parser.parse_args()
     guard = Guard()
@@ -337,16 +417,24 @@ def main():
     for binary in args.binaries:
         with tempfile.TemporaryDirectory() as work:
             config = Path(work) / "test.toml"
-            config.write_text(CONFIG)
+            source = CONFIG
+            if args.list:
+                source = source.replace("[font]\n", '[font]\nfallback=["DejaVu Sans"]\n')
+            config.write_text(source)
             env = dict(os.environ, ACONSOLE_BENCH="1", ACONSOLE_SETTINGS_FRAME="1", WAYLAND_DISPLAY="",
                        XDG_CACHE_HOME=work, XDG_RUNTIME_DIR=work)
             print(digest(binary), flush=True)
+            command = [binary.resolve(), "--config", config]
+            command += ["--settings"] if args.list else ["-e", "/bin/cat"]
             with subprocess.Popen(
-                [binary.resolve(), "--config", config, "-e", "/bin/cat"],
+                command,
                 cwd=work, env=env, stdout=subprocess.PIPE, bufsize=0,
             ) as app:
                 try:
-                    if args.fonts:
+                    if args.list:
+                        field = {"main": ("650", "195"), "fallback": ("600", "455")}[args.list]
+                        listing(app, guard, config, field, args.count)
+                    elif args.fonts:
                         fonts(app, guard, config, args.field.split(","))
                     else:
                         measure(app, guard, args, config)

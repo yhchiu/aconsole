@@ -23,6 +23,8 @@ pub struct Settings {
     dirty: bool,
     graphics: Option<Graphics>,
     repaint: Option<Instant>,
+    /// When the last input arrived.
+    input: Instant,
 }
 
 struct Graphics {
@@ -181,6 +183,7 @@ impl Settings {
             clipboard: None,
             graphics: None,
             repaint: None,
+            input: Instant::now(),
             dirty: true,
         }
     }
@@ -214,6 +217,7 @@ impl Settings {
     }
 
     fn event(&mut self, window: &Window, event: &WindowEvent, mods: Mods, focused: bool) {
+        self.input = Instant::now();
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state.is_pressed()
             && (mods.control_key() && input::name(event.physical_key) == "v"
@@ -287,6 +291,9 @@ impl Settings {
         self.repaint =
             Instant::now().checked_add(out.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
         gfx.submit(window, g, out)?;
+        if let Some((cause, matches)) = self.form.fonts.shown.take() {
+            process::report_list(cause, self.input, matches, self.form.fonts.reads);
+        }
         if signal.pending().is_some() {
             return Ok(Action::None);
         }

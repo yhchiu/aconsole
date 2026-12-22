@@ -275,14 +275,14 @@ python3 -B tools/vm/lab.py --config "$LAB" test benchmark --platform windows --p
 ~~~sh
 tools/build.sh release
 for display in x11 wayland; do
-    for task in settings menu-cycles; do
+    for task in settings fonts menu-cycles; do
         xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp" \
             python3 -B tools/vm/linux_desktop.py "$display" "$task"
     done
 done
 ~~~
 
-僅在 xvfb-run 專屬顯示器送鍵。Wayland 使用巢狀 Weston kiosk 全螢幕，應用程式不繼承 DISPLAY。設定視窗以英文與繁中各測取消、套用及儲存。套用常駐選單列後，核對設定行程仍在同一視窗，繼續修改再儲存，確認原有的子行程與第一鍵有序回顯。選單沿用客體驅動及獨占檢查，工具失敗時整輪作廢。menu_point 依序列出類別、開關次數、字形位元組、私有 KiB、FD、執行緒。menu_check 列出類別、開啟筆數及 P95、回顯筆數及 P95、靜置三秒多餘幀數。各 P95 單位為 μs，須分別 ≤ 16,700，靜置不得持續重繪。menus 僅取暖機後 100 筆開啟診斷。
+僅在 xvfb-run 專屬顯示器送鍵。Wayland 使用巢狀 Weston kiosk 全螢幕，應用程式不繼承 DISPLAY。設定視窗以英文與繁中各測取消、套用及儲存。套用常駐選單列後，核對設定行程仍在同一視窗，繼續修改再儲存，確認原有的子行程與第一鍵有序回顯。fonts 案例在展開的清單按住 Esc、選用主字型、調整含重複與未安裝名稱的遞補順序後儲存，分別從終端開啟及直接啟動設定視窗各測一次。選單沿用客體驅動及獨占檢查，工具失敗時整輪作廢。menu_point 依序列出類別、開關次數、字形位元組、私有 KiB、FD、執行緒。menu_check 列出類別、開啟筆數及 P95、回顯筆數及 P95、靜置三秒多餘幀數。各 P95 單位為 μs，須分別 ≤ 16,700，靜置不得持續重繪。menus 僅取暖機後 100 筆開啟診斷。
 
 可用 --binary 指定保存的 release 進行交錯重測。若 Wayland 基準版在 14 點時為 12 × 24 px 字格，加上 `--legacy-grid` 讓全螢幕測試維持 120 欄 40 列。完整測程也會檢查靜置時的多餘幀，並在每個檢查點以 mappings 列出私有總量、匿名、檔案、圖形函式庫、匿名可執行頁及 Swap（KiB）。圖形函式庫包含於檔案，匿名可執行頁包含於匿名。
 
@@ -304,9 +304,11 @@ xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py "
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --save "$A" "$B" "$B" "$A"
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --cycles "$B"
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --fonts "$A" "$B"
+xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --list main --count 1000 "$B"
+xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/settings_memory.py --list fallback --count 1000 "$B"
 ~~~
 
-before、open、after 依序列出私有合計中位、合計峰值、Swap 峰值、主行程與設定行程各自的私有中位（KiB）。啟動列為送鍵至首幀的毫秒數與啟動期間的觀測峰值。cycle 列出次數、終端私有 KiB、Swap KiB、執行緒與 FD。--fonts 開啟設定兩次，每次輸入字型名稱後儲存，每 50 ms 取樣一次。各階段依序列出樣本數、毫秒數、私有合計中位與峰值（KiB），以及終端和設定行程各自的 CPU 毫秒數。漏樣、行程退出或換成其他行程時該輪作廢，存檔內容也必須是輸入的名稱。字型欄位不在預設位置時，以 --field X,Y 指定視窗內座標。量測範圍和限制見[階段 11 紀錄](../../docs/plans/20261220_settings_process/verification.md)。
+before、open、after 依序列出私有合計中位、合計峰值、Swap 峰值、主行程與設定行程各自的私有中位（KiB）。啟動列為送鍵至首幀的毫秒數與啟動期間的觀測峰值。cycle 列出次數、終端私有 KiB、Swap KiB、執行緒與 FD。--fonts 開啟設定兩次，每次輸入字型名稱後儲存，每 50 ms 取樣一次。各階段依序列出樣本數、毫秒數、私有合計中位與峰值（KiB），以及終端和設定行程各自的 CPU 毫秒數。漏樣、行程退出或換成其他行程時該輪作廢，存檔內容也必須是輸入的名稱。字型欄位不在預設位置時，以 --field X,Y 指定視窗內座標。--list 在獨立的設定行程量測主字型或遞補字型的清單。first_us、search_us、reopen_us 從程式最後收到的輸入事件量到畫格提交，後兩者列出中位數、P95 與最大值，每列並確認名稱只讀取一次。每開關 100 次列出私有記憶體、Swap、執行緒與 FD。量測範圍和限制見[階段 11 紀錄](../../docs/plans/20261220_settings_process/verification.md)。
 
 同一個 release 終端開關設定前後的完整閒置與回顯測程如下。隱藏和常駐選單各啟動一次，每次量完第一組才開啟並取消設定，確認回到原 PTY。兩組都暖機 60 秒、逐秒取 300 筆，再暖機一鍵、驗證 1,000 筆回顯，echo_ms 列出最近秩 P95。每秒檢查焦點並沿用獨占條件。Wayland 將 x11 改為 wayland。
 

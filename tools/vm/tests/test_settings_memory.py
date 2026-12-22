@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from common import LabError
 from provision.measure import check_load
-from settings_memory import identity, phases, series
+from settings_memory import identity, phases, ranks, series, shown
 
 
 class SettingsMemory(unittest.TestCase):
@@ -67,6 +67,17 @@ class SettingsMemory(unittest.TestCase):
         for broken in (marks[:1], marks[::-1], []):
             with self.assertRaises(LabError):
                 phases(rows, broken, .1)
+
+    def test_list_times(self):
+        self.assertEqual(ranks([5]), (5, 5, 5))
+        self.assertEqual(ranks(list(range(100, 0, -1))), (50, 95, 100))
+        self.assertEqual(shown("font_list open 900 58 1", "open"), (900, 58))
+        for line in ("font_list search 900 58 1", "font_list open 900 58 2",
+                     "font_list open 0 58 1", "font_list open 900", "settings_frame", ""):
+            with self.assertRaises(LabError):
+                shown(line, "open")
+        with self.assertRaises(LabError):
+            ranks([])
 
     def test_interference(self):
         with self.assertRaises(LabError):

@@ -217,7 +217,7 @@ impl Fonts {
     }
 
     /// The pixels last drawn for `text`.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub fn mask(&self, text: &str) -> &super::Mask {
         &self.cache[&(text.to_string(), false)]
     }
