@@ -1190,6 +1190,7 @@ impl Form {
                     change
                 }
                 Value::Array(_) if name.starts_with("colors.") => color_array(ui, &mut value),
+                Value::Array(a) if name == "font.fallback" => self.fonts.ordered(ui, a, l),
                 Value::Array(a) => strings(ui, a, l),
                 _ => false,
             }
@@ -2256,6 +2257,39 @@ mod tests {
             run(&mut form, vec![key(egui::Key::Escape)]).0,
             Action::Close
         ));
+    }
+
+    #[test]
+    fn fallback_order_is_saved_as_shown_and_reset_to_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let list = |names: &[&str]| Value::Array(names.iter().map(|s| Value::from(*s)).collect());
+        let key = &["font", "fallback"];
+        std::fs::write(
+            &path,
+            "[font]\nfallback = ['B', 'A', 'B', 'Missing'] # mine\n",
+        )
+        .unwrap();
+        let mut form = Form::new(&path);
+        form.edit(&["cursor", "blink"], Some(true.into()));
+        // Repeated and unknown names are the user's choice.
+        let names = form.save(Lang(false)).unwrap().font.fallback;
+        assert_eq!(names, ["B", "A", "B", "Missing"]);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("# mine"));
+        form.edit(key, Some(list(&["A", "B"])));
+        form.save(Lang(false)).unwrap();
+        let mut form = Form::new(&path);
+        assert_eq!(form.draft().get(key), Some(&list(&["A", "B"])));
+        // An emptied list is saved. A reset removes the key.
+        form.edit(key, Some(list(&[])));
+        assert!(form.save(Lang(false)).unwrap().font.fallback.is_empty());
+        assert!(form.draft().overridden(key));
+        form.edit(key, None);
+        assert_eq!(
+            form.save(Lang(false)).unwrap().font.fallback,
+            Config::safe().font.fallback
+        );
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("fallback"));
     }
 
     #[test]

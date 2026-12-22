@@ -1,10 +1,13 @@
 //! Font fields: a name to type or pick from one list of installed families.
 use super::Lang;
 use egui::{Id, Key, Modifiers, Popup, Rect, Sense, TextEdit, Ui, pos2, vec2};
+use toml::Value;
 
 const ROW: f32 = 26.;
 /// Rows shown at once. Only these are laid out.
 const VISIBLE: f32 = 8.5;
+/// Room for the buttons of an ordered row.
+const BUTTONS: f32 = 156.;
 
 /// The installed families and the list that may be open. Every font field shares it.
 #[derive(Default)]
@@ -12,6 +15,9 @@ pub(super) struct Picker {
     /// Read when a list first opens and kept until the settings process ends.
     names: Option<Vec<String>>,
     open: Option<Open>,
+    /// One number per ordered row. It moves with the row and is never used again.
+    rows: Vec<u64>,
+    next_row: u64,
     #[cfg(test)]
     pub(super) drawn: usize,
     #[cfg(test)]
@@ -132,6 +138,90 @@ impl Picker {
             }
         }
         changed
+    }
+
+    /// Edit families in the order they are tried. Rows may repeat a name.
+    pub(super) fn ordered(&mut self, ui: &mut Ui, values: &mut Vec<Value>, l: Lang) -> bool {
+        enum Step {
+            Remove(usize),
+            /// Exchange a row with the next one.
+            Swap(usize),
+        }
+        if self.rows.len() != values.len() {
+            self.rows.clear();
+            for _ in 0..values.len() {
+                self.add_row();
+            }
+        }
+        let mut changed = false;
+        let mut step = None;
+        let count = values.len();
+        for (i, value) in values.iter_mut().enumerate() {
+            let Value::String(name) = value else { continue };
+            let row = row_id(self.rows[i]);
+            // An id of its own keeps the focus and text cursor with a moving row.
+            ui.scope_builder(egui::UiBuilder::new().id(row), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.;
+                    ui.add_sized([14., 26.], egui::Label::new((i + 1).to_string()));
+                    // Buttons go below the name once it would get too short.
+                    let room = ui.available_size_before_wrap().x;
+                    let beside = room - BUTTONS;
+                    let width = if beside < 170. {
+                        room
+                    } else {
+                        beside.min(380.)
+                    };
+                    changed |= self.field(ui, name_id(row), name, None, width, l);
+                    let button = |ui: &mut Ui, enabled, text: &str, hint: &str| {
+                        ui.add_enabled(enabled, egui::Button::new(text))
+                            .on_hover_text(hint)
+                    };
+                    let up = button(ui, i > 0, "↑", l.tr("Move up", "上移"));
+                    let down = button(ui, i + 1 < count, "↓", l.tr("Move down", "下移"));
+                    // At either end the pressed button turns off. Hand its focus on.
+                    if up.clicked() {
+                        step = Some(Step::Swap(i - 1));
+                        if i == 1 && up.has_focus() {
+                            down.request_focus();
+                        }
+                    }
+                    if down.clicked() {
+                        step = Some(Step::Swap(i));
+                        if i + 2 == count && down.has_focus() {
+                            up.request_focus();
+                        }
+                    }
+                    let remove = l.tr("Remove", "移除");
+                    if ui.button(remove).clicked() {
+                        step = Some(Step::Remove(i));
+                    }
+                });
+            });
+        }
+        match step {
+            Some(Step::Remove(i)) => {
+                values.remove(i);
+                self.rows.remove(i);
+            }
+            Some(Step::Swap(i)) => {
+                values.swap(i, i + 1);
+                self.rows.swap(i, i + 1);
+            }
+            None => (),
+        }
+        let add = ui.button(l.tr("Add font", "新增字型")).clicked();
+        if add {
+            values.push("".into());
+            let row = self.add_row();
+            ui.memory_mut(|m| m.request_focus(name_id(row_id(row))));
+        }
+        changed || step.is_some() || add
+    }
+    fn add_row(&mut self) -> u64 {
+        self.next_row += 1;
+        self.rows.push(self.next_row);
+        self.next_row
     }
 
     /// The button at the end of a field, drawn like the arrow of other lists.
@@ -284,6 +374,14 @@ impl Picker {
         open.offset = shown.state.offset.y;
         picked.map(|i| names[i as usize].clone())
     }
+}
+
+fn row_id(row: u64) -> Id {
+    Id::new(("font.fallback", row))
+}
+
+fn name_id(row: Id) -> Id {
+    row.with("name")
 }
 
 fn list_id(field: Id) -> Id {
@@ -531,6 +629,171 @@ mod tests {
         assert_eq!(page.changes, 0);
         page.key(Key::Enter);
         assert_eq!(page.text, "思源黑體");
+    }
+
+    /// The ordered list on an otherwise empty page.
+    struct Order {
+        ctx: egui::Context,
+        picker: Picker,
+        values: Vec<Value>,
+        changes: usize,
+        shapes: Vec<(String, Pos2)>,
+    }
+    impl Order {
+        fn new(names: &[&str]) -> Self {
+            let mut order = Self {
+                ctx: egui::Context::default(),
+                picker: Picker::default(),
+                values: names.iter().map(|s| Value::from(*s)).collect(),
+                changes: 0,
+                shapes: vec![],
+            };
+            order.frame(vec![]);
+            order
+        }
+        fn frame(&mut self, events: Vec<Event>) {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500., 500.))),
+                events,
+                ..Default::default()
+            };
+            let ctx = self.ctx.clone();
+            let out = ctx.run(input, |ctx| {
+                self.picker.tidy(ctx);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let changed = self.picker.ordered(ui, &mut self.values, Lang(false));
+                    self.changes += usize::from(changed);
+                });
+                self.picker.load(ctx, || SOME.map(String::from).to_vec());
+            });
+            self.shapes = (out.shapes.iter())
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => {
+                        Some((t.galley.text().into(), t.visual_bounding_rect().center()))
+                    }
+                    _ => None,
+                })
+                .collect();
+        }
+        /// Press the button that shows `text`, counted from the top.
+        fn press(&mut self, text: &str, row: usize) {
+            let found = self.shapes.iter().filter(|s| s.0 == text).nth(row);
+            let pos = found.unwrap_or_else(|| panic!("{text} {row}")).1;
+            for pressed in [true, false] {
+                let button = Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                self.frame(vec![Event::PointerMoved(pos), button]);
+            }
+            self.frame(vec![]);
+        }
+        fn names(&self) -> Vec<&str> {
+            self.values.iter().map(|v| v.as_str().unwrap()).collect()
+        }
+        fn write(&mut self, text: &str) {
+            self.frame(vec![Event::Text(text.into())]);
+        }
+        fn key(&mut self, key: Key) {
+            for pressed in [true, false] {
+                self.frame(vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }]);
+            }
+        }
+    }
+
+    #[test]
+    fn rows_move_and_leave_with_their_own_state() {
+        let mut order = Order::new(&[]);
+        assert!(order.names().is_empty());
+        for name in ["A", "B", "A"] {
+            order.press("Add font", 0);
+            order.write(name);
+        }
+        assert_eq!(order.names(), ["A", "B", "A"]);
+        // The last row still has the focus. It keeps it while moving up.
+        order.changes = 0;
+        for expected in [["A", "A", "B"], ["A", "A", "B"]] {
+            let ids = order.picker.rows.clone();
+            order
+                .ctx
+                .memory_mut(|m| m.request_focus(name_id(row_id(ids[2]))));
+            order.press("↑", 2);
+            assert_eq!(order.names(), expected);
+            order.press("↓", 1);
+            assert_eq!(order.names(), ["A", "B", "A"]);
+            assert_eq!(order.picker.rows, ids);
+        }
+        assert_eq!(order.changes, 4);
+        // The ends do not move any further.
+        order.press("↑", 0);
+        order.press("↓", 2);
+        assert_eq!((order.changes, order.names()), (4, vec!["A", "B", "A"]));
+        // Typing after a move reaches the row it started in, even among equal names.
+        let moving = order.picker.rows[2];
+        order.press("↑", 2);
+        order.press("↑", 1);
+        assert_eq!(order.picker.rows[0], moving);
+        order
+            .ctx
+            .memory_mut(|m| m.request_focus(name_id(row_id(moving))));
+        order.frame(vec![]);
+        order.key(Key::End);
+        order.write("1");
+        assert_eq!(order.names(), ["A1", "A", "B"]);
+        // Removing a row does not hand its state to the next one.
+        order.press("Remove", 0);
+        assert_eq!(order.names(), ["A", "B"]);
+        order.write("lost");
+        assert_eq!(order.names(), ["A", "B"]);
+        order.press("Remove", 1);
+        order.press("Remove", 0);
+        assert!(order.names().is_empty() && order.picker.rows.is_empty());
+        // A list changed elsewhere, such as by a reset, gets new rows.
+        order.values = vec!["C".into(), "D".into()];
+        order.frame(vec![]);
+        assert_eq!(order.picker.rows.len(), 2);
+        assert!(!order.picker.rows.contains(&moving));
+    }
+
+    #[test]
+    fn keyboard_moves_keep_a_button_focused_at_the_ends() {
+        let mut order = Order::new(&["A", "B"]);
+        let focus = |order: &Order| order.ctx.memory(|m| m.focused());
+        order
+            .ctx
+            .memory_mut(|m| m.request_focus(name_id(row_id(order.picker.rows[1]))));
+        order.frame(vec![]);
+        for _ in 0..2 {
+            order.key(Key::Tab);
+        }
+        order.key(Key::Space);
+        assert_eq!(order.names(), ["B", "A"]);
+        order.frame(vec![]);
+        assert!(focus(&order).is_some(), "the other button takes the focus");
+        order.key(Key::Space);
+        assert_eq!(order.names(), ["A", "B"]);
+    }
+
+    #[test]
+    fn a_row_shares_the_list_and_changes_only_itself() {
+        let mut order = Order::new(&["Arial", "Arial"]);
+        let second = name_id(row_id(order.picker.rows[1]));
+        order.ctx.memory_mut(|m| m.request_focus(second));
+        order.frame(vec![]);
+        order.key(Key::ArrowDown);
+        order.write("noto");
+        order.key(Key::Enter);
+        assert_eq!(order.names(), ["Arial", "Noto Sans CJK TC"]);
+        assert!(order.ctx.memory(|m| m.has_focus(second)));
+        assert_eq!(order.changes, 1);
     }
 
     #[test]
