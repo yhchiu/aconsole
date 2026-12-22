@@ -1033,7 +1033,8 @@ impl Form {
                         ui.vertical(|ui| {
                             // Line up with the text inside the control.
                             ui.add_space(3.);
-                            row_title(ui, &name, title, l);
+                            ui.strong(title).on_hover_text(&name);
+                            row_help(ui, &name, l);
                         });
                     });
                     let room = ui.available_width() - reset;
@@ -1049,15 +1050,18 @@ impl Form {
                 });
             } else {
                 ui.horizontal_wrapped(|ui| {
-                    row_title(ui, &name, title, l);
+                    ui.strong(title).on_hover_text(&name);
                     self.reset_button(ui, path, l);
                 });
+                row_help(ui, &name, l);
                 self.control(ui, path, &name, l);
             }
             ui.add_space(5.);
             let rect = ui.min_rect();
             let line = ui.visuals().widgets.noninteractive.bg_stroke;
-            ui.painter().hline(rect.x_range(), rect.bottom(), line);
+            // Narrow rows are only as wide as their content.
+            let across = egui::Rangef::new(rect.left(), rect.left() + width);
+            ui.painter().hline(across, rect.bottom(), line);
         });
     }
     fn reset_button(&mut self, ui: &mut Ui, path: &[&str], l: Lang) {
@@ -1390,9 +1394,8 @@ fn section_title(ui: &mut Ui, title: &str) {
             .color(ui.visuals().hyperlink_color),
     );
 }
-/// A setting's title and what it needs explained. Its configuration key appears on hover.
-fn row_title(ui: &mut Ui, name: &str, title: &str, l: Lang) {
-    ui.strong(title).on_hover_text(name);
+/// What a setting needs explained, below its title.
+fn row_help(ui: &mut Ui, name: &str, l: Lang) {
     if let Some((_, en, zh)) = HELP.iter().find(|h| h.0 == name) {
         ui.label(RichText::new(l.tr(en, zh)).size(12.5).weak());
     }
