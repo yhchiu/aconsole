@@ -194,6 +194,7 @@ struct App {
     local_button: Option<MouseButton>,
     find: Option<find::Find>,
     list: Option<tablist::TabList>,
+    tip: Option<bar::Tip>,
     scrubbing: bool,
     scroll_time: Instant,
     selecting: Option<selection::Drag>,
@@ -1481,7 +1482,7 @@ impl App {
         self.draw_scroll(&mut canvas);
         self.draw_tabs(&mut canvas);
         self.draw_find(&mut canvas);
-        let mut overlays = [bar::Rect::default(); 5];
+        let mut overlays = [bar::Rect::default(); 6];
         if let Some(status) = &t.finished {
             overlays[0] = self.draw_banner(&mut canvas, status);
         }
@@ -1492,6 +1493,7 @@ impl App {
             overlays[2] = self.draw_tip(&mut canvas, url);
         }
         overlays[3] = self.draw_stats(&mut canvas);
+        overlays[5] = self.draw_tab_tip(&mut canvas);
         self.draw_tab_list(&mut canvas);
         if !self.preedit.is_empty() {
             overlays[4] = self.draw_preedit(&mut canvas, x, y);
@@ -1676,6 +1678,7 @@ impl ApplicationHandler<()> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let mut next = None;
         self.drag_tick(&mut next);
+        self.tip_tick(&mut next);
         self.scroll_tick(&mut next);
         self.reload(&mut next);
         self.measure(&mut next);
@@ -1895,6 +1898,7 @@ impl App {
             local_button: None,
             find: None,
             list: None,
+            tip: None,
             scrubbing: false,
             scroll_time: Instant::now(),
             selecting: None,

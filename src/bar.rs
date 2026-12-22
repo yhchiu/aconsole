@@ -185,6 +185,18 @@ pub fn draw_activity(c: &mut Canvas, x: u32, cy: u32, activity: Activity, th: &T
         Activity::Ended => c.rect(cx - r, cy.saturating_sub(r), 2 * r, 2 * r, th.danger),
     }
 }
+/// The parts of a tab after its left edge, with the title's width in cells.
+struct TitleArea {
+    mark: u32,
+    x: u32,
+    room: u32,
+}
+/// A tooltip for a tab, shown once the pointer has rested on it.
+pub struct Tip {
+    tab: u64,
+    due: Instant,
+    shown: bool,
+}
 /// The area inside a tab that closes it.
 fn close_zone(Rect(x, y, w, h): Rect, cw: u32) -> Option<Rect> {
     let size = (2 * cw + cw / 2).min(h);
@@ -302,6 +314,9 @@ impl App {
         let changed = h != self.hover_hit;
         self.hover_hit = h;
         self.dirty |= changed;
+        if changed {
+            self.expect_tip()
+        }
         changed
     }
     fn close_at(&mut self, i: usize) {
@@ -362,6 +377,143 @@ impl App {
             if self.tabs[i].pass { "⇢ " } else { "" },
             self.tabs[i].label()
         )
+    }
+    /// Left edge of a tab's color mark.
+    fn color_mark(&self, x: u32) -> u32 {
+        let right = self.c.tabs.position == "right";
+        x + self.px(3.).max(2) + if right { self.px(2.) } else { 0 }
+    }
+    /// Where a tab's title goes, after its color and activity marks.
+    fn title_area(&self, i: usize, Rect(x, _, w, _): Rect, close: Option<Rect>) -> TitleArea {
+        let cw = self.cell.0;
+        let mut mark = x + cw;
+        if self.tabs[i].color != 0 {
+            mark = mark.max(self.color_mark(x) + self.px(3.).max(2) + self.px(2.))
+        }
+        let right = close.map_or(x + w - cw / 2, |z| z.0);
+        let room = right.saturating_sub(mark) / cw;
+        if self.tabs[i].activity == Activity::None {
+            TitleArea {
+                mark,
+                x: mark,
+                room,
+            }
+        } else {
+            TitleArea {
+                mark,
+                x: mark + cw + cw / 2,
+                room: room.saturating_sub(2),
+            }
+        }
+    }
+    /// The tab under the pointer, unless something else covers the bar.
+    fn tab_hovered(&self) -> Option<usize> {
+        if self.menu.is_some() || self.list.is_some() || self.dialog.is_some() {
+            return None;
+        }
+        match self.hover_hit {
+            Some(Hit::Tab(i) | Hit::TabClose(i)) if self.drag.is_none() => {
+                (i < self.tabs.len()).then_some(i)
+            }
+            _ => None,
+        }
+    }
+    /// What the bar cannot show about a tab: a title that was cut, and what its mark means.
+    fn tip_lines(&self, i: usize) -> Vec<String> {
+        let l = self.lang;
+        let Some((_, r)) = (self.bar().slots.into_iter()).find(|(h, _)| *h == Hit::Tab(i)) else {
+            return vec![];
+        };
+        let title = self.tab_title(i);
+        let status = match (self.tabs[i].activity, &self.tabs[i].finished) {
+            (Activity::None, _) => None,
+            (Activity::Output, _) => Some(l.tr("New output", "有新輸出").into()),
+            (Activity::Bell, _) => Some(l.tr("Bell", "響鈴").into()),
+            (Activity::Ended, Some(Ok(code))) if l.0 => Some(format!("已結束（結束碼 {code}）")),
+            (Activity::Ended, Some(Ok(code))) => Some(format!("Ended (exit code {code})")),
+            (Activity::Ended, _) => Some(l.tr("Ended with an error", "因錯誤結束").into()),
+        };
+        let cut = cells(&title) > self.title_area(i, r, self.tab_close_zone(r, true)).room;
+        if !cut && status.is_none() {
+            return vec![];
+        }
+        let room = (self.extent.width / self.cell.0).saturating_sub(4);
+        let mut lines = banner_lines(&title, room.clamp(1, 72), 4);
+        lines.extend(status);
+        lines
+    }
+    /// Start or stop waiting for a tooltip after the hovered tab changed.
+    fn expect_tip(&mut self) {
+        let hovered = self
+            .tab_hovered()
+            .filter(|&i| !self.tip_lines(i).is_empty());
+        let old = self.tip.take();
+        self.tip = hovered.map(|i| {
+            let tab = self.tabs[i].id;
+            match old {
+                Some(tip) if tip.tab == tab => tip,
+                // Once one tooltip is open, its neighbors follow without a delay.
+                old => Tip {
+                    tab,
+                    due: Instant::now() + Duration::from_millis(500),
+                    shown: old.is_some_and(|t| t.shown),
+                },
+            }
+        });
+    }
+    /// Show the tooltip once its delay has passed. Waits for one deadline only.
+    pub fn tip_tick(&mut self, next: &mut Option<Instant>) {
+        let hovered = self.tab_hovered().map(|i| self.tabs[i].id);
+        let Some(tip) = &mut self.tip else { return };
+        if hovered != Some(tip.tab) {
+            self.dirty |= tip.shown;
+            self.tip = None;
+        } else if !tip.shown {
+            if tip.due <= Instant::now() {
+                tip.shown = true;
+                self.dirty = true;
+            } else {
+                *next = Some(next.map_or(tip.due, |n| n.min(tip.due)))
+            }
+        }
+    }
+    /// The tooltip next to its tab, on the terminal side of the bar.
+    pub fn draw_tab_tip(&self, c: &mut Canvas) -> Rect {
+        let shown = self.tip.as_ref().filter(|t| t.shown).map(|t| t.tab);
+        let Some(i) = self
+            .tab_hovered()
+            .filter(|&i| Some(self.tabs[i].id) == shown)
+        else {
+            return Rect::default();
+        };
+        let bar = self.bar();
+        let lines = self.tip_lines(i);
+        let slot = bar.slots.iter().find(|(h, _)| *h == Hit::Tab(i));
+        let (Some(&(_, r)), false) = (slot, lines.is_empty()) else {
+            return Rect::default();
+        };
+        let th = self.theme();
+        let (pad, gap) = (self.px(6.), self.px(4.));
+        let widest = lines.iter().map(|l| cells(l)).max().unwrap_or(0);
+        let w = (widest * c.cw + 2 * pad).min(c.width);
+        let h = lines.len() as u32 * c.ch + 2 * pad;
+        let area = bar.area;
+        let (x, y) = match self.c.tabs.position.as_str() {
+            "bottom" => (r.0, area.1.saturating_sub(h + gap)),
+            "left" => (area.0 + area.2 + gap, r.1),
+            "right" => (area.0.saturating_sub(w + gap), r.1),
+            _ => (r.0, area.1 + area.3 + gap),
+        };
+        let x = x.min(c.width.saturating_sub(w));
+        let y = y.min(c.height.saturating_sub(h));
+        c.panel([x, y, w, h], self.px(5.), th.raised, th.border, th.dark);
+        let status = self.tabs[i].activity != Activity::None;
+        for (n, line) in lines.iter().enumerate() {
+            let last = status && n + 1 == lines.len();
+            let color = if last { th.muted } else { th.fg };
+            c.grid(x + pad, y + pad + n as u32 * c.ch, c.ch, line, color)
+        }
+        Rect(x, y, w, h)
     }
     pub fn draw_tabs(&self, c: &mut Canvas) {
         let bar = self.bar();
@@ -503,41 +655,26 @@ impl App {
                             c.rect(x, y, 3, h, th.accent)
                         }
                     }
-                    let mut left = x + cw;
+                    let close = self.tab_close_zone(r, active || hovered);
+                    let text = self.title_area(i, r, close);
                     if self.tabs[i].color != 0 {
                         // Leave a gap between the tab color and the active edge.
                         let gap = self.px(2.);
-                        let color_x = x
-                            + stripe
-                            + if self.c.tabs.position == "right" {
-                                gap
-                            } else {
-                                0
-                            };
                         let inset_y = stripe + if active { gap } else { h / 5 };
                         c.round(
-                            color_x,
+                            self.color_mark(x),
                             y + inset_y,
                             stripe,
                             h.saturating_sub(2 * inset_y),
                             stripe / 2,
                             dialog::COLORS[self.tabs[i].color],
                         );
-                        left = left.max(color_x + stripe + gap);
                     }
-                    let close = self.tab_close_zone(r, active || hovered);
-                    let right = close.map_or(x + w - cw / 2, |z| z.0);
-                    let mut room = right.saturating_sub(left) / cw;
-                    let mut tx = left;
                     // Keep background activity visible even with a permanent close button.
-                    if self.tabs[i].activity != Activity::None {
-                        draw_activity(c, tx, y + h / 2, self.tabs[i].activity, &th);
-                        tx += cw + cw / 2;
-                        room = room.saturating_sub(2)
-                    }
-                    let label = ellipsize(&self.tab_title(i), room);
+                    draw_activity(c, text.mark, y + h / 2, self.tabs[i].activity, &th);
+                    let label = ellipsize(&self.tab_title(i), text.room);
                     let color = if active || hovered { th.fg } else { th.muted };
-                    c.label(tx, y, h, &label, color);
+                    c.label(text.x, y, h, &label, color);
                     if let Some(z) = close {
                         let Rect(zx, zy, zw, zh) = z;
                         let over = hover == Some(Hit::TabClose(i));
@@ -1018,5 +1155,63 @@ fn activity_marks_differ_without_relying_on_color() {
             assert!(!shapes.contains(&buf));
             shapes.push(buf);
         }
+    }
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn tooltips_wait_once_and_only_for_tabs_that_hide_something() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    let long = "production database console";
+    for title in [long, "sh", "mail"] {
+        let command = app.active().command.clone();
+        let tab = Tab::spawn(&app.c, app.size, app.wake.clone(), title.into(), command);
+        app.tabs.push(tab);
+    }
+    app.tabs[3].activity = Activity::Bell;
+    app.extent = PhysicalSize::new(880, 420);
+    let mut frame = vec![0; 880 * 420 * 4];
+    for side in ["top", "bottom", "left", "right"] {
+        app.c.tabs.position = side.into();
+        let over = |app: &mut App, i: usize| {
+            let Rect(x, y, _, h) = app.bar().slots[i].1;
+            app.move_pointer((x + 30, y + h / 2));
+        };
+        over(&mut app, 1);
+        let mut next = None;
+        app.tip_tick(&mut next);
+        assert!(next.is_some() && !app.tip.as_ref().unwrap().shown);
+        app.tip.as_mut().unwrap().due = Instant::now();
+        app.dirty = false;
+        let mut next = None;
+        app.tip_tick(&mut next);
+        assert!(app.dirty && next.is_none());
+        assert_eq!(app.tip_lines(1)[0], format!("[2] {long}"));
+        app.paint(&mut frame, false);
+        let Rect(x, y, w, h) = app.frame.overlays[5];
+        assert!(w > 0 && x + w <= 880 && y + h <= 420);
+        let Rect(bx, by, bw, bh) = app.bar().area;
+        assert!(
+            x >= bx + bw || x + w <= bx || y >= by + bh || y + h <= by,
+            "{side}"
+        );
+        // The next tab with something to say follows at once.
+        over(&mut app, 3);
+        assert_eq!(app.tip_lines(3), ["[4] mail", "Bell"]);
+        assert!(app.tip.as_ref().unwrap().shown);
+        // Nothing is hidden here, so there is no tooltip and no wakeup.
+        over(&mut app, 2);
+        let mut next = None;
+        app.tip_tick(&mut next);
+        assert!(app.tip.is_none() && next.is_none());
+        app.paint(&mut frame, false);
+        assert_eq!(app.frame.overlays[5], Rect::default());
+        // A menu over the bar takes the tooltip away.
+        over(&mut app, 1);
+        app.popup(8, 200, 100);
+        app.tip_tick(&mut next);
+        assert!(app.tip.is_none() && next.is_none());
+        app.menu = None;
+        app.move_pointer((440, 210));
     }
 }

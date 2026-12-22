@@ -24,7 +24,7 @@ pub struct Frame {
     cursor: CursorIcon,
     pub pointer_inside: bool,
     // Bounds from the last paint, so pointer motion never has to lay out text.
-    pub overlays: [Rect; 5],
+    pub overlays: [Rect; 6],
 }
 
 fn edge(size: PhysicalSize<u32>, (x, y): (u32, u32), border: u32) -> Option<ResizeDirection> {
