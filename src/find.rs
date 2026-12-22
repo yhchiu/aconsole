@@ -20,6 +20,8 @@ pub struct Find {
     shown: Option<Point>,
 }
 const CAP: usize = 4096;
+/// Cells kept for the status, enough for "No matches" and "1234 / 4096+".
+const STATUS: u32 = 12;
 impl Find {
     fn restart(&mut self, s: &Screen) {
         self.matches.clear();
@@ -219,7 +221,7 @@ impl App {
         let (cw, ch) = self.cell;
         let (ox, oy, _, _) = self.margins();
         let width = self.size.0 as u32 * cw;
-        let w = (44 * cw).min(width);
+        let w = (47 * cw).min(width);
         let h = ch + self.px(14.);
         let gap = self.px(6.);
         let covered = (h + gap) / ch + 1;
@@ -240,7 +242,11 @@ impl App {
         let down = Rect(close.0 - b, inner, b, b);
         let up = Rect(down.0 - b, inner, b, b);
         let regex = Rect(up.0 - pad - 3 * cw, inner, 3 * cw, b);
-        let status = Rect(regex.0 - pad - 9 * cw, inner, 9 * cw, b);
+        // Later matches need more digits. A narrow window shortens the query first.
+        let status = self.find.as_ref().map(|f| cells(&self.find_status(f).0));
+        let room = regex.0.saturating_sub(x + 3 * pad);
+        let sw = (status.unwrap_or(0).max(STATUS) * cw).min(room.saturating_sub(6 * cw));
+        let status = Rect(regex.0.saturating_sub(pad + sw), inner, sw, b);
         let input = Rect(x + pad, inner, status.0.saturating_sub(x + 2 * pad), b);
         FindBox {
             outer: Rect(x, y, w, h),
@@ -250,6 +256,21 @@ impl App {
             up,
             down,
             close,
+        }
+    }
+    /// The match position, or why there is none, and its color.
+    fn find_status(&self, f: &Find) -> (String, Rgb) {
+        let th = self.theme();
+        if f.regex && f.pattern.is_none() {
+            (self.lang.tr("Invalid", "格式錯誤").into(), th.danger)
+        } else if let Some((at, total)) = f.status() {
+            (format!("{at} / {total}"), th.muted)
+        } else if f.query.is_empty() {
+            (String::new(), th.muted)
+        } else if f.scan.is_some() {
+            ("…".into(), th.muted)
+        } else {
+            (self.lang.tr("No matches", "無符合").into(), th.danger)
         }
     }
     pub fn find_click(&mut self) {
@@ -318,17 +339,7 @@ impl App {
                 th.accent,
             )
         }
-        let (status, color) = if f.regex && f.pattern.is_none() {
-            (self.lang.tr("Invalid", "格式錯誤").to_string(), th.danger)
-        } else if let Some((at, total)) = f.status() {
-            (format!("{at} / {total}"), th.muted)
-        } else if f.query.is_empty() {
-            (String::new(), th.muted)
-        } else if f.scan.is_some() {
-            ("…".into(), th.muted)
-        } else {
-            (self.lang.tr("No matches", "無符合").to_string(), th.danger)
-        };
+        let (status, color) = self.find_status(f);
         let Rect(sx, sy, sw, sh) = b.status;
         let status = ellipsize(&status, sw / c.cw);
         c.grid(sx + sw - cells(&status) * c.cw, sy, sh, &status, color);
@@ -462,4 +473,36 @@ fn text_on_other_matches_stays_readable_and_nothing_else_changes() {
     assert_eq!(shown[2], plain[2]);
     app.find = None;
     assert_eq!(row(&mut app), plain);
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn status_fits_beside_the_query_without_overlapping() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    app.find = Some(Find::default());
+    app.find_key("", "absent");
+    let check = |app: &mut App, expected: &str, cols: &[usize]| {
+        for &cols in cols {
+            app.size.0 = cols;
+            let b = app.find_box();
+            let (status, _) = app.find_status(app.find.as_ref().unwrap());
+            assert_eq!(status, expected);
+            assert!(cells(&status) * app.cell.0 <= b.status.2, "{status} {cols}");
+            assert!(b.input.2 >= 6 * app.cell.0 && b.input.0 > b.outer.0);
+            assert!(b.input.0 + b.input.2 <= b.status.0);
+            assert!(b.status.0 + b.status.2 <= b.regex.0);
+        }
+    };
+    app.lang = Lang(true);
+    check(&mut app, "無符合", &[30, 44, 80, 200]);
+    app.lang = Lang(false);
+    check(&mut app, "No matches", &[30, 44, 80, 200]);
+    let f = app.find.as_mut().unwrap();
+    let p = Point::new(Line(0), Column(0));
+    f.matches = vec![SelectionRange::new(p, p, false); CAP];
+    f.scan = Some(1);
+    f.at = 1233;
+    check(&mut app, "1234 / 4096+", &[44, 80, 200]);
+    app.find.as_mut().unwrap().skipped = 3 * CAP;
+    check(&mut app, "13522 / 16384+", &[44, 80, 200]);
 }
