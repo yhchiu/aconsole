@@ -61,6 +61,9 @@ fn apply_theme(ctx: &egui::Context, t: &Theme) {
         v.selection.bg_fill = c(t.selection);
         v.selection.stroke = Stroke::new(1.0_f32, c(t.fg));
         v.hyperlink_color = c(t.accent);
+        // egui's default is too faint for the explanations below settings.
+        let strong = mix(t.bar, t.fg, 0.7);
+        v.weak_text_color = Some(c(draw::readable_on(t.bar, t.muted, [strong, t.fg])));
         v.warn_fg_color = c(t.warn);
         v.error_fg_color = c(t.danger);
         for w in [
@@ -314,4 +317,19 @@ fn paste_limit_and_reset_keep_draft_without_terminal() {
     assert!(s.form.error.is_some());
     s.reset_gpu();
     s.form.assert_draft();
+}
+
+#[test]
+fn settings_text_is_readable_in_every_scheme() {
+    let ctx = egui::Context::default();
+    for name in config::choices("ui.theme") {
+        let c = Config::parse(&format!("[ui]\ntheme='{name}'")).unwrap();
+        apply_theme(&ctx, &Theme::new(&c.ui));
+        let v = ctx.style().visuals.clone();
+        let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
+        let contrast = |c| draw::contrast(rgb(v.panel_fill), rgb(c));
+        assert!(contrast(v.weak_text_color()) >= draw::READABLE, "{name}");
+        // Section headings are large text.
+        assert!(contrast(v.hyperlink_color) >= 3., "{name}");
+    }
 }

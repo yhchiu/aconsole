@@ -96,9 +96,9 @@ def edit(window, config, original):
     editor = wait_window(window, True)
     xdo("windowmove", editor, "160", "40")  # Keep the terminal partly visible.
     click(editor, 60, 123)  # Shortcuts
-    click(editor, 300, 195)  # Find
+    click(editor, 300, 211)  # Find
     xdo("type", "--delay", "55", "about")
-    click(editor, 588, 269)  # The only match
+    click(editor, 588, 286)  # The only match
     xdo("type", "--delay", "55", "Ctrl+Shift+C")
     key("ctrl+s")
     wait_window(window, True)
@@ -152,9 +152,9 @@ def edit(window, config, original):
     xdo("windowsize", "--sync", editor, "960", "700")
     click(editor, *MENU_BAR)
     click(editor, 517, 253)  # Hide title bar
-    click(editor, 517, 298)  # Turn off the inner window border
-    click(editor, 650, 519)  # When a session ends
-    click(editor, 580, 580)  # Always close
+    click(editor, 517, 312)  # Turn off the inner window border
+    click(editor, 650, 547)  # When a session ends
+    click(editor, 580, 608)  # Always close
     click(editor, 60, 260)  # Mouse
     click(editor, 650, 123)  # Mouse pointer shape
     click(editor, 600, 184)  # I-beam

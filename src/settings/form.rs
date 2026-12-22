@@ -35,6 +35,79 @@ const SECTIONS: &[Field] = &[
     ),
     ("clipboard.confirm_multiline_paste", "Pasting", "貼上"),
 ];
+/// What a title alone does not tell, shown below it.
+const HELP: &[Field] = &[
+    (
+        "window.hide_title_bar",
+        "Moves the window buttons into the tab bar",
+        "視窗按鈕改放在分頁列",
+    ),
+    (
+        "window.show_border",
+        "Hidden when maximized or fullscreen",
+        "最大化或全螢幕時隱藏",
+    ),
+    (
+        "general.keymap_file",
+        "A shared TOML file, relative to this config file",
+        "共用的 TOML 檔，路徑相對於這份設定檔",
+    ),
+    (
+        "tabs.min_width",
+        "For tabs at the top or bottom. Below 8 cells the close button is hidden.",
+        "用於上方和下方的分頁列，不足 8 字格時隱藏關閉按鈕",
+    ),
+    (
+        "tabs.number_format",
+        "{n} is the number, {n:02} pads it to two digits",
+        "{n} 代表編號，{n:02} 會補成兩位數",
+    ),
+    (
+        "font.ligatures",
+        "Draws pairs such as -> as one symbol if the font has it. The built-in font does not.",
+        "字型支援時，將 -> 等組合畫成單一符號。內建字型不含連字。",
+    ),
+    (
+        "font.fallback",
+        "Used for characters the main font lacks",
+        "主字型缺字時依序使用",
+    ),
+    (
+        "mouse.keep_right_click",
+        "Even when a program such as vim or tmux handles the mouse",
+        "vim、tmux 等程式接管滑鼠時，仍執行上方的動作",
+    ),
+    (
+        "mouse.keep_middle_click",
+        "Even when a program such as vim or tmux handles the mouse",
+        "vim、tmux 等程式接管滑鼠時，仍執行上方的動作",
+    ),
+    (
+        "mouse.word_delimiters",
+        "Double-click selects up to one of these",
+        "點兩下選取單字時，遇到這些符號就停止",
+    ),
+    (
+        "clipboard.osc52_write",
+        "Lets programs such as tmux copy to your clipboard, also over SSH. They can never read it.",
+        "讓 tmux 等程式複製到您的剪貼簿，透過 SSH 也有效。程式無法讀取剪貼簿。",
+    ),
+    (
+        "clipboard.osc52_background",
+        "Also from other tabs, or while the window is not focused",
+        "其他分頁或視窗沒有焦點時也允許",
+    ),
+    (
+        "clipboard.ctrl_copy_paste",
+        "With nothing selected, Ctrl+C still interrupts the program",
+        "沒有選取文字時，Ctrl+C 仍會中斷程式",
+    ),
+    (
+        "scrollback.max_lines_per_tab",
+        "The oldest rows are removed once any of these limits is reached",
+        "任一上限先到時，就移除最舊的內容",
+    ),
+];
 /// Shortcuts in reading order. Every action with default keys is in one group.
 const KEY_GROUPS: &[(&str, &str, &str)] = &[
     (
@@ -1317,28 +1390,12 @@ fn section_title(ui: &mut Ui, title: &str) {
             .color(ui.visuals().hyperlink_color),
     );
 }
+/// A setting's title and what it needs explained. Its configuration key appears on hover.
 fn row_title(ui: &mut Ui, name: &str, title: &str, l: Lang) {
-    ui.strong(title).on_hover_ui(|ui| {
-        ui.label(name);
-        if name == "window.show_border" {
-            ui.label(l.tr(
-                "Hidden when maximized or fullscreen. Change the colors in Appearance → Interface.",
-                "最大化或全螢幕時自動隱藏。可在「外觀 → 介面」調整顏色。",
-            ));
-        }
-        if name == "tabs.min_width" {
-            ui.label(l.tr(
-                "Applies to top and bottom tabs. Tabs narrower than 8 cells hide the close button.",
-                "適用於上方和下方的分頁列。分頁寬度不足 8 字格時會隱藏關閉按鈕。",
-            ));
-        }
-        if matches!(name, "mouse.keep_right_click" | "mouse.keep_middle_click") {
-            ui.label(l.tr(
-                "Use the selected action even when an application requests mouse input.",
-                "即使前景程式啟用滑鼠回報，仍使用上方設定的動作。",
-            ));
-        }
-    });
+    ui.strong(title).on_hover_text(name);
+    if let Some((_, en, zh)) = HELP.iter().find(|h| h.0 == name) {
+        ui.label(RichText::new(l.tr(en, zh)).size(12.5).weak());
+    }
 }
 fn option_label(field: &str, v: &str, l: Lang) -> String {
     if let Some(s) = aconsole::scheme::get(v) {
@@ -2066,6 +2123,14 @@ mod tests {
             );
             assert!(!en.is_empty() && !zh.is_empty());
             assert!(SECTIONS[..i].iter().all(|s| s.0 != *key));
+        }
+        for (i, (key, en, zh)) in HELP.iter().enumerate() {
+            assert!(
+                PAGES.iter().any(|p| p.2.iter().any(|f| f.0 == *key)),
+                "{key}"
+            );
+            assert!(!en.is_empty() && !zh.is_empty());
+            assert!(HELP[..i].iter().all(|h| h.0 != *key));
         }
         // Click where the checkbox or drag value is, in both layouts.
         let dir = tempfile::tempdir().unwrap();

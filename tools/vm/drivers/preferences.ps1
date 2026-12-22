@@ -55,10 +55,10 @@ copy_tab="Ctrl+Shift+D"
         Send-Key 120
         Wait-Settings $true
         Click-Point 60 123
-        Click-Point 300 195
+        Click-Point 300 211
         Set-Clipboard -Value 'about'
         Send-Key 17,86
-        Click-Point 588 269
+        Click-Point 588 286
         Set-Clipboard -Value 'Ctrl+Shift+C'
         Send-Key 17,86
         Send-Key 17,83
