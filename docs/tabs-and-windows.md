@@ -20,7 +20,7 @@ Click **☰** on the tab bar or press Ctrl+Shift+M to open the main menu. It sho
 - **Close**: press Ctrl+Shift+W, click × on the tab, or middle-click the tab. In the confirmation, press Tab to switch options and Enter to choose.
 - **Rename or color**: right-click a tab. Clear the name to go back to the title set by the program. A program that sets no title is shown by name, such as `bash`.
 
-Tabs shrink as you add more. When they no longer fit, ‹ N › appears on the right of the tab bar. Click its left or right half to scroll. The active tab is tinted with the accent color and has a thicker line next to the terminal. Background tabs show a marker for new output, a bell, or an exited program until you switch to them.
+Tabs shrink as you add more. When they no longer fit, ‹ N › appears on the right of the tab bar. Click its left or right half to scroll. The active tab is tinted with the accent color and has a thicker line next to the terminal. Until you switch to it, a background tab shows a dot for new output, an exclamation mark for a bell, or a square for an exited program.
 
 New tabs start in the current tab's working directory. To use your home directory or the profile's directory, change **Settings → Tabs → Starting directory**.
 

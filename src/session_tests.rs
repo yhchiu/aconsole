@@ -67,7 +67,7 @@ fn ctrl_d_closes_one_finished_tab_per_press_without_confirmation() {
     app.tabs.push(second);
     app.pump_until(|a| a.tabs.iter().all(|t| t.io.is_none()));
     assert_eq!(app.active().id, first);
-    assert_eq!(app.tabs[1].activity, "× ");
+    assert_eq!(app.tabs[1].activity, Activity::Ended);
 
     let d = KeyCode::KeyD.into();
     for mods in [

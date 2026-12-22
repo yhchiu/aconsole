@@ -72,7 +72,7 @@ use winit::{
 };
 struct Tab {
     command: portable_pty::CommandBuilder,
-    activity: &'static str,
+    activity: Activity,
     paste: Option<paste::Paste>,
     pass: bool,
     name: String,
@@ -127,7 +127,7 @@ impl Tab {
         Self {
             id: next_id(),
             command: cmd,
-            activity: "",
+            activity: Activity::None,
             paste: None,
             pass: false,
             name: String::new(),
@@ -243,7 +243,7 @@ impl App {
             self.focus(false);
             self.reset_tab_input();
             self.index = i;
-            self.tab().activity = "";
+            self.tab().activity = Activity::None;
             self.reveal_tab();
             self.focus(true);
         }
@@ -1037,7 +1037,7 @@ impl App {
                     run.unexpected |= ev.clipboard.is_some();
                 }
                 if i != self.index {
-                    let mark = activity(t.activity, ev.bell, false);
+                    let mark = t.activity.after(ev.bell, false);
                     self.dirty |= mark != t.activity;
                     t.activity = mark;
                 }
@@ -1078,7 +1078,7 @@ impl App {
                     ended.push(t.id);
                 } else {
                     if i != self.index {
-                        t.activity = activity(t.activity, false, true)
+                        t.activity = t.activity.after(false, true)
                     }
                     active_finished |= i == self.index;
                     self.dirty = true;
@@ -1104,7 +1104,7 @@ impl App {
             self.toast(self.lang.tr("Background tab exited", "背景分頁已結束"))
         }
         if !self.tabs.is_empty() {
-            self.tab().activity = ""
+            self.tab().activity = Activity::None
         }
         if let Some(f) = &mut self.find
             && let Some(t) = self.tabs.get(self.index)
@@ -2005,19 +2005,32 @@ fn numbers() {
     assert_eq!(ordinal("select_tab.19"), Some(18));
     assert_eq!(ordinal("select_tab.20"), None);
 }
-fn activity(old: &'static str, bell: bool, exit: bool) -> &'static str {
-    if exit {
-        "× "
-    } else if bell || old == "! " {
-        "! "
-    } else {
-        "• "
+/// What happened in a background tab since it was last shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Activity {
+    #[default]
+    None,
+    Output,
+    Bell,
+    Ended,
+}
+impl Activity {
+    fn after(self, bell: bool, exit: bool) -> Self {
+        if exit {
+            Self::Ended
+        } else if bell || self == Self::Bell {
+            Self::Bell
+        } else {
+            Self::Output
+        }
     }
 }
 #[test]
 fn markers() {
-    assert_eq!(activity("! ", false, false), "! ");
-    assert_ne!(activity("", false, true), activity("", false, false))
+    use Activity::*;
+    assert_eq!(Bell.after(false, false), Bell);
+    assert_eq!(None.after(false, false), Output);
+    assert_eq!(None.after(false, true), Ended);
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -166,6 +166,24 @@ fn layout(t: &Tabs, Rect(x, y, w, h): Rect, s: Sizes, count: usize, offset: usiz
     }
     b
 }
+/// Mark background activity by shape as well as color: a dot for new output, an
+/// exclamation mark for a bell and a square for a finished session.
+pub fn draw_activity(c: &mut Canvas, x: u32, cy: u32, activity: Activity, th: &Theme) {
+    let r = (c.ch / 6).max(3);
+    let cx = x + r + 1;
+    match activity {
+        Activity::None => (),
+        Activity::Output => c.dot(cx, cy, r, th.accent),
+        Activity::Bell => {
+            let t = (r / 2).max(2);
+            let left = cx - t / 2;
+            let top = cy.saturating_sub(r + t);
+            c.rect(left, top, t, 2 * r, th.warn);
+            c.rect(left, top + 2 * r + t.div_ceil(2), t, t, th.warn)
+        }
+        Activity::Ended => c.rect(cx - r, cy.saturating_sub(r), 2 * r, 2 * r, th.danger),
+    }
+}
 /// The area inside a tab that closes it.
 fn close_zone(Rect(x, y, w, h): Rect, cw: u32) -> Option<Rect> {
     let size = (2 * cw + cw / 2).min(h);
@@ -501,15 +519,8 @@ impl App {
                     let mut room = right.saturating_sub(left) / cw;
                     let mut tx = left;
                     // Keep background activity visible even with a permanent close button.
-                    let mark = match self.tabs[i].activity {
-                        "× " => Some(th.danger),
-                        "! " => Some(th.warn),
-                        "" => None,
-                        _ => Some(th.accent),
-                    };
-                    if let Some(m) = mark {
-                        let r = (ch / 8).max(2);
-                        c.dot(tx + r + 1, y + h / 2, r, m);
+                    if self.tabs[i].activity != Activity::None {
+                        draw_activity(c, tx, y + h / 2, self.tabs[i].activity, &th);
                         tx += cw + cw / 2;
                         room = room.saturating_sub(2)
                     }
@@ -789,7 +800,7 @@ fn tab_close_modes_control_paint_and_clicks_without_hiding_activity() {
     ));
     app.extent = PhysicalSize::new(880, 420);
     let mut frame = vec![0; 880 * 420 * 4];
-    app.tabs[1].activity = "! ";
+    app.tabs[1].activity = Activity::Bell;
     let th = app.theme();
     let (cw, ch) = app.cell;
     for side in ["top", "bottom", "left", "right"] {
@@ -815,7 +826,7 @@ fn tab_close_modes_control_paint_and_clicks_without_hiding_activity() {
                     &frame[p..p + 3]
                 };
                 assert_eq!(pixel(center(0)) == th.muted, active);
-                assert_eq!(pixel((x + cw + (ch / 8).max(2) + 1, y + h / 2)), th.warn);
+                assert_eq!(pixel((x + cw + (ch / 6).max(3) + 1, y + h / 2)), th.warn);
                 if hover {
                     assert_eq!(pixel(center(1)) == th.fg, active);
                     assert_eq!(
@@ -961,5 +972,40 @@ fn window_controls_leave_a_drag_area_and_menu_on_every_side() {
         let narrow = layout(&tabs, Rect(0, 0, 15, 12), sizes, 100, 7);
         assert_eq!(narrow.slots.len(), 1);
         assert_eq!(narrow.slots[0].0, Hit::Menu);
+    }
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn activity_marks_differ_without_relying_on_color() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    let mut fonts = std::mem::take(&mut app.fonts);
+    let mut th = app.theme();
+    (th.accent, th.warn, th.danger) = ([255; 3], [255; 3], [255; 3]);
+    for ch in [16, 22, 44] {
+        let mut shapes = vec![];
+        for activity in [Activity::Output, Activity::Bell, Activity::Ended] {
+            let mut buf = vec![0; 64 * 64 * 4];
+            let mut canvas = Canvas {
+                buf: &mut buf,
+                bgra: false,
+                width: 64,
+                height: 64,
+                cw: ch / 2,
+                ch,
+                dpi: 1.,
+                fonts: &mut fonts,
+                font: &app.c.font,
+                lang: app.lang,
+            };
+            draw_activity(&mut canvas, 4, 32, activity, &th);
+            // The label starts one and a half cells further on.
+            let lit = |x: usize, y: usize| buf[(y * 64 + x) * 4] != 0;
+            assert!((0..64).all(|y| (4 + ch as usize * 3 / 4..64).all(|x| !lit(x, y))));
+            let area = (0..64 * 64).filter(|i| lit(i % 64, i / 64)).count();
+            assert!(area >= 12, "{activity:?} at {ch}");
+            assert!(!shapes.contains(&buf));
+            shapes.push(buf);
+        }
     }
 }
