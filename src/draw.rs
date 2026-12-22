@@ -33,6 +33,33 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 pub fn luma(c: Rgb) -> f32 {
     (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.
 }
+/// The WCAG 2 contrast ratio, from 1 to 21.
+pub fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let light = |c: Rgb| {
+        let [r, g, b] = c.map(|v| {
+            let v = v as f32 / 255.;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
+}
+/// The least contrast that keeps normal-sized text readable (WCAG 2 level AA).
+pub const READABLE: f32 = 4.5;
+/// `text` if it is readable on `bg`, otherwise the first alternative that is.
+/// Either black or white always qualifies.
+pub fn readable_on(bg: Rgb, text: Rgb, alternatives: [Rgb; 2]) -> Rgb {
+    let [first, second] = alternatives;
+    [text, first, second, [0; 3], [255; 3]]
+        .into_iter()
+        .find(|&c| contrast(c, bg) >= READABLE)
+        .unwrap_or(text)
+}
 /// The terminal and interface may have opposite light/dark schemes.
 pub fn automatic_window_border(background: Rgb, focused: bool) -> Rgb {
     let contrast = if luma(background) < 0.5 {
@@ -424,6 +451,35 @@ impl Canvas<'_> {
                 *p = ((v as u16 * a as u16 + *p as u16 * (255 - a as u16)) / 255) as u8
             }
         }
+    }
+}
+#[test]
+fn marked_text_is_readable_in_every_pair_of_schemes() {
+    assert!((contrast([0; 3], [255; 3]) - 21.).abs() < 0.01);
+    assert_eq!(contrast([9; 3], [9; 3]), 1.);
+    let readable = |mark, colors: &config::Colors| {
+        for text in colors.ansi.into_iter().chain([colors.foreground]) {
+            let shown = readable_on(mark, text, [colors.foreground, colors.background]);
+            assert!(contrast(shown, mark) >= READABLE, "{shown:?} on {mark:?}");
+            if contrast(text, mark) >= READABLE {
+                assert_eq!(shown, text);
+            }
+        }
+    };
+    for ui in aconsole::scheme::SCHEMES {
+        let mark = Theme::automatic(ui.id, None, None).mark;
+        for terminal in aconsole::scheme::SCHEMES {
+            readable(mark, &terminal.colors);
+        }
+    }
+    // A custom mark can be too close to both terminal colors.
+    let flat = config::Colors {
+        foreground: [120; 3],
+        background: [110; 3],
+        ..aconsole::scheme::SCHEMES[0].colors
+    };
+    for mark in [[118; 3], [0; 3], [255; 3], [255, 0, 0]] {
+        readable(mark, &flat);
     }
 }
 #[test]

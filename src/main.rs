@@ -1365,7 +1365,10 @@ impl App {
                 oy + (p.line.0 + grid.display_offset() as i32) as u32 * ch,
             )
         };
-        let colors = |cell: &alacritty_terminal::term::cell::Cell, point| {
+        // The mark belongs to the interface scheme, so terminal text can vanish
+        // on it. Neighboring cells usually share a color, so keep the last answer.
+        let mut marked = None;
+        let mut colors = |cell: &alacritty_terminal::term::cell::Cell, point| {
             let (mut fg, mut bg) = (rgb(cell.fg, &self.c.colors), rgb(cell.bg, &self.c.colors));
             if cell.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg)
@@ -1373,7 +1376,16 @@ impl App {
             if selected.is_some_and(|r| selection::contains(&t.screen, r, point)) {
                 bg = self.c.colors.selection
             } else if marks.iter().any(|r| r.contains(point)) {
-                bg = th.mark
+                bg = th.mark;
+                fg = match marked {
+                    Some((text, shown)) if text == fg => shown,
+                    _ => {
+                        let c = &self.c.colors;
+                        let shown = draw::readable_on(bg, fg, [c.foreground, c.background]);
+                        marked = Some((fg, shown));
+                        shown
+                    }
+                }
             }
             (fg, bg)
         };

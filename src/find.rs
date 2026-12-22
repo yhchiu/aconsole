@@ -426,3 +426,40 @@ fn counts() {
     assert_eq!(f.status().unwrap(), (4, "4".into()));
     assert_eq!(f.visible(0, 1).count(), 3);
 }
+#[cfg(target_os = "linux")]
+#[test]
+fn text_on_other_matches_stays_readable_and_nothing_else_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = "printf '\\033[31m█i \\033[32m█i \\033[0m█x'; exec cat";
+    let mut app = App::fixture(dir.path().join("test.toml"), script);
+    app.extent = PhysicalSize::new(880, 420);
+    app.pump_until(|a| a.active().screen.term.grid()[Line(0)][Column(7)].c == 'x');
+    let (cw, ch) = app.cell;
+    let (ox, oy, _, _) = app.margins();
+    let c = app.c.colors;
+    let mark = app.theme().mark;
+    let mut frame = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    // A full block shows the text color, the corner beside "i" the background.
+    let mut row = |app: &mut App| {
+        app.paint(&mut frame, false);
+        let at = |x: u32, y: u32| {
+            let p = ((y * app.extent.width + x) * 4) as usize;
+            [frame[p], frame[p + 1], frame[p + 2]]
+        };
+        [0, 3, 6].map(|col| {
+            let x = ox + col * cw;
+            (at(x + cw / 2, oy + ch / 2), at(x + 2 * cw - 1, oy))
+        })
+    };
+    let plain = [c.ansi[1], c.ansi[2], c.foreground].map(|text| (text, c.background));
+    assert_eq!(row(&mut app), plain);
+    app.find = Some(Find::default());
+    app.find_key("", "█i");
+    let shown = row(&mut app);
+    assert_eq!(shown[0], (c.ansi[1], c.selection));
+    assert_eq!(shown[1], (c.background, mark));
+    assert!(contrast(c.ansi[2], mark) < READABLE && contrast(shown[1].0, mark) >= READABLE);
+    assert_eq!(shown[2], plain[2]);
+    app.find = None;
+    assert_eq!(row(&mut app), plain);
+}
