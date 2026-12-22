@@ -226,6 +226,18 @@ fn merge(to: &mut Value, v: Value) {
         *to = v;
     }
 }
+/// Whether any shortcut in a `[keys]` table uses this chord.
+fn uses_chord(keys: &Value, wanted: &str) -> bool {
+    match keys {
+        Value::String(s) => chord(s).is_some_and(|c| c == wanted),
+        Value::Array(a) => a.iter().any(|v| uses_chord(v, wanted)),
+        Value::Table(t) => t.values().any(|v| uses_chord(v, wanted)),
+        _ => false,
+    }
+}
+/// Default keys introduced after existing configuration files. They must not
+/// turn a key those files already use into a conflict.
+const LATER_KEYS: [&str; 1] = ["tab_list"];
 pub fn chord(key: &str) -> Option<String> {
     let lower = key.to_ascii_lowercase();
     let mut parts = lower.split('+').collect::<Vec<_>>();
@@ -304,6 +316,11 @@ impl Config {
             v["tabs"]["close_button"]["visible"] = true.into();
         }
         let mut custom: Value = toml::from_str(s).map_err(|e| e.to_string())?;
+        let own = |v: &Value, key: &str| v.get("keys").is_some_and(|k| k.get(key).is_some());
+        let mut later: Vec<&str> = LATER_KEYS
+            .into_iter()
+            .filter(|k| !own(&custom, k))
+            .collect();
         if let Some(m) = custom.get_mut("mouse").and_then(Value::as_table_mut)
             && let Some(old) = m.remove("paste_buttons")
         {
@@ -349,9 +366,17 @@ impl Config {
             {
                 return Err("general.keymap_file".into());
             }
+            later.retain(|k| !own(&map, k));
             merge(&mut v, map);
         }
         merge(&mut v, custom);
+        for key in later {
+            let default = std::mem::replace(&mut v["keys"][key], "".into());
+            let wanted = default.as_str().and_then(chord).ok_or("defaults")?;
+            if !uses_chord(&v["keys"], &wanted) {
+                v["keys"][key] = default;
+            }
+        }
         Ok(v)
     }
     fn validate(v: Value) -> Result<Self, String> {
@@ -775,6 +800,25 @@ fn interface_and_terminal_have_independent_scheme_defaults() {
         let err = Config::parse(&format!("[{section}]\ntheme='{id}'")).unwrap_err();
         assert!(err.contains(&format!("{section}.theme")));
     }
+}
+#[test]
+fn later_default_keys_give_way_to_existing_bindings() {
+    let c = Config::parse("").unwrap();
+    assert_eq!(c.bindings["ctrl+shift+l"], "tab_list");
+    for (keys, action) in [
+        ("copy_tab='shift+CTRL+l'", "copy_tab"),
+        ("search=['F3','Ctrl+Shift+L']", "search"),
+        ("[keys.select_tab]\n11='Ctrl+Shift+L'", "select_tab.11"),
+    ] {
+        let c = Config::parse(&format!("[keys]\n{keys}")).unwrap();
+        assert_eq!(c.bindings["ctrl+shift+l"], action);
+        assert!(!c.shortcuts.contains_key("tab_list"));
+    }
+    // A key the user chose for the new action is checked like any other.
+    assert!(Config::parse("[keys]\ntab_list='F3'\nsearch='F3'").is_err());
+    assert!(Config::parse("[keys]\ntab_list='Ctrl+Shift+L'\nsearch='Ctrl+Shift+L'").is_err());
+    let c = Config::parse("[keys]\ntab_list='F3'\nsearch='Ctrl+Shift+L'").unwrap();
+    assert_eq!(c.bindings["f3"], "tab_list");
 }
 #[test]
 fn keymap() {

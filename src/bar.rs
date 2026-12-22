@@ -7,9 +7,10 @@ pub enum Hit {
     TabClose(usize),
     New,
     Close,
-    /// The overflow control: its first half scrolls back, its second half
-    /// (reported as `Next`) scrolls forward.
+    /// The overflow control "‹ 9 ›": its first third scrolls back, the number
+    /// (reported as `List`) lists every tab and the rest (`Next`) scrolls forward.
     More,
+    List,
     Next,
     Menu,
     Window(Control),
@@ -283,21 +284,17 @@ impl App {
             {
                 Hit::TabClose(i)
             }
-            Hit::More => {
-                let Rect(x, y, w, h) = r;
-                let start = if self.bar().vertical {
-                    self.pointer.1 < y + h / 2
-                } else {
-                    self.pointer.0 < x + w / 2
-                };
-                if start { Hit::More } else { Hit::Next }
-            }
+            Hit::More => match (self.pointer.0 - r.0) * 3 / r.2.max(1) {
+                0 => Hit::More,
+                1 => Hit::List,
+                _ => Hit::Next,
+            },
             h => h,
         })
     }
     /// Update the hovered bar item; returns true when the bar must repaint.
     pub fn hover_bar(&mut self) -> bool {
-        let h = if self.menu.is_none() && self.dialog.is_none() {
+        let h = if self.menu.is_none() && self.list.is_none() && self.dialog.is_none() {
             self.hit()
         } else {
             None
@@ -329,6 +326,7 @@ impl App {
             (Some(Hit::Menu), MouseButton::Left) => self.open_panel(),
             (Some(Hit::More), MouseButton::Left) => self.scroll_tabs(-1),
             (Some(Hit::Next), MouseButton::Left) => self.scroll_tabs(1),
+            (Some(Hit::List), MouseButton::Left) => self.act("tab_list"),
             (Some(Hit::Tab(i)), MouseButton::Left) => {
                 self.drag = Some(Drag {
                     id: self.tabs[i].id,
@@ -381,7 +379,7 @@ impl App {
             let Rect(x, y, w, h) = r;
             let hovered = hover.is_some_and(|hv| match (hv, hit) {
                 (Hit::TabClose(a) | Hit::Tab(a), Hit::Tab(b)) => a == b,
-                (Hit::Next, Hit::More) => true,
+                (Hit::Next | Hit::List, Hit::More) => true,
                 (a, b) => a == b,
             });
             let (cx, cy) = (x + w / 2, y + h / 2);
@@ -456,7 +454,8 @@ impl App {
                 }
                 Hit::More => {
                     // "‹ 9 ›": how many tabs are out of view, with an arrow
-                    // lit for each direction that has hidden tabs.
+                    // lit for each direction that has hidden tabs. The number
+                    // opens the list of all tabs.
                     let shown = bar
                         .slots
                         .iter()
@@ -477,10 +476,15 @@ impl App {
                     let tw = (cells(&n) + 4) * cw;
                     let left = x + w.saturating_sub(tw) / 2;
                     c.grid(left, y, h, back, lit(before > 0));
-                    c.grid(left + 2 * cw, y, h, &n, th.muted);
+                    let number = if hover == Some(Hit::List) {
+                        th.fg
+                    } else {
+                        th.muted
+                    };
+                    c.grid(left + 2 * cw, y, h, &n, number);
                     c.grid(left + (cells(&n) + 3) * cw, y, h, next, lit(after > 0));
                 }
-                Hit::TabClose(_) | Hit::Next => (),
+                Hit::TabClose(_) | Hit::Next | Hit::List => (),
                 Hit::Tab(i) => {
                     let active = i == self.index;
                     if active {

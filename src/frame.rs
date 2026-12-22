@@ -116,6 +116,7 @@ impl App {
     fn pointer_icon(&self) -> CursorIcon {
         if !self.frame.pointer_inside
             || self.menu.is_some()
+            || self.list.is_some()
             || self.dialog.is_some()
             || self.scrubbing
             || self.drag.is_some()
@@ -231,7 +232,7 @@ impl App {
         let Some(press) = self.frame.pressed.take() else {
             return false;
         };
-        if self.menu.is_none() && self.dialog.is_none() && self.frameless() {
+        if self.menu.is_none() && self.list.is_none() && self.dialog.is_none() && self.frameless() {
             match press {
                 Press::Move(origin) => self.frame.last_click = Some((Instant::now(), origin)),
                 Press::Button(control) if self.hit() == Some(Hit::Window(control)) => {

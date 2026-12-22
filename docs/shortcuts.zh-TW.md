@@ -10,6 +10,7 @@
 | 偏好設定 | Ctrl+Shift+,（逗號） |
 | 新增、關閉分頁 | Ctrl+Shift+T、Ctrl+Shift+W |
 | 下一頁、上一頁 | Ctrl+Tab、Ctrl+Shift+Tab，或 Ctrl+PageDown、Ctrl+PageUp |
+| 分頁清單 | Ctrl+Shift+L |
 | 切到第 1 至 9 頁、第 10 頁 | Alt+1 至 Alt+9、Alt+0 |
 | 複製選取文字 | Ctrl+Shift+C 或 Ctrl+Insert |
 | 複製為純文字、ANSI、HTML | Ctrl+Shift+1、Ctrl+Shift+2、Ctrl+Shift+3 |
@@ -50,6 +51,8 @@ clear_scrollback = ""
 - 主鍵可用字母、數字、F1 到 F12、方向鍵、Tab、PageUp、PageDown、Home、End、Insert、Equal、Minus、Comma、NumpadAdd 和 NumpadSubtract。
 - 按鍵依實體位置比對，以美式鍵盤的位置命名。
 - 將 `keys.enable_tab_numbers` 設為 `false`，可一次停用所有依序號切換分頁的按鍵。
+
+升級前就把 Ctrl+Shift+L 綁到其他動作時，會維持原本的用途，分頁清單則不綁定按鍵。
 
 若想在多份設定之間共用按鍵，可將 `[keys]` 放在獨立的 TOML 檔，再以 `general.keymap_file` 指定。路徑相對於主設定檔，主設定檔的 `[keys]` 優先。
 

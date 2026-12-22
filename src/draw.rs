@@ -135,6 +135,14 @@ impl Theme {
 pub fn cells(s: &str) -> u32 {
     unicode_width::UnicodeWidthStr::width(s) as u32
 }
+/// The longest end of `s` that fits in `max` cells, to keep a caret in view.
+pub fn tail(s: &str, max: u32) -> &str {
+    let mut start = 0;
+    while cells(&s[start..]) > max {
+        start += s[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    &s[start..]
+}
 /// Shorten `s` to at most `max` cells, ending with an ellipsis when cut.
 pub fn ellipsize(s: &str, max: u32) -> String {
     if cells(s) <= max {

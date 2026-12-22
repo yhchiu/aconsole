@@ -33,6 +33,7 @@ mod reload;
 mod selection;
 mod settings;
 mod soak;
+mod tablist;
 use std::time::{Duration, Instant};
 mod bar;
 use aconsole::launch::{directory, local, program_name};
@@ -192,6 +193,7 @@ struct App {
     clipboard: Option<arboard::Clipboard>,
     local_button: Option<MouseButton>,
     find: Option<find::Find>,
+    list: Option<tablist::TabList>,
     scrubbing: bool,
     scroll_time: Instant,
     selecting: Option<selection::Drag>,
@@ -285,6 +287,7 @@ impl App {
             t.paste = None;
         }
         self.menu = None;
+        self.list = None;
         self.drag = None;
         self.scrubbing = false;
         self.local_button = None;
@@ -469,6 +472,9 @@ impl App {
         if self.menu.is_some() {
             return self.menu_hover();
         }
+        if self.list.is_some() {
+            return self.list_hover();
+        }
         if self.frame_motion() {
             return;
         }
@@ -508,6 +514,12 @@ impl App {
     }
     fn wheel(&mut self, y: f32) {
         if self.dialog.is_some() {
+            return;
+        }
+        if self.list.is_some() {
+            if y != 0. {
+                self.step_list(if y > 0. { -1 } else { 1 });
+            }
             return;
         }
         if self.menu.is_none() && self.bar().area.contains(self.pointer) {
@@ -631,6 +643,7 @@ impl App {
             "copy_tab" | "copy" | "copy_plain" | "copy_html" | "copy_ansi" | "copy_screen" => {
                 self.copy_action(key)
             }
+            "tab_list" => self.open_tab_list(),
             "search" => self.find = Some(find::Find::default()),
             "clear_scrollback" => {
                 let tab = self.tab();
@@ -770,7 +783,9 @@ impl App {
                 if self.dialog.is_some() {
                     self.dialog_key("", &s)
                 } else if self.menu.is_none() {
-                    if self.find.is_some() {
+                    if self.list.is_some() {
+                        self.list_key("", &s)
+                    } else if self.find.is_some() {
                         self.find_key("", &s)
                     } else {
                         self.send(&s)
@@ -895,9 +910,12 @@ impl App {
             self.navigate(k);
             return;
         }
+        if self.list.is_some() {
+            return self.list_key(k, text);
+        }
         if self.find.is_some() {
             if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned()
-                && (matches!(a.as_str(), "previous_tab" | "next_tab")
+                && (matches!(a.as_str(), "previous_tab" | "next_tab" | "tab_list")
                     || a.starts_with("select_tab."))
             {
                 self.act(&a);
@@ -1451,7 +1469,7 @@ impl App {
             }
         }
         let (mut x, mut y) = position(cursor);
-        if let Some((fx, fy)) = self.find_caret() {
+        if let Some((fx, fy)) = self.list_caret().or_else(|| self.find_caret()) {
             (x, y) = (fx, fy);
         }
         x = x.min(canvas.width.saturating_sub(cw));
@@ -1473,10 +1491,11 @@ impl App {
         if let Some(url) = &self.hover {
             overlays[2] = self.draw_tip(&mut canvas, url);
         }
+        overlays[3] = self.draw_stats(&mut canvas);
+        self.draw_tab_list(&mut canvas);
         if !self.preedit.is_empty() {
-            overlays[3] = self.draw_preedit(&mut canvas, x, y);
+            overlays[4] = self.draw_preedit(&mut canvas, x, y);
         }
-        overlays[4] = self.draw_stats(&mut canvas);
         self.frame.overlays = overlays;
         self.draw_menu(&mut canvas);
         self.draw_dialog(&mut canvas);
@@ -1875,6 +1894,7 @@ impl App {
             clipboard: None,
             local_button: None,
             find: None,
+            list: None,
             scrubbing: false,
             scroll_time: Instant::now(),
             selecting: None,

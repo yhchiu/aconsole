@@ -323,12 +323,8 @@ impl App {
             c.label(ix + c.cw / 2, iy, ih, &ellipsize(hint, room - 1), th.faint)
         } else {
             // Keep the end of a long query, where the caret is, in view.
-            let max = room.saturating_sub(2) as usize;
-            let mut shown = f.query.clone();
-            while cells(&shown) as usize > max {
-                shown.remove(0);
-            }
-            c.grid(ix + c.cw / 2, iy, ih, &shown, th.fg)
+            let shown = tail(&f.query, room.saturating_sub(2));
+            c.grid(ix + c.cw / 2, iy, ih, shown, th.fg)
         }
         if let Some((cx, cy)) = self.find_caret() {
             c.rect(

@@ -10,6 +10,7 @@ English | [繁體中文](shortcuts.zh-TW.md)
 | Preferences | Ctrl+Shift+, (comma) |
 | New tab, close tab | Ctrl+Shift+T, Ctrl+Shift+W |
 | Next tab, previous tab | Ctrl+Tab, Ctrl+Shift+Tab, or Ctrl+PageDown, Ctrl+PageUp |
+| Tab list | Ctrl+Shift+L |
 | Go to tabs 1 to 9, tab 10 | Alt+1 to Alt+9, Alt+0 |
 | Copy the selection | Ctrl+Shift+C or Ctrl+Insert |
 | Copy as plain text, ANSI, or HTML | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
@@ -50,6 +51,8 @@ clear_scrollback = ""
 - Main keys are letters, digits, F1 to F12, the arrow keys, Tab, PageUp, PageDown, Home, End, Insert, Equal, Minus, Comma, NumpadAdd, and NumpadSubtract.
 - Keys match by physical position and are named after their position on a US keyboard.
 - Set `keys.enable_tab_numbers` to `false` to turn off all numbered tab shortcuts at once.
+
+If your config file already used Ctrl+Shift+L for another action, that action keeps it and the tab list has no key.
 
 To share keys between several configs, put `[keys]` in its own TOML file and point `general.keymap_file` to it. The path is relative to the main config file, whose own `[keys]` take priority.
 

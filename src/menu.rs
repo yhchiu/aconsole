@@ -43,7 +43,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         1 | 9 => "copy formats paste - select_all search - copy_screen copy_tab - clear_scrollback",
         10 => "copy_plain copy_ansi copy_html",
         8 => "new_tab rename_tab set_tab_color - copy_screen copy_tab - close_tab close_other_tabs",
-        3 => "previous_tab next_tab numbers - rename_tab set_tab_color - close_other_tabs",
+        3 => "previous_tab next_tab tab_list - rename_tab set_tab_color - close_other_tabs",
         6 => {
             return c
                 .profiles
@@ -51,7 +51,6 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
                 .map(|k| format!("new_tab_profile.{k}"))
                 .collect();
         }
-        7 => return (1..=19).map(|i| format!("select_tab.{i}")).collect(),
         2 => "zoom_in zoom_out zoom_reset - fullscreen",
         4 => "settings show_config_path - toggle_passthrough",
         5 => "diagnostics - about",
@@ -68,7 +67,6 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
 fn submenu(k: &str) -> Option<usize> {
     Some(match k {
         "profiles" => 6,
-        "numbers" => 7,
         "formats" => 10,
         "menu_edit" => 1,
         "menu_tabs" => 3,
@@ -82,7 +80,7 @@ pub struct Place {
     pub rows: Vec<(usize, Rect)>,
 }
 impl App {
-    fn row_height(&self) -> u32 {
+    pub fn row_height(&self) -> u32 {
         self.cell.1 + self.px(8.)
     }
     fn sep_height(&self) -> u32 {
@@ -167,10 +165,7 @@ impl App {
         self.c.ui.show_menu_bar || self.menu.as_ref().is_some_and(|m| m.root < 6)
     }
     pub fn enabled(&self, k: &str) -> bool {
-        if k == "-"
-            || k == "profiles" && self.c.profiles.is_empty()
-            || ordinal(k).is_some_and(|i| i >= self.tabs.len())
-        {
+        if k == "-" || k == "profiles" && self.c.profiles.is_empty() {
             return false;
         }
         if matches!(k, "menu_edit" | "menu_tabs" | "zoom") {
@@ -443,6 +438,9 @@ impl App {
         }
         if self.menu.is_some() {
             return self.menu_click(button);
+        }
+        if self.list.is_some() {
+            return self.list_click(button);
         }
         if button == MouseButton::Left && self.begin_resize() {
             return;

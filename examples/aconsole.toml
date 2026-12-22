@@ -120,6 +120,8 @@ rename_tab = ""
 set_tab_color = ""
 next_tab = ["Ctrl+Tab", "Ctrl+PageDown"]
 previous_tab = ["Ctrl+Shift+Tab", "Ctrl+PageUp"]
+# Unbound when another action in your file already uses this default key.
+tab_list = "Ctrl+Shift+L"
 copy = ["Ctrl+Shift+C", "Ctrl+Insert"]
 copy_plain = "Ctrl+Shift+1"
 copy_ansi = "Ctrl+Shift+2"
