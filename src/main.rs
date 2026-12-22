@@ -35,7 +35,7 @@ mod settings;
 mod soak;
 use std::time::{Duration, Instant};
 mod bar;
-use aconsole::launch::{directory, local};
+use aconsole::launch::{directory, local, program_name};
 mod menu;
 use menu::Menu;
 use winit::event::MouseButton;

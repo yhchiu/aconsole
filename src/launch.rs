@@ -3,6 +3,16 @@ use crate::{
     session::shell,
 };
 use portable_pty::CommandBuilder;
+/// A short tab title for a program: "bash" for "/bin/bash".
+pub fn program_name(program: &str) -> String {
+    let path = std::path::Path::new(program);
+    // Windows shells are known without their extension.
+    let name = match path.extension() {
+        Some(e) if cfg!(windows) && e.eq_ignore_ascii_case("exe") => path.file_stem(),
+        _ => path.file_name(),
+    };
+    name.map_or_else(|| program.into(), |n| n.to_string_lossy().into_owned())
+}
 impl Config {
     pub fn profile(&self, name: Option<&str>) -> Option<&Profile> {
         let name = name.or_else(|| self.general.as_ref()?.default_profile.as_deref());
@@ -14,7 +24,7 @@ impl Config {
     }
     pub fn command(&self, name: Option<&str>) -> (String, CommandBuilder) {
         let Some(p) = self.profile(name) else {
-            return (shell(), CommandBuilder::new(shell()));
+            return (program_name(&shell()), CommandBuilder::new(shell()));
         };
         let mut c = CommandBuilder::new(&p.program);
         if let Some(args) = &p.args {
@@ -23,8 +33,35 @@ impl Config {
         for (k, v) in p.env.iter().flatten() {
             c.env(k, v)
         }
-        (p.name.clone().unwrap_or_else(|| p.program.clone()), c)
+        let name = p.name.clone();
+        (name.unwrap_or_else(|| program_name(&p.program)), c)
     }
+}
+#[test]
+fn titles_name_the_program_without_its_path() {
+    for (program, title) in [
+        ("/usr/bin/fish", "fish"),
+        ("sh", "sh"),
+        ("./run me", "run me"),
+        ("/", "/"),
+    ] {
+        assert_eq!(program_name(program), title);
+    }
+    let c = Config::parse(
+        "[shell]\nprogram='/bin/sh'\n[profiles.a]\nprogram='/bin/sh'\nname='/my/name'",
+    )
+    .unwrap();
+    assert_eq!(c.command(None).0, "sh");
+    // A name chosen by the user is never shortened, and the full path still runs.
+    assert_eq!(c.command(Some("a")).0, "/my/name");
+    assert_eq!(c.command(None).1.get_argv()[0], "/bin/sh");
+    assert!(!Config::safe().command(None).0.contains('/'));
+}
+#[cfg(windows)]
+#[test]
+fn titles_drop_the_executable_extension() {
+    assert_eq!(program_name(r"C:\Windows\System32\cmd.EXE"), "cmd");
+    assert_eq!(program_name("powershell.exe"), "powershell");
 }
 #[test]
 fn isolation() {

@@ -74,7 +74,7 @@ impl Cli {
             for (k, v) in cmd.iter_extra_env_as_str() {
                 direct.env(k, v)
             }
-            name = self.execute[0].to_string_lossy().into_owned();
+            name = program_name(&self.execute[0].to_string_lossy());
             cmd = direct;
         }
         if let Some(dir) = self
