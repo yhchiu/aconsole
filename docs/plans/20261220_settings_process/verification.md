@@ -93,7 +93,7 @@ tools/build.sh release 後以獨立 Xvfb 執行 tools/settings.py，並以 1920�
 
 ## 2026-12-20　遠端單頁及開關設定取樣
 
-基於 `fe70ad1`。擴充 tools/vm 的 benchmark，讓 Windows RDP 與 Linux X11 都能單獨量測初始單頁及開關設定後的同一終端。沿用獨占檢查與原取樣數，診斷的主、子行程私有量按同一取樣對相加。命令與各階段取樣數見[單頁與設定視窗](../../../tools/vm/README.md#單頁與設定視窗)。
+基於 `fe70ad1`。擴充 tools/vm 的 benchmark，讓 Windows RDP 與 Linux X11 都能單獨量測初始單頁及開關設定後的同一終端。沿用獨占檢查與原取樣數，診斷的主、子行程私有量按同一取樣對相加。命令與各階段取樣數見[單頁與設定視窗](../../../tools/vm/README.zh-TW.md#單頁與設定視窗)。
 
 sh tools/vm/test.sh 通過 73 項，含缺樣、重複、無效峰值、非獨占及短測拒絕。Ruff F、E9 檢查通過。控制端專屬 Xvfb 以 Linux release 驗證首幀、焦點、30 對取樣、取消、原 PTY 及有序回顯，僅驗證驅動操作。遠端實測另列。
 
@@ -106,7 +106,7 @@ sh tools/vm/test.sh 通過 73 項，含缺樣、重複、無效峰值、非獨�
 | Windows 11 26100，6 GiB，RDP | Gdi / Cpu | `08fc725a50bc2146751d98ae77234fdf9f9a9587bb9a8c7c36c12db2964c1661` |
 | Ubuntu 24.04，2 GiB，Xvfb | X11 / Cpu | `2ec0591dbe6c5e8f526ce66b5d1fa8b2ad1be13af775810b59c896d0d5bf86b0` |
 
-每輪冷啟，4 vCPU、1600×1200、100%、120×40、14 點，游標不閃爍，實體更新率未知。沿用 [tools/vm 獨占量測](../../../tools/vm/README.md#獨占量測)，開啟 exclusive、主機鎖和負載檢查，各輪串行執行。Windows 私有量為 Private Bytes，Linux 為 Private_Clean + Private_Dirty。數字不代表整機實體 RAM 用量。
+每輪冷啟，4 vCPU、1600×1200、100%、120×40、14 點，游標不閃爍，實體更新率未知。沿用 [tools/vm 獨占量測](../../../tools/vm/README.zh-TW.md#獨占量測)，開啟 exclusive、主機鎖和負載檢查，各輪串行執行。Windows 私有量為 Private Bytes，Linux 為 Private_Clean + Private_Dirty。數字不代表整機實體 RAM 用量。
 
 ### 正式 benchmark
 
@@ -231,7 +231,7 @@ Windows GNU 建置及 Clippy 通過。Wine 10 複測時發現用戶端寫入後�
 
 #### 雙平台完整基準
 
-使用 [VM 獨占測程](../../../tools/vm/README.md#獨占量測)，每輪冷開機，逐輪執行。Ubuntu 24.04、2 GiB、Xvfb、X11 CPU 及 Windows 11 26100、6 GiB、RDP、GDI CPU 均為 4 vCPU、1600 × 1200、100% 縮放、120 × 40、14 點、固定游標。更新率未知。核對同版同平台的產物與環境，按 `tools/vm/report.py` 以同平台所有完整原版結果的中位數加極差比較，使用未四捨五入的數字。
+使用 [VM 獨占測程](../../../tools/vm/README.zh-TW.md#獨占量測)，每輪冷開機，逐輪執行。Ubuntu 24.04、2 GiB、Xvfb、X11 CPU 及 Windows 11 26100、6 GiB、RDP、GDI CPU 均為 4 vCPU、1600 × 1200、100% 縮放、120 × 40、14 點、固定游標。更新率未知。核對同版同平台的產物與環境，按 `tools/vm/report.py` 以同平台所有完整原版結果的中位數加極差比較，使用未四捨五入的數字。
 
 各輪先測常駐、再測隱藏選單。各暖機 60 秒，逐秒取 300 筆。私有記憶體中位數、Swap 或工作集、每新增一頁的平均增量、十批各開關 100 頁後的最高增量均為 MiB，CPU 為單核心平均百分比。末四欄各取 1,000 筆，列出回顯、選單開啟、選單後回顯及九頁忙碌時前景回顯 P95，單位 ms。
 

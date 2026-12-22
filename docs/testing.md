@@ -9,9 +9,9 @@
 | 改動 | 自動檢查 | 在執行中的程式驗證 |
 |---|---|---|
 | 字型、格線、游標、反白、繪圖後端 | 畫布與字形測試、獨立 X11 的 `--ignored` 測試及 `legacy_gl` | 讀回受影響區域，檢查全形字、裁切、捲動及重繪後的殘影。另核對游標位置與複製文字 |
-| 滑鼠、鍵盤、選單、分頁、搜尋 | 事件分派測試、[smoke.py](../tools/smoke.py)、Windows [desktop](../tools/vm/README.md#windows-桌面) | 用實際輸入打開、操作、取消，再完成一次。核對焦點、目標分頁、剪貼簿及 PTY 收到的資料 |
-| 設定、視窗、顯示復原 | [設定視窗測程](../tools/vm/README.md#獨立設定視窗)、[titlebar.py](../tools/titlebar.py)、[settings_reuse.py](../tools/settings_reuse.py) | 分別直接啟動設定及由終端開啟。比對草稿、檔案、重開後畫面與原工作階段，視改動加入縮放、失焦或重建 |
-| PTY、終端協定、遠端工作階段 | [TUI](../tests/tui.rs)、[ConPTY](../tests/conpty.rs)、[SSH 與 tmux](../tools/vm/README.md#ssh-與-tmux) | 核對前景程式收到的位元組、畫面與尺寸，退出或重連後確認同一工作階段仍可操作 |
+| 滑鼠、鍵盤、選單、分頁、搜尋 | 事件分派測試、[smoke.py](../tools/smoke.py)、Windows [desktop](../tools/vm/README.zh-TW.md#windows-桌面) | 用實際輸入打開、操作、取消，再完成一次。核對焦點、目標分頁、剪貼簿及 PTY 收到的資料 |
+| 設定、視窗、顯示復原 | [設定視窗測程](../tools/vm/README.zh-TW.md#獨立設定視窗)、[titlebar.py](../tools/titlebar.py)、[settings_reuse.py](../tools/settings_reuse.py) | 分別直接啟動設定及由終端開啟。比對草稿、檔案、重開後畫面與原工作階段，視改動加入縮放、失焦或重建 |
+| PTY、終端協定、遠端工作階段 | [TUI](../tests/tui.rs)、[ConPTY](../tests/conpty.rs)、[SSH 與 tmux](../tools/vm/README.zh-TW.md#ssh-與-tmux) | 核對前景程式收到的位元組、畫面與尺寸，退出或重連後確認同一工作階段仍可操作 |
 | VM 工具 | `sh tools/vm/test.sh`、`python3 -B tools/vm/lab.py test all --dry-run` | 依改動在授權環境跑對應案例，核對報告、退出碼及清理結果。試跑只列出測程 |
 | 可能影響效能或資源回收 | 依 [AGENTS.md](../AGENTS.md) 選擇受影響路徑與基準版本 | 依[驗收計畫第 4 節](plans/20261215_aconsole/acceptance.md#4-記憶體與效能)另跑獨占量測。截圖、逐像素讀回及人工觀察與計時分開執行 |
 
@@ -20,8 +20,8 @@
 只在隔離桌面使用合成文字、臨時設定與專用剪貼簿。記下版本、桌面、實際繪圖後端、字型、語言、縮放及終端欄列。固定游標、滑鼠位置與捲動位置。比較兩版時保持這些條件一致。效能驗收固定 120×40、14 點、100% 縮放及不閃爍游標。功能案例依測資選尺寸，例如 COPY-01 需要 40、80、120 欄。
 
 - **Linux X11**　使用獨立 Xvfb。測視窗管理操作時依 README 加入 xfwm4 及 D-Bus。`legacy_gl` 使用無視窗管理員的 24 位元 Xvfb，檢查終端末列紅色色塊及設定標題區的深淺像素。通過只代表[指定區域](../tests/legacy_gl.rs)符合條件。
-- **Linux Wayland**　以 `timeout 45 sh tools/wayland.sh` 測 Weston 啟動及設定視窗重用。輸入與焦點另跑[巢狀 Weston 測程](../tools/vm/README.md#debian-桌面輸入與選單)。目視時可在外層專用 X11 桌面擷取 Weston 視窗，或在實際 Wayland 桌面用合成器的截圖功能。確認受測程式走 Wayland，另列實機輸入法及跨螢幕結果。
-- **Windows**　在已解鎖的專用 Windows 桌面跑 [windows-copy.ps1](../tools/windows-copy.ps1) 或授權的 [KVM 桌面測程](../tools/vm/README.md#windows-桌面)。確認前景視窗、縮放與可見範圍。可用剪取工具延遲擷取選單，或參考 [GetPixel](../tools/vm/drivers/input.ps1) 讀回指定點。注音選字成功後仍需檢查候選窗與游標的相對位置。剪取工具可能改變焦點及剪貼簿，這兩項另跑一次。
+- **Linux Wayland**　以 `timeout 45 sh tools/wayland.sh` 測 Weston 啟動及設定視窗重用。輸入與焦點另跑[巢狀 Weston 測程](../tools/vm/README.zh-TW.md#debian-桌面輸入與選單)。目視時可在外層專用 X11 桌面擷取 Weston 視窗，或在實際 Wayland 桌面用合成器的截圖功能。確認受測程式走 Wayland，另列實機輸入法及跨螢幕結果。
+- **Windows**　在已解鎖的專用 Windows 桌面跑 [windows-copy.ps1](../tools/windows-copy.ps1) 或授權的 [KVM 桌面測程](../tools/vm/README.zh-TW.md#windows-桌面)。確認前景視窗、縮放與可見範圍。可用剪取工具延遲擷取選單，或參考 [GetPixel](../tools/vm/drivers/input.ps1) 讀回指定點。注音選字成功後仍需檢查候選窗與游標的相對位置。剪取工具可能改變焦點及剪貼簿，這兩項另跑一次。
 
 軟體繪圖、實體 GPU、本機桌面與遠端桌面分列結果。交叉建置只能證明可建置。無法取得某個受影響的桌面時，將該項列為未執行並說明原因。
 
