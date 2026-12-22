@@ -375,6 +375,7 @@ pub struct Form {
     key_query: String,
     /// Shortcuts that matched when the query was typed. Editing one must not hide it.
     key_found: Option<Vec<Vec<String>>>,
+    recording: Option<Recording>,
     state: EditState,
     pub(super) close_prompt: Option<ClosePrompt>,
     pub external: bool,
@@ -388,6 +389,7 @@ impl Form {
         let page = PAGES.iter().position(|p| p.0 == ABOUT).unwrap();
         let changed = self.page != page;
         self.page = page;
+        self.recording = None;
         self.about.show_overview() || changed
     }
 
@@ -412,6 +414,7 @@ impl Form {
             new_variable: String::new(),
             key_query: String::new(),
             key_found: None,
+            recording: None,
             state: EditState::Clean,
             close_prompt: None,
             external: false,
@@ -520,8 +523,44 @@ impl Form {
         action
     }
 
+    /// Whether the next key press belongs to a shortcut instead of the window.
+    pub(super) fn recording(&self) -> bool {
+        self.recording.is_some()
+    }
+    pub(super) fn stop_recording(&mut self) -> bool {
+        self.recording.take().is_some()
+    }
+    /// Take a pressed key as the new shortcut. Escape alone cancels.
+    pub(super) fn record(&mut self, key: &str, mods: Mods, l: Lang) {
+        let Some(recording) = &mut self.recording else {
+            return;
+        };
+        if ["control", "shift", "alt", "super", "meta"]
+            .iter()
+            .any(|m| key.starts_with(m))
+        {
+            return;
+        }
+        if key == "escape" && mods.is_empty() {
+            self.recording = None;
+            return;
+        }
+        match recorded(key, mods, l) {
+            Err(problem) => recording.problem = Some(problem),
+            Ok(text) => {
+                let Recording { path, index, .. } = self.recording.take().unwrap();
+                let path: Vec<&str> = path.iter().map(String::as_str).collect();
+                let mut keys = keys_of(self.draft().get(&path));
+                keys.resize(keys.len().max(index + 1), String::new());
+                keys[index] = text;
+                self.edit(&path, Some(keys_value(keys)));
+            }
+        }
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, c: &Config, path: &Path, l: Lang) -> Action {
         let mut action = Action::None;
+        let recording = self.recording.as_ref().map(|r| (r.path.clone(), r.index));
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(l.tr("Settings", "設定"));
@@ -679,6 +718,14 @@ impl Form {
                     }
                 });
         });
+        // A click anywhere else ends the recording. Its own button already did.
+        if ctx.input(|i| i.pointer.any_click())
+            && recording.is_some()
+            && recording == self.recording.as_ref().map(|r| (r.path.clone(), r.index))
+        {
+            self.recording = None;
+            ctx.request_repaint();
+        }
         // Global form shortcuts (especially Esc) must not bypass the dialog.
         if let Some(prompt) = self.close_prompt {
             Self::close_dialog(ctx, l, prompt)
@@ -1011,7 +1058,7 @@ impl Form {
                 Value::Integer(n) => ui.add(egui::DragValue::new(n)).changed(),
                 Value::Float(n) => ui.add(egui::DragValue::new(n).speed(0.05)).changed(),
                 Value::String(_) | Value::Array(_) if name.starts_with("keys.") => {
-                    key_list(ui, &mut value, l)
+                    key_list(ui, &mut value, path, &mut self.recording, l)
                 }
                 Value::String(s) if name == "font.family" => ui
                     .add(
@@ -1109,8 +1156,8 @@ impl Form {
     }
     fn keys(&mut self, ui: &mut Ui, c: &Config, l: Lang) {
         ui.label(l.tr(
-            "Leave a shortcut blank to unbind it, or use + Key to give it another key. Reset inherits from the keymap or defaults.",
-            "留空即可解除綁定，按「＋ 按鍵」可再加一組按鍵。重設會繼承鍵位檔或預設值。",
+            "Record a shortcut or type it. Leave it blank to unbind it. Reset uses the keymap file or defaults.",
+            "按「錄製」後直接按下按鍵，也可以手動輸入。留空即解除綁定，重設會使用鍵位檔或預設值。",
         ));
         let groups = self.key_rows(c, l);
         ui.add_space(4.);
@@ -1423,8 +1470,48 @@ fn keys_value(mut keys: Vec<String>) -> Value {
         _ => Value::Array(keys.into_iter().map(Value::from).collect()),
     }
 }
+/// The key box that waits for a key press.
+struct Recording {
+    path: Vec<String>,
+    index: usize,
+    /// Why the last key was not accepted.
+    problem: Option<&'static str>,
+}
+/// Write a pressed key the way the configuration file does, such as "Ctrl+Shift+PageUp".
+fn recorded(key: &str, mods: Mods, l: Lang) -> Result<String, &'static str> {
+    if mods.super_key() || config::chord(key).is_none() {
+        return Err(l.tr("This key is not supported", "不支援這個按鍵"));
+    }
+    let (ctrl, alt, shift) = (mods.control_key(), mods.alt_key(), mods.shift_key());
+    let function = key.len() > 1 && key.starts_with('f');
+    // Shift alone still types these.
+    let types = key.len() == 1
+        || matches!(
+            key,
+            "equal" | "minus" | "comma" | "numpadadd" | "numpadsubtract" | "tab"
+        );
+    if !(function || ctrl || alt || shift && !types) {
+        return Err(l.tr("Combine this key with Ctrl or Alt", "請搭配 Ctrl 或 Alt"));
+    }
+    let name = match key {
+        "pageup" => "PageUp".into(),
+        "pagedown" => "PageDown".into(),
+        "numpadadd" => "NumpadAdd".into(),
+        "numpadsubtract" => "NumpadSubtract".into(),
+        _ => format!("{}{}", key[..1].to_uppercase(), &key[1..]),
+    };
+    let mods = [(ctrl, "Ctrl+"), (alt, "Alt+"), (shift, "Shift+")];
+    let mods = mods.iter().filter(|m| m.0).map(|m| m.1);
+    Ok(mods.collect::<String>() + &name)
+}
 /// Edit the keys of one shortcut, one per line.
-fn key_list(ui: &mut Ui, value: &mut Value, l: Lang) -> bool {
+fn key_list(
+    ui: &mut Ui,
+    value: &mut Value,
+    path: &[&str],
+    recording: &mut Option<Recording>,
+    l: Lang,
+) -> bool {
     let mut keys = keys_of(Some(value));
     if keys.is_empty() {
         // An unbound shortcut still shows one empty box to type into.
@@ -1437,9 +1524,36 @@ fn key_list(ui: &mut Ui, value: &mut Value, l: Lang) -> bool {
     for (i, key) in keys.iter_mut().enumerate() {
         ui.push_id(i, |ui| {
             ui.horizontal_wrapped(|ui| {
-                changed |= ui
-                    .add(egui::TextEdit::singleline(key).desired_width(150.))
-                    .changed();
+                let active = recording
+                    .as_ref()
+                    .is_some_and(|r| r.index == i && r.path == path);
+                if active {
+                    let text = RichText::new(l.tr("Press the keys…", "請按下按鍵…"));
+                    let text = text.color(ui.visuals().hyperlink_color);
+                    let size = egui::vec2(158., ui.spacing().interact_size.y);
+                    let layout = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(size, layout, |ui| {
+                        ui.set_min_width(size.x);
+                        ui.label(text);
+                    });
+                } else {
+                    changed |= ui
+                        .add(egui::TextEdit::singleline(key).desired_width(150.))
+                        .changed();
+                }
+                let (name, hint) = if active {
+                    (l.tr("Cancel", "取消"), l.tr("Or press Esc", "也可以按 Esc"))
+                } else {
+                    let hint = l.tr("Press a shortcut to set it", "直接按下要使用的按鍵");
+                    (l.tr("Record", "錄製"), hint)
+                };
+                if ui.small_button(name).on_hover_text(hint).clicked() {
+                    *recording = (!active).then(|| Recording {
+                        path: path.iter().map(|s| s.to_string()).collect(),
+                        index: i,
+                        problem: None,
+                    });
+                }
                 // A lone key is cleared by emptying its box, so only lists get ×.
                 if count > 1
                     && ui
@@ -1455,11 +1569,19 @@ fn key_list(ui: &mut Ui, value: &mut Value, l: Lang) -> bool {
                         .on_hover_text(l.tr("Add another key", "再加一組按鍵"))
                         .clicked();
                 }
-            })
+            });
+            let problem = recording
+                .as_ref()
+                .filter(|r| r.index == i && r.path == path);
+            if let Some(problem) = problem.and_then(|r| r.problem) {
+                ui.colored_label(ui.visuals().error_fg_color, problem);
+            }
         });
     }
     if let Some(i) = remove {
         keys.remove(i);
+        // Its position may now belong to another key.
+        *recording = None;
     }
     if add {
         keys.push(String::new());
@@ -1772,6 +1894,81 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn recorded_keys_use_the_configuration_format() {
+        let l = Lang(false);
+        let (ctrl, alt, shift) = (Mods::CONTROL, Mods::ALT, Mods::SHIFT);
+        for (key, mods, text) in [
+            ("t", ctrl | shift, "Ctrl+Shift+T"),
+            ("pageup", shift, "Shift+PageUp"),
+            ("numpadadd", ctrl, "Ctrl+NumpadAdd"),
+            ("comma", ctrl | alt | shift, "Ctrl+Alt+Shift+Comma"),
+            ("tab", ctrl, "Ctrl+Tab"),
+            ("f12", Mods::empty(), "F12"),
+        ] {
+            let found = recorded(key, mods, l).unwrap();
+            assert_eq!(found, text);
+            assert_eq!(
+                config::chord(&found),
+                config::chord(&crate::input::chord(key, mods))
+            );
+        }
+        for (key, mods) in [
+            ("a", Mods::empty()),
+            ("a", shift),
+            ("f", Mods::empty()),
+            ("equal", shift),
+            ("tab", shift),
+            ("up", Mods::empty()),
+            ("space", ctrl),
+            ("f13", ctrl),
+            ("escape", ctrl),
+            ("enter", ctrl),
+            ("", ctrl),
+            ("t", ctrl | Mods::SUPER),
+        ] {
+            assert!(recorded(key, mods, l).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn recording_changes_only_its_own_key_and_can_be_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut form = Form::new(&dir.path().join("settings.toml"));
+        let start = |form: &mut Form, path: &[&str], index| {
+            form.recording = Some(Recording {
+                path: path.iter().map(|s| s.to_string()).collect(),
+                index,
+                problem: None,
+            })
+        };
+        let l = Lang(false);
+        start(&mut form, &["keys", "copy"], 1);
+        form.record("controlleft", Mods::CONTROL, l);
+        form.record("escape", Mods::empty(), l);
+        assert!(!form.recording() && !form.modified());
+        start(&mut form, &["keys", "copy"], 1);
+        form.record("j", Mods::empty(), l);
+        assert!(form.recording() && !form.modified());
+        assert!(form.recording.as_ref().unwrap().problem.is_some());
+        form.record("j", Mods::CONTROL, l);
+        assert!(!form.recording() && form.modified());
+        let keys = |form: &Form, path: &[&str]| keys_of(form.draft().get(path));
+        assert_eq!(keys(&form, &["keys", "copy"]), ["Ctrl+Shift+C", "Ctrl+J"]);
+        // An unbound action has no value to replace yet.
+        start(&mut form, &["keys", "about"], 0);
+        form.record("f8", Mods::empty(), l);
+        start(&mut form, &["keys", "select_tab", "11"], 0);
+        form.record("1", Mods::ALT | Mods::SHIFT, l);
+        let c = form.draft().validate().unwrap();
+        assert_eq!(c.bindings["f8"], "about");
+        assert_eq!(c.bindings["alt+shift+1"], "select_tab.11");
+        // A key in use is reported like a typed one.
+        start(&mut form, &["keys", "search"], 0);
+        form.record("j", Mods::CONTROL, l);
+        assert!(form.validation.as_ref().unwrap().contains("Ctrl+J"));
     }
 
     #[test]

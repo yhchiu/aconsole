@@ -72,6 +72,7 @@ impl Host {
             return;
         }
         self.editor.form.close_prompt = prompt;
+        self.editor.form.stop_recording();
         self.editor.dirty = true;
         // A held Escape that dismissed the prompt must not cancel the draft.
         self.held.clear();
@@ -322,6 +323,7 @@ impl ApplicationHandler for Host {
             WindowEvent::Focused(false) => {
                 self.mods = Mods::empty();
                 self.held.clear();
+                self.editor.dirty |= self.editor.form.stop_recording();
             }
             WindowEvent::KeyboardInput {
                 event,
@@ -348,6 +350,19 @@ impl ApplicationHandler for Host {
                     .held
                     .accept(event.physical_key, event.state.is_pressed(), event.repeat)
                 {
+                    return;
+                }
+                // Before anything else, since a shortcut may be one this window uses.
+                if event.state.is_pressed() && self.editor.form.recording() {
+                    if !event.repeat {
+                        let (key, l) = (input::name(event.physical_key), self.editor.lang);
+                        self.editor.form.record(&key, self.mods, l);
+                        if !self.editor.form.recording() {
+                            // Holding the keys must not also run them here.
+                            self.held.clear();
+                        }
+                        self.editor.dirty = true;
+                    }
                     return;
                 }
             }
