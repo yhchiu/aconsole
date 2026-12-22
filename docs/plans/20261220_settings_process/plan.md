@@ -1,6 +1,6 @@
 # aconsole 階段 11 實作計畫 — 按需啟動獨立設定視窗
 
-2026-12-20 建立 · 實作中 · [驗證紀錄](verification.md) · [圖形設定](../../../README.md#圖形設定) · [產品規格](../20261215_aconsole/spec.md) · [原驗收計畫](../20261215_aconsole/acceptance.md)
+2026-12-20 建立 · 實作中 · [驗證紀錄](verification.md) · [圖形設定](../../configuration.zh-TW.md#設定視窗) · [產品規格](../20261215_aconsole/spec.md) · [原驗收計畫](../20261215_aconsole/acceptance.md)
 
 目標是讓低頻使用的設定頁在關閉後釋放自己的繪圖裝置和字型資源。從「偏好設定」或快捷鍵啟動同一執行檔的 `aconsole --settings` 模式，保留現有 egui 表單、預覽與 wgpu / pixels。終端可繼續操作，開關設定不改變終端的繪圖後端。發行包仍只需要一個應用程式執行檔。
 

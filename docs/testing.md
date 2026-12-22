@@ -1,37 +1,119 @@
-# 測試與畫面驗證指南
+# Testing and visual verification
 
-從儲存庫根目錄執行。先讀[驗收計畫](plans/20261215_aconsole/acceptance.md)與該功能的規格，寫下要重現的操作、應看到的畫面和應發生的結果。修復錯誤時，先在修改前的版本重現，再用同一組步驟驗證修正。歷次 `verification.md` 描述各自測過的版本，現行預設值可核對[設定範例](../examples/aconsole.toml)。
+English | [繁體中文](testing.zh-TW.md)
 
-## 選擇測程
+Run everything from the repository root. Decide what to run under [Choose tests](#choose-tests), then use the commands in [Run tests](#run-tests). Changes to the interface also need a check of the display and its behavior in the running application.
 
-依改動合併適用的列。Rust 變更先跑 `sh tools/build.sh check`。桌面測試使用本次建置的執行檔，Linux 跑 `sh tools/build.sh release`，從 Linux 交叉建置 Windows 跑 `sh tools/build.sh windows`。原生建置、套件需求與完整指令見 [README](../README.md#測試)。
+Before you start, read the [acceptance plan](plans/20261215_aconsole/acceptance.md) and the spec for the feature, and write down the steps to reproduce, what you should see, and what should happen. When fixing a bug, reproduce it first on the version before the change, then verify the fix with the same steps. Each `verification.md` describes the version tested at the time, so check current defaults in the [example config](../examples/aconsole.toml). The records under `docs/plans` are in Traditional Chinese.
 
-| 改動 | 自動檢查 | 在執行中的程式驗證 |
+## Choose tests
+
+Combine every row that applies to your change. For Rust changes, run `sh tools/build.sh check` first. Desktop tests use the executable you just built: `sh tools/build.sh release` on Linux, or `sh tools/build.sh windows` to cross-build for Windows from Linux. For native builds, see [Building from source](building.md).
+
+| Change | Automated checks | Verify in the running application |
 |---|---|---|
-| 字型、格線、游標、反白、繪圖後端 | 畫布與字形測試、獨立 X11 的 `--ignored` 測試及 `legacy_gl` | 讀回受影響區域，檢查全形字、裁切、捲動及重繪後的殘影。另核對游標位置與複製文字 |
-| 滑鼠、鍵盤、選單、分頁、搜尋 | 事件分派測試、[smoke.py](../tools/smoke.py)、Windows [desktop](../tools/vm/README.zh-TW.md#windows-桌面) | 用實際輸入打開、操作、取消，再完成一次。核對焦點、目標分頁、剪貼簿及 PTY 收到的資料 |
-| 設定、視窗、顯示復原 | [設定視窗測程](../tools/vm/README.zh-TW.md#獨立設定視窗)、[titlebar.py](../tools/titlebar.py)、[settings_reuse.py](../tools/settings_reuse.py) | 分別直接啟動設定及由終端開啟。比對草稿、檔案、重開後畫面與原工作階段，視改動加入縮放、失焦或重建 |
-| PTY、終端協定、遠端工作階段 | [TUI](../tests/tui.rs)、[ConPTY](../tests/conpty.rs)、[SSH 與 tmux](../tools/vm/README.zh-TW.md#ssh-與-tmux) | 核對前景程式收到的位元組、畫面與尺寸，退出或重連後確認同一工作階段仍可操作 |
-| VM 工具 | `sh tools/vm/test.sh`、`python3 -B tools/vm/lab.py test all --dry-run` | 依改動在授權環境跑對應案例，核對報告、退出碼及清理結果。試跑只列出測程 |
-| 可能影響效能或資源回收 | 依 [AGENTS.md](../AGENTS.md) 選擇受影響路徑與基準版本 | 依[驗收計畫第 4 節](plans/20261215_aconsole/acceptance.md#4-記憶體與效能)另跑獨占量測。截圖、逐像素讀回及人工觀察與計時分開執行 |
+| Fonts, grid, cursor, highlighting, rendering backend | Canvas and glyph tests, `--ignored` tests on a separate X11 display, and `legacy_gl` | Read back the affected area and check wide characters, clipping, scrolling, and leftovers after redraws. Also check the cursor position and copied text |
+| Mouse, keyboard, menus, tabs, search | Event dispatch tests, [smoke.py](../tools/smoke.py), Windows [desktop](../tools/vm/README.md#windows-desktop) | Open, operate, and cancel with real input, then complete the action once. Check focus, the target tab, the clipboard, and the data the PTY received |
+| Settings, windows, display recovery | [Settings window tests](../tools/vm/README.md#standalone-settings-window), [titlebar.py](../tools/titlebar.py), [settings_reuse.py](../tools/settings_reuse.py) | Open settings directly and from a terminal. Compare the draft, the file, the display after reopening, and the original session. Add resizing, focus loss, or device recreation if relevant |
+| PTY, terminal protocols, remote sessions | [TUI](../tests/tui.rs), [ConPTY](../tests/conpty.rs), [SSH and tmux](../tools/vm/README.md#ssh-and-tmux) | Check the bytes, display, and size that the foreground program receives. After exiting or reconnecting, confirm that the same session still works |
+| VM tools | `sh tools/vm/test.sh`, `python3 -B tools/vm/lab.py test all --dry-run` | Run the relevant cases in an authorized environment and check the report, exit code, and cleanup. A dry run only lists the tests |
+| Possible effect on performance or resource cleanup | Choose the affected paths and baseline versions according to [AGENTS.md](../AGENTS.md) | Run exclusive measurements separately, following [section 4 of the acceptance plan](plans/20261215_aconsole/acceptance.md#4-記憶體與效能). Keep screenshots, pixel readback, and visual checks apart from timing |
 
-## 準備桌面
+## Run tests
 
-只在隔離桌面使用合成文字、臨時設定與專用剪貼簿。記下版本、桌面、實際繪圖後端、字型、語言、縮放及終端欄列。固定游標、滑鼠位置與捲動位置。比較兩版時保持這些條件一致。效能驗收固定 120×40、14 點、100% 縮放及不閃爍游標。功能案例依測資選尺寸，例如 COPY-01 需要 40、80、120 欄。
+### General checks
 
-- **Linux X11**　使用獨立 Xvfb。測視窗管理操作時依 README 加入 xfwm4 及 D-Bus。`legacy_gl` 使用無視窗管理員的 24 位元 Xvfb，檢查終端末列紅色色塊及設定標題區的深淺像素。通過只代表[指定區域](../tests/legacy_gl.rs)符合條件。
-- **Linux Wayland**　以 `timeout 45 sh tools/wayland.sh` 測 Weston 啟動及設定視窗重用。輸入與焦點另跑[巢狀 Weston 測程](../tools/vm/README.zh-TW.md#debian-桌面輸入與選單)。目視時可在外層專用 X11 桌面擷取 Weston 視窗，或在實際 Wayland 桌面用合成器的截圖功能。確認受測程式走 Wayland，另列實機輸入法及跨螢幕結果。
-- **Windows**　在已解鎖的專用 Windows 桌面跑 [windows-copy.ps1](../tools/windows-copy.ps1) 或授權的 [KVM 桌面測程](../tools/vm/README.zh-TW.md#windows-桌面)。確認前景視窗、縮放與可見範圍。可用剪取工具延遲擷取選單，或參考 [GetPixel](../tools/vm/drivers/input.ps1) 讀回指定點。注音選字成功後仍需檢查候選窗與游標的相對位置。剪取工具可能改變焦點及剪貼簿，這兩項另跑一次。
+~~~sh
+sh tools/build.sh check
+cargo run --locked --release --example lifecycle
+cargo test --locked --test tui -- --ignored
+~~~
 
-軟體繪圖、實體 GPU、本機桌面與遠端桌面分列結果。交叉建置只能證明可建置。無法取得某個受影響的桌面時，將該項列為未執行並說明原因。
+`check` verifies formatting, runs Clippy, and tests every Cargo target, in that order. The TUI test needs Vim, less, and tmux.
 
-## 擷取並檢查畫面
+### Windows
 
-先定位本輪的視窗與程序，確認焦點後送出操作。等待這次操作的畫面提交訊號或特定區域出現預期變化，設逾時上限。視窗已建立、固定等待時間已過、畫面兩次相同，都無法單獨證明新內容已顯示。擷取前排除遮擋，保留能判斷邊界與焦點的範圍。
+The general tests cover Windows PowerShell 5.1. With PowerShell 7 and Git for Windows installed, run these commands in PowerShell. For portable copies, set `ACONSOLE_PWSH` and `ACONSOLE_GIT_BASH` to the paths of `pwsh.exe` and `bin\bash.exe`.
 
-### 擷取主選單開啟與關閉的畫面
+~~~powershell
+cargo test --locked --test conpty -- --include-ignored
+cargo build --locked --release
+.\tools\windows-copy.ps1
+~~~
 
-以下指令使用 Linux release、Xvfb、xauth、xdotool 及一般 Debian 命令列工具。只在這次建立的虛擬桌面送鍵。Xvfb 的 `-fbdir` 會提供整個桌面的 XWD 畫面。先等 [menu_state](../src/benchmark.rs) 回報面板已提交，再依同一輪的關閉訊號擷取第二張。前景接收器將按鍵原樣寫到暫存檔。
+The last command follows [COPY-01 in the acceptance plan](plans/20261215_aconsole/acceptance.md) and tests selection and copying in three shells at 40, 80, and 120 columns. Use a dedicated, unlocked Windows test desktop at 100% scaling with an English keyboard and at least 1280×800 of screen space. The script moves the mouse, sends keys, and overwrites the system clipboard. Use `-App` to test a release executable in another location.
+
+### Linux desktop
+
+Build with `sh tools/build.sh release`, then run the synthetic tests in a dedicated Xvfb. They need Python 3.11 or later, xauth, xvfb, xdotool, and xclip. The font and pixel tests also need fonts-noto-cjk and Mesa software OpenGL. The tests send keyboard events and overwrite that display's clipboard. On a Wayland desktop, first unset `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` in a subshell for the tests.
+
+~~~sh
+xvfb-run -a cargo test --locked --bin aconsole -- --ignored
+ACONSOLE_TEST_BINARY="$PWD/target/release/aconsole" xvfb-run -a cargo test --locked --test legacy_gl -- --ignored
+xvfb-run -a python3 tools/smoke.py
+xvfb-run -a python3 tools/settings.py
+xvfb-run -a -s "-screen 0 1600x1100x24" python3 tools/bench.py
+~~~
+
+With xfwm4, xprop, and dbus-run-session installed, you can verify toggling the title bar, moving, resizing, window buttons, fullscreen, session preservation, and returning to the settings window from another terminal on a separate desktop.
+
+~~~sh
+xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 tools/titlebar.py
+xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 tools/settings_reuse.py
+~~~
+
+Weston and Xvfb test startup, close confirmation, and continuous operation on Wayland. By default, the last two commands measure for 30 minutes and 72 hours, plus warm-up.
+
+~~~sh
+timeout 45 sh tools/wayland.sh
+xvfb-run -a python3 tools/soak.py cycles
+xvfb-run -a python3 tools/soak.py steady
+xvfb-run -a python3 tools/soak.py rotate
+~~~
+
+The measurement tools print only statistics. Private memory on Linux includes software rendering in the same process. Child processes are listed separately, and external GPU memory and the Windows console host need their own sampling. The custom-drawn menus currently have no native screen reader semantics.
+
+### Debian compatibility
+
+Build the [Linux package](building.md#linux-package) first, then run these commands on a Linux x86-64 host with Docker and a Weston version that supports stable xdg-shell. The four containers share the host kernel and check the same executable's ABI, dynamic dependencies, X11, settings, PTY, and Wayland on each release. The last command uses the buster image to boot Debian 10's Linux 4.19 kernel in QEMU and verifies that child processes ignoring SIGHUP are still cleaned up without pidfd.
+
+~~~sh
+for suite in buster bullseye bookworm trixie; do
+    sh tools/compat/debian.sh "$suite" || exit 1
+done
+sh tools/compat/kernel.sh
+~~~
+
+### Remote KVM
+
+To drive restorable Windows and Linux guests from Linux, see [Remote KVM tests](../tools/vm/README.md). These commands check the tools and list every test locally without connecting to a remote host.
+
+~~~sh
+sh tools/vm/test.sh
+python3 -B tools/vm/lab.py test all --dry-run
+~~~
+
+### Known gaps
+
+The 72-hour multi-tab tests on Windows and Linux are still to be completed. For the cases already run and their limits, see the [implementation and verification record](plans/20261215_aconsole/verification.md).
+
+## Prepare the desktop
+
+Use only an isolated desktop with synthetic text, temporary settings, and its own clipboard. Record the version, desktop, actual rendering backend, font, language, scaling, and terminal size. Fix the cursor, pointer position, and scroll position, and keep them the same when comparing two versions. Performance acceptance always uses 120×40, 14 points, 100% scaling, and a steady cursor. Functional cases choose their own size, for example 40, 80, and 120 columns for COPY-01.
+
+- **Linux X11**: use a separate Xvfb. For window management, add xfwm4 and D-Bus as described under [Linux desktop](#linux-desktop). `legacy_gl` uses a 24-bit Xvfb without a window manager and checks the red block on the terminal's last row and the light and dark pixels in the settings heading. Passing it only means that [those areas](../tests/legacy_gl.rs) meet the conditions.
+- **Linux Wayland**: use `timeout 45 sh tools/wayland.sh` to test startup in Weston and reuse of the settings window. Test input and focus separately with the [nested Weston tests](../tools/vm/README.md#input-and-menus-on-a-debian-desktop). For visual checks, capture the Weston window from a dedicated outer X11 desktop, or use the compositor's screenshot tool on a real Wayland desktop. Confirm that the application under test uses Wayland, and list results for real input methods and multiple monitors separately.
+- **Windows**: run [windows-copy.ps1](../tools/windows-copy.ps1) or the authorized [KVM desktop test](../tools/vm/README.md#windows-desktop) on an unlocked, dedicated Windows desktop. Confirm the foreground window, scaling, and visible area. Use Snipping Tool with a delay to capture menus, or read back specific points as in [GetPixel](../tools/vm/drivers/input.ps1). After a successful Bopomofo selection, still check the position of the candidate window relative to the cursor. Snipping Tool may change the focus and clipboard, so test those two in a separate run.
+
+List software rendering, physical GPUs, local desktops, and remote desktops separately. A cross-build only proves that the code compiles. If an affected desktop is not available, mark it as not run and explain why.
+
+## Capture and inspect the display
+
+Find the window and process from this run, confirm focus, and then send input. Wait, with a time limit, until this action's frame is submitted or a specific area changes as expected. An existing window, a fixed delay, or two identical frames do not prove that new content is on screen. Before capturing, remove anything covering the window, and keep enough around it to judge edges and focus.
+
+### Capture the main menu open and closed
+
+These commands use the Linux release, Xvfb, xauth, xdotool, and standard Debian command-line tools. Send keys only to the virtual desktop created here. Xvfb's `-fbdir` provides an XWD image of the whole desktop. The script waits for [menu_state](../src/benchmark.rs) to report that the panel was submitted, then takes the second image after the matching close signal. The foreground receiver writes keys unchanged to a temporary file.
 
 ~~~sh
 sh tools/build.sh release &&
@@ -67,58 +149,58 @@ printf 'PTY OK, inspect %s/open.xwd and %s/closed.xwd\n' "$shots" "$shots"
 SH
 ~~~
 
-用支援 XWD 的檢視器開啟兩張圖，或用 ImageMagick 7 執行 `magick "$shots/open.xwd" "$shots/open.png"`，關閉圖同法轉換。在同一個 shell 操作以沿用 `$shots`。以原尺寸檢查下面三項。
+Open both images in a viewer that supports XWD, or convert them with ImageMagick 7 using `magick "$shots/open.xwd" "$shots/open.png"`, and the same for the closed image. Stay in the same shell to reuse `$shots`. Check these three points at full size. The example runs the interface in Traditional Chinese.
 
-1. **展開**　分頁列下方可見主選單面板，「新增分頁」反白，「複製」停用，「分頁」與「編輯」右側有子選單箭頭，快捷鍵與文字不重疊。左上角的 `A中B文C` 仍在原位。
-2. **關閉**　Esc 後面板及陰影消失，原內容、分頁及格線位置不變。訊號中的 `11` 代表主面板，`99` 代表無選單。啟動也會出現 `99`，所以範例只接受展開後的關閉訊號。
-3. **輸入**　`PTY OK` 表示接收器只收到一個 `a`。畫面結果須另外檢視兩張圖。逾時、失焦或擷取不完整時，記錄失敗步驟並查明原因。
+1. **Open**: the main menu panel appears below the tab bar with 新增分頁 (New tab) highlighted and 複製 (Copy) disabled. 分頁 (Tabs) and 編輯 (Edit) have submenu arrows on the right, and shortcuts do not overlap the text. `A中B文C` stays in place at the top left.
+2. **Closed**: after Esc, the panel and its shadow are gone, and the content, tabs, and grid have not moved. In the signals, `11` is the main panel and `99` means no menu. `99` also appears at startup, so the example accepts a close signal only after the menu opened.
+3. **Input**: `PTY OK` means the receiver got exactly one `a`. You still need to inspect both images. If the script times out, loses focus, or captures incompletely, record the failing step and find out why.
 
-把語言換成 `en` 重跑。比較不同版本時，在重建前保留上一版的擷取結果，逐一比對相同狀態。完成後只清理本輪建立的暫存目錄。
+Run it again with the language set to `en`. When comparing versions, keep the captures from the previous version before rebuilding, and compare the same states one by one. Afterwards, remove only the temporary directory created by this run.
 
-### 選擇比對方式
+### Choose how to compare
 
-- **逐像素或區域比對**　適合邊框、背景、反白、游標及殘影。固定尺寸與後端，先查應改變的範圍，再查相鄰不應改變的範圍。比對背景時避開字形、游標與圓角。讀畫布時確認 RGBA 或 BGRA 通道順序，再用實際視窗讀回驗證呈現結果。
-- **目視檢查**　適合字形、對齊、文字可讀性、候選窗、選單遮擋與縮放。跨平台或字型版本可能有反鋸齒差異，依字元、位置與邊界判讀。閃爍或瞬間殘影需觀察操作過程或連續幀。
-- **回歸判定**　先寫出預期差異。修正反白時，舊版錯誤區域應改變，其他欄位應保持原樣。畫面有差異時記錄區域、預期值和實測值，避免只用整張圖的差異百分比判定。
+- **Pixel or area comparison** suits borders, backgrounds, highlighting, cursors, and leftovers. Fix the size and backend, check the area that should change, then the neighboring area that should not. Avoid glyphs, the cursor, and rounded corners when comparing backgrounds. When reading a canvas, confirm whether the channels are RGBA or BGRA, then verify the result by reading back the actual window.
+- **Visual inspection** suits glyphs, alignment, legibility, candidate windows, covered menus, and scaling. Antialiasing can differ between platforms and font versions, so judge by characters, positions, and edges. For flicker or brief leftovers, watch the action or consecutive frames.
+- **Deciding on a regression**: write down the expected difference first. When you fix highlighting, the wrong area from the old version should change and other columns should stay the same. If the images differ, record the area, the expected value, and the actual value instead of relying on a percentage for the whole image.
 
-## 同時驗證操作結果
+## Verify the result of the action
 
-挑選與變更相關的項目，先確認初始值，再執行操作。每次確認結果屬於本次動作，例如為不同分頁輸出不同標記，複製前放入不同的剪貼簿文字。
+Choose the items that relate to the change, confirm the initial value, then perform the action. Each time, make sure the result comes from this action. For example, print different markers in different tabs, and put different text on the clipboard before copying.
 
-- **版面**　英文和繁中、一般和窄視窗、100% 與受影響的高 DPI、四角及超長文字。檢查裁切、重疊、停用狀態及可點擊區域。
-- **滑鼠**　經過、按下、拖出、拖回、放開及點外部。檢查反白和焦點，確認動作只生效一次，關閉浮層時點擊不穿透。
-- **鍵盤與輸入法**　用鍵盤完成相同動作，測方向鍵、Enter、Esc、長按、組字取消及失焦。確認焦點還原，操作鍵不漏送，回到原工作階段的第一鍵只出現一次。
-- **外部結果**　剪貼簿核對原始格式、空白與換行。PTY 可用 [smoke.py](../tools/smoke.py) 的原始輸入接收器核對實際位元組。設定改動比對取消、套用、儲存後檔案和重開結果。測試失敗或取消時，核對應保持不變的狀態。
+- **Layout**: English and Traditional Chinese, normal and narrow windows, 100% and the affected high DPI, all four corners, and very long text. Check clipping, overlap, disabled states, and clickable areas.
+- **Mouse**: hover, press, drag out, drag back, release, and click outside. Check highlighting and focus, confirm that an action happens only once, and that a click closing an overlay does not pass through it.
+- **Keyboard and input methods**: perform the same action from the keyboard and test the arrow keys, Enter, Esc, holding a key, cancelling composition, and losing focus. Confirm that focus returns, control keys do not leak to the program, and the first key back in the original session appears only once.
+- **External results**: check the raw format, spaces, and line breaks on the clipboard. For the PTY, the raw input receiver in [smoke.py](../tools/smoke.py) shows the actual bytes. For settings, compare cancel, apply, the saved file, and the result after reopening. When a test fails or is cancelled, check that what should not change did not.
 
-### 拖選中文
+### Select wide characters by dragging
 
-在專用桌面用 14 點字型、100% 縮放、預設自動複製，輸出 `A中B文C`。沿用上例時，在產生的 TOML 加入 `[font]` 及下一行 `size=14.0`，於 `xdotool key a` 前插入拖選操作。每例獨立測試，避免連按被判為雙擊。
+On a dedicated desktop with a 14-point font, 100% scaling, and automatic copying on, print `A中B文C`. When reusing the example above, add `[font]` and `size=14.0` on the next line to the generated TOML, and insert the drag before `xdotool key a`. Test each case separately so that repeated presses are not taken as a double-click.
 
-先確認格線起點及每格尺寸。實測第一格左上角為 (10, 40)，每格 12×24 像素。用 `xdotool mousemove --window "$win" 45 52 mousedown 1` 按住「中」最右像素，再用 `xdotool mousemove --window "$win" 47 52` 向右移 2 像素。每次移動後讀回畫面，最後用 `xdotool mouseup 1` 放開。此例的啟動位置是 x=48，B 的中點是 x=52。其他尺寸依實際座標及一格寬度的 25% 換算。
+First confirm the grid origin and cell size. In this setup, the first cell starts at (10, 40) and each cell is 12×24 pixels. Hold the rightmost pixel of 中 with `xdotool mousemove --window "$win" 45 52 mousedown 1`, then move 2 pixels right with `xdotool mousemove --window "$win" 47 52`. Read back the display after every move, and finally release with `xdotool mouseup 1`. Here the selection starts at x=48 and the midpoint of B is x=52. For other sizes, convert from the actual coordinates and 25% of a cell's width.
 
-| 操作 | 畫面 | 獨立核對 |
+| Action | Display | Independent check |
 |---|---|---|
-| 從「中」最右像素按下，往右移 2 像素，再移 1 像素 | 前兩像素沒有反白，達 3 像素時「中」兩格一起反白 | 放開後用 `xclip -selection clipboard -o` 讀到「中」 |
-| 重新拖曳，停在 B 中點，再多移 1 像素 | 到中點仍只有「中」，越過才納入 B | 放開後只得到「中B」 |
-| 先放入不同的剪貼簿標記，拖出選區後回到按下位置再放開 | 反白完全消失，鄰格與游標無殘影 | 剪貼簿保留原標記 |
+| Press on the rightmost pixel of 中, move 2 pixels right, then 1 more | No highlight for the first two pixels. At 3 pixels, both cells of 中 are highlighted together | After releasing, `xclip -selection clipboard -o` returns 中 |
+| Drag again to the midpoint of B, then 1 pixel further | Only 中 is selected at the midpoint, and B joins once you pass it | After releasing, you get only 中B |
+| Put a different marker on the clipboard, drag out a selection, then return to where you pressed and release | The highlight disappears completely, with nothing left around the neighboring cells or cursor | The clipboard keeps the marker |
 
-另測反向及跨行，開啟滑鼠回報後用 Shift 拖選，確認前景程式沒有收到本機手勢。參考[拖選實測紀錄](plans/20261221_selection/verification.md)與[選取邊界測試](../src/selection.rs)。
+Also test backward and multi-line selection. With mouse reporting on, hold Shift while dragging and confirm that the foreground program receives nothing from the local gesture. See the [selection test record](plans/20261221_selection/verification.md) and the [selection boundary tests](../src/selection.rs).
 
-## 紀錄與完成條件
+## Records and completion
 
-把結果寫入所屬計畫的 `verification.md`。每一列對應一個平台與案例，畫面與行為分開判讀。可複製以下格式。
+Write the results to the plan's `verification.md`. Each row covers one platform and case, with the display and behavior judged separately. You can copy this format.
 
 ~~~markdown
-## 日期與受測版本
+## Date and version tested
 
-- 版本、建置方式、對照版本、平台與後端
-- 語言、字型、縮放、欄列、初始設定、測資與重跑指令
+- Version, build method, comparison version, platform, and backend
+- Language, font, scaling, columns and rows, initial settings, test data, and commands to repeat the run
 
-| 案例及操作 | 預期畫面與行為 | 實際畫面及檢查方式 | 實際操作結果及證據 | 判定及原因 |
+| Case and steps | Expected display and behavior | Actual display and how it was checked | Actual result and evidence | Verdict and reason |
 |---|---|---|---|---|
 | | | | | |
 
-- 既有失敗、新增退步、未執行項目及原因
+- Existing failures, new regressions, items not run, and reasons
 ~~~
 
-畫面和行為都符合預期才列為通過。已觀察到不符就列為失敗，證據不足列為無法判定，沒有跑的項目列為未執行。只提交匿名摘要、合成測資與可重跑的步驟。原始截圖、錄影、日誌、主機資訊和實際使用者內容一律留在版本庫及公開產物之外。
+A case passes only when both the display and the behavior match. A mismatch you observed is a failure, missing evidence is inconclusive, and anything you did not run is not run. Commit only anonymized summaries, synthetic test data, and repeatable steps. Keep raw screenshots, recordings, logs, host information, and real user content out of the repository and public artifacts.

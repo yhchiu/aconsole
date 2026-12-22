@@ -1,0 +1,67 @@
+# 外觀
+
+[English](appearance.md) | 繁體中文
+
+## 配色方案
+
+在「設定 → 外觀 → 配色方案」分別選擇介面與終端機的配色。介面預設為「Aconsole · 淺色」，終端機預設為「Aconsole · 深色」。「搭配預覽」會立即顯示效果，包含尚未儲存的自訂顏色。
+
+![外觀設定頁有介面與終端機的配色選單及即時預覽](images/zh-TW/settings-appearance.png)
+
+| 淺色方案 | 深色方案 |
+|---|---|
+| Aconsole（`aconsole-light`） | Aconsole（`aconsole-dark`） |
+| 紙張（`paper`） | 石墨（`graphite`） |
+| 高對比（`high-contrast-light`） | 高對比（`high-contrast-dark`） |
+
+終端機另可選「跟隨介面」（`"follow-ui"`），與介面使用同一個方案。下圖為介面選擇「紙張」、終端機跟隨介面的效果。
+
+![紙張配色套用到分頁列與終端機](images/zh-TW/paper.png)
+
+~~~toml
+[ui]
+theme = "paper"
+
+[terminal]
+theme = "follow-ui"
+~~~
+
+## 終端機顏色
+
+在「外觀 → 終端機」可覆寫文字、背景、選取範圍和 16 個 ANSI 顏色。設定檔的 `[colors]` 只需寫要改的項目，每個顏色由三個 0 到 255 的整數組成。以下設定使用純黑底白字和深藍色選取範圍。
+
+~~~toml
+[colors]
+foreground = [255, 255, 255]
+background = [0, 0, 0]
+selection = [0, 72, 160]
+~~~
+
+「重設」會恢復目前配色方案的顏色。切換方案時會保留已自訂的顏色。
+
+## 介面顏色
+
+在「外觀 → 介面」可調整分頁列、選單、對話框、設定視窗及[視窗內框](tabs-and-windows.zh-TW.md#視窗)的顏色，對應設定檔的 `[ui.colors]`。介面背景的亮度決定深淺色模式，未指定的邊框與次要文字等顏色會自動搭配。「改回自動」會恢復由配色方案計算的顏色。介面顏色不影響終端機內容。
+
+## 字型
+
+預設使用內建的 **JetBrains Mono NL** Regular 和 Bold，不必另外安裝。在「設定 → 字型與游標」或 `[font]` 可改用其他等寬字型，並指定缺字時依序嘗試的遞補字型。
+
+~~~toml
+[font]
+family = "DejaVu Sans Mono"
+fallback = ["Noto Sans CJK TC", "Noto Sans TC"]
+size = 12.0
+line_height = 1.0
+ligatures = false
+~~~
+
+- 移除 `font.family` 即可恢復內建字型。只設定 `fallback` 時，英文仍使用內建字型。
+- 介面為繁體中文時，漢字、注音與全形標點會自動優先使用 Microsoft JhengHei、Noto Sans CJK TC 或 Noto Sans TC。Debian 可安裝 `fonts-noto-cjk`。
+- 內建的 NL 版不含程式碼連字。要使用連字，請選用支援的字型並開啟 `font.ligatures`。目前只支援部分符號組合。
+
+執行 `aconsole --font-license` 可查看內建字型的授權。
+
+## 游標
+
+`cursor.shape` 可選方塊（`"block"`）、直線（`"bar"`）或底線（`"underline"`）。`cursor.blink` 控制閃爍，預設關閉。

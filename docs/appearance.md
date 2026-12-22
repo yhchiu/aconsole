@@ -1,0 +1,67 @@
+# Appearance
+
+English | [繁體中文](appearance.zh-TW.md)
+
+## Color schemes
+
+In **Settings → Appearance → Color schemes**, choose separate schemes for the interface and the terminal. The defaults are Aconsole · Light for the interface and Aconsole · Dark for the terminal. The preview shows your choice right away, including custom colors you have not saved yet.
+
+![The Appearance page has menus for the interface and terminal schemes with a live preview](images/en/settings-appearance.png)
+
+| Light schemes | Dark schemes |
+|---|---|
+| Aconsole (`aconsole-light`) | Aconsole (`aconsole-dark`) |
+| Paper (`paper`) | Graphite (`graphite`) |
+| High contrast (`high-contrast-light`) | High contrast (`high-contrast-dark`) |
+
+The terminal can also use **Follow interface** (`"follow-ui"`) to share the interface scheme. The image below uses Paper for the interface with the terminal following it.
+
+![The Paper scheme applied to the tab bar and the terminal](images/en/paper.png)
+
+~~~toml
+[ui]
+theme = "paper"
+
+[terminal]
+theme = "follow-ui"
+~~~
+
+## Terminal colors
+
+In **Appearance → Terminal**, you can override the text, background, selection, and 16 ANSI colors. In the config file, `[colors]` needs only the entries you want to change. Each color is three integers from 0 to 255. This example uses white on pure black with a dark blue selection.
+
+~~~toml
+[colors]
+foreground = [255, 255, 255]
+background = [0, 0, 0]
+selection = [0, 72, 160]
+~~~
+
+**Reset** restores the color from the current scheme. Custom colors stay when you switch schemes.
+
+## Interface colors
+
+In **Appearance → Interface**, or `[ui.colors]` in the config file, you can change the colors of the tab bar, menus, dialogs, settings window, and [inner window border](tabs-and-windows.md#windows). The brightness of the interface background decides between light and dark mode, and colors you leave out, such as borders and secondary text, adapt to it. **Back to auto** returns to the color computed from the scheme. Interface colors do not affect terminal content.
+
+## Fonts
+
+aconsole uses its built-in **JetBrains Mono NL** Regular and Bold by default, with nothing to install. In **Settings → Font & cursor** or `[font]`, you can choose another monospaced font and a list of fallback fonts to try in order for missing characters.
+
+~~~toml
+[font]
+family = "DejaVu Sans Mono"
+fallback = ["Noto Sans CJK TC", "Noto Sans TC"]
+size = 12.0
+line_height = 1.0
+ligatures = false
+~~~
+
+- Remove `font.family` to go back to the built-in font. If you set only `fallback`, English text keeps the built-in font.
+- With the interface in Traditional Chinese, Han characters, Bopomofo, and full-width punctuation prefer Microsoft JhengHei, Noto Sans CJK TC, or Noto Sans TC automatically. In other languages, set `fallback` if system substitution picks a font you do not want. On Debian, install `fonts-noto-cjk`.
+- The built-in NL edition has no programming ligatures. To use them, choose a font that has them and turn on `font.ligatures`. Only some symbol pairs are supported at present.
+
+Run `aconsole --font-license` to read the license of the built-in font.
+
+## Cursor
+
+Set `cursor.shape` to `"block"`, `"bar"`, or `"underline"`. `cursor.blink` controls blinking and is off by default.

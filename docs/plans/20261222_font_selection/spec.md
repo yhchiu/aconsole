@@ -2,7 +2,7 @@
 
 2026-12-22 · 提案 · [實作順序](plan.md) · [驗證方式](verification.md)
 
-以下是預定行為。現行版本的設定方式見 [README](../../../README.md#終端字型)。
+以下是預定行為。現行版本的設定方式見 [README](../../appearance.zh-TW.md#字型)。
 
 ## 字型與游標
 
