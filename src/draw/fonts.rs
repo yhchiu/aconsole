@@ -99,8 +99,11 @@ fn named<'a>(
     if !chars.all(|c| face.rustybuzz().glyph_index(c).is_some()) {
         return None;
     }
-    let weight = fs.db().face(id)?.weight;
-    Some(Attrs::new().family(family).weight(weight))
+    // Shaping skips faces that differ in any of these, such as a family that
+    // is only condensed or italic.
+    let info = fs.db().face(id)?;
+    let attrs = Attrs::new().family(family).weight(info.weight);
+    Some(attrs.stretch(info.stretch).style(info.style))
 }
 
 /// Joiners and variation selectors shape their neighbors. Fonts often lack a
@@ -444,6 +447,30 @@ mod tests {
     }
 
     /// The family and weight that draw each character of `text`.
+    #[test]
+    fn families_without_an_upright_normal_width_face_are_used() {
+        let mut db = embedded_fonts();
+        let mut face = db.faces().next().unwrap().clone();
+        for (name, stretch, style) in [
+            ("Narrow", fontdb::Stretch::Condensed, fontdb::Style::Normal),
+            ("Slanted", fontdb::Stretch::Normal, fontdb::Style::Italic),
+            ("Both", fontdb::Stretch::Expanded, fontdb::Style::Oblique),
+        ] {
+            face.families[0].0 = name.into();
+            (face.stretch, face.style) = (stretch, style);
+            db.push_face_info(face.clone());
+        }
+        let mut fs = font_system(db);
+        for name in ["Narrow", "Slanted", "Both"] {
+            let mut font = Config::safe().font;
+            font.family = Some(name.into());
+            for (text, bold) in [("A", false), ("é", true), ("A é", false)] {
+                let found = faces(&mut fs, &font, text, bold);
+                assert!(found.iter().all(|(n, _)| n == name), "{found:?}");
+            }
+        }
+    }
+
     fn faces(fs: &mut FontSystem, font: &Font, text: &str, bold: bool) -> Vec<(String, Weight)> {
         let mut b = Buffer::new(fs, Metrics::new(18., 24.));
         shape(fs, &mut b, font, text, bold);
