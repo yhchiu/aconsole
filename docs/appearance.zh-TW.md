@@ -77,6 +77,17 @@ cjk_locale = "auto"
   注音、假名與諺文一律先嘗試臺灣、日本與韓國的字型。Debian 可安裝 `fonts-noto-cjk`。在英文系統上使用繁體中文介面時，請設定 `"zh-TW"` 以保留繁中字形。
 - 內建的 NL 版不含程式碼連字。要使用連字，請選用支援的字型並開啟 `font.ligatures`。目前只支援部分符號組合。
 
+想知道某個字用了哪個字型，可用 `aconsole --explain-font` 加上文字查詢。查詢使用目前的設定，選字規則與終端的一般字重相同，每個字元列出一行，不會開啟視窗：
+
+~~~console
+$ aconsole --explain-font "A繁か"
+A   U+0041  JetBrains Mono NL
+繁  U+7E41  Noto Sans CJK TC
+か  U+304B  Noto Sans CJK JP
+~~~
+
+「缺字」表示已安裝的字型都沒有這個字元。同一行列出多個字型，表示這個字元由幾個部分組成，例如部分組合 Emoji。
+
 執行 `aconsole --font-license` 可查看內建字型的授權。
 
 ## 游標

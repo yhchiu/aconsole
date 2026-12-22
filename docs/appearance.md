@@ -77,6 +77,17 @@ cjk_locale = "auto"
   Bopomofo, kana, and Hangul always try the fonts for Taiwan, Japan, and Korea first. On Debian, install `fonts-noto-cjk`. If you use the Traditional Chinese interface on an English system, set `"zh-TW"` to keep Traditional Chinese shapes.
 - The built-in NL edition has no programming ligatures. To use them, choose a font that has them and turn on `font.ligatures`. Only some symbol pairs are supported at present.
 
+To see which font draws each character, run `aconsole --explain-font` with the text. It uses your settings and the same rules as the terminal for regular weight, prints one line per character, and opens no window:
+
+~~~console
+$ aconsole --explain-font "A繁か"
+A   U+0041  JetBrains Mono NL
+繁  U+7E41  Noto Sans CJK TC
+か  U+304B  Noto Sans CJK JP
+~~~
+
+`missing glyph` means that no installed font has the character. Several fonts on one line mean that the character is drawn in parts, as with some joined emoji.
+
 Run `aconsole --font-license` to read the license of the built-in font.
 
 ## Cursor

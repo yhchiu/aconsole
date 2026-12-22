@@ -5,6 +5,8 @@ use std::ffi::OsString;
 pub struct Cli {
     pub settings: bool,
     pub file: Option<PathBuf>,
+    /// Text for `--explain-font`.
+    pub explain: Option<String>,
     profile: Option<String>,
     cwd: Option<PathBuf>,
     pub title: String,
@@ -16,24 +18,28 @@ impl Cli {
         let mut terminal = false;
         while let Some(opt) = args.next() {
             if opt == "--settings" {
-                if cli.settings || terminal {
+                if cli.settings || terminal || cli.explain.is_some() {
                     return Err("--settings");
                 }
                 cli.settings = true;
                 continue;
             }
+            let explain = opt == "--explain-font";
             if opt != "--config" {
                 if cli.settings {
                     return Err("--settings [--config PATH]");
                 }
-                terminal = true;
+                if cli.explain.is_some() || explain && terminal {
+                    return Err("--explain-font TEXT [--config PATH]");
+                }
+                terminal = !explain;
             }
-            let value = args
-                .next()
-                .filter(|v| !v.is_empty())
-                .ok_or("--settings | --config | --profile | --working-directory | --title | -e")?;
+            let value = args.next().filter(|v| !v.is_empty()).ok_or(OPTIONS)?;
             match opt.to_str() {
                 Some("--config") => cli.file = Some(value.into()),
+                Some("--explain-font") => {
+                    cli.explain = Some(value.into_string().map_err(|_| "--explain-font")?)
+                }
                 Some("--profile") => {
                     cli.profile = Some(value.into_string().map_err(|_| "--profile")?)
                 }
@@ -55,9 +61,7 @@ impl Cli {
                     break;
                 }
                 _ => {
-                    return Err(
-                        "--settings | --config | --profile | --working-directory | --title | -e",
-                    );
+                    return Err(OPTIONS);
                 }
             }
         }
@@ -99,6 +103,10 @@ pub fn attach_parent_console() {
     }
 }
 
+/// Shown when an option is unknown.
+const OPTIONS: &str =
+    "--settings | --explain-font | --config | --profile | --working-directory | --title | -e";
+
 pub fn invalid(opt: &str) -> ! {
     attach_parent_console();
     let l = Lang::new("auto", &sys_locale::get_locale().unwrap_or_default());
@@ -129,6 +137,31 @@ fn argv() {
     assert!(cmd.get_env("ACONSOLE_TEST").is_some());
     assert!(cmd.get_cwd().is_some());
     assert!(Cli::parse([OsString::from("-e")].into_iter()).is_err())
+}
+
+#[test]
+fn explaining_fonts_accepts_only_a_text_and_a_config() {
+    let parse = |args: &[&str]| Cli::parse(args.iter().map(OsString::from));
+    for args in [
+        ["--explain-font", "-e 繁", "--config", "a.toml"],
+        ["--config", "a.toml", "--explain-font", "-e 繁"],
+    ] {
+        let cli = parse(&args).unwrap();
+        assert_eq!(cli.explain.as_deref(), Some("-e 繁"));
+        assert_eq!(cli.file, Some("a.toml".into()));
+    }
+    assert!(parse(&["--explain-font"]).is_err());
+    assert!(parse(&["--explain-font", ""]).is_err());
+    assert!(parse(&["--explain-font", "a", "--explain-font", "b"]).is_err());
+    for other in [&["--settings"][..], &["--title", "a"], &["-e", "a"]] {
+        assert!(parse(&[&["--explain-font", "a"], other].concat()).is_err());
+        if other[0] != "-e" {
+            assert!(parse(&[other, &["--explain-font", "a"]].concat()).is_err());
+        }
+    }
+    // Arguments of the program to run are not ours.
+    let cli = parse(&["-e", "tool", "--explain-font", "a"]).unwrap();
+    assert!(cli.explain.is_none() && cli.execute.len() == 3);
 }
 
 #[test]

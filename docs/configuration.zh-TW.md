@@ -66,6 +66,7 @@ git-bash = "Ctrl+Shift+G"
 | `--title 標題` | 指定第一個分頁的標題 |
 | `-e 程式 參數…` | 執行指定程式。必須放在最後，其後的內容原樣傳給程式 |
 | `--settings` | 只開啟設定視窗。只能搭配 `--config` |
+| `--explain-font 文字` | 列出這段文字的每個字元實際使用的字型後結束。只能搭配 `--config` |
 | `--font-license` | 顯示內建字型的授權。須單獨使用 |
 | `--version` | 顯示 aconsole 版本。須單獨使用 |
 

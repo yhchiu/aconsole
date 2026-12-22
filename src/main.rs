@@ -10,6 +10,7 @@ mod copy;
 mod cost;
 mod diagnostics;
 mod dialog;
+mod explain;
 mod find;
 mod frame;
 mod geometry;
@@ -1770,6 +1771,9 @@ fn main() {
     }
     let cli = cli::Cli::parse(std::env::args_os().skip(1)).unwrap_or_else(|e| cli::invalid(e));
     let path = cli.file.clone().unwrap_or_else(config::path);
+    if let Some(text) = &cli.explain {
+        std::process::exit(explain::run(&path, text));
+    }
     // Direct invocations and simultaneous terminal launches rendezvous before
     // loading the configuration, opening a display or allocating graphics state.
     let server = if cli.settings {

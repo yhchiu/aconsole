@@ -222,6 +222,22 @@ impl Fonts {
         &self.cache[&(text.to_string(), false)]
     }
 
+    /// The family of every glyph in one cell and whether it has the character,
+    /// shaped exactly as for drawing.
+    pub fn sources(&mut self, font: &Font, text: &str) -> Vec<(String, bool)> {
+        let fs = self.system();
+        let px = super::font_px(font, 1.);
+        let mut buffer = Buffer::new(fs, cosmic_text::Metrics::new(px, px * 2.));
+        shape(fs, &mut buffer, font, text, false);
+        (buffer.layout_runs())
+            .flat_map(|run| run.glyphs)
+            .filter_map(|glyph| {
+                let face = fs.db().face(glyph.font_id)?;
+                Some((face.families.first()?.0.clone(), glyph.glyph_id != 0))
+            })
+            .collect()
+    }
+
     /// The names of every installed family, in all languages the fonts state.
     pub fn families(&mut self) -> Vec<String> {
         family_names(self.system().db())

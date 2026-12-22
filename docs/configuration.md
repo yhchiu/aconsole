@@ -66,6 +66,7 @@ Without `default_profile`, aconsole uses `[shell]` if present, then the system d
 | `--title TITLE` | Set the first tab's title |
 | `-e PROGRAM ARGS…` | Run this program. Must come last, because everything after it goes to the program unchanged |
 | `--settings` | Open only the settings window. Can be combined only with `--config` |
+| `--explain-font TEXT` | Print which font draws each character of the text, then exit. Can be combined only with `--config` |
 | `--font-license` | Print the license of the built-in font. Must be used alone |
 | `--version` | Print the aconsole version. Must be used alone |
 
