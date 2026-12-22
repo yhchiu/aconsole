@@ -84,6 +84,12 @@ impl Draft {
     pub fn validate(&self) -> Result<Config, String> {
         Config::parse_at(&self.text(), &self.file, self.original.is_some())
     }
+    /// Resolve inherited values again after something outside the file changed.
+    pub fn refresh(&mut self) {
+        if let Ok(fields) = Self::resolve(&self.text(), &self.file, self.original.is_some()) {
+            self.fields = fields;
+        }
+    }
     pub fn edit(&mut self, path: &[&str], value: Option<Value>) -> Result<(), String> {
         let doc = self.edited(path, value)?;
         self.fields = Self::resolve(&doc.to_string(), &self.file, self.original.is_some())?;

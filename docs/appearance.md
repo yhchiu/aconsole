@@ -14,6 +14,8 @@ In **Settings → Appearance → Color schemes**, choose separate schemes for th
 | Paper (`paper`) | Graphite (`graphite`) |
 | High contrast (`high-contrast-light`) | High contrast (`high-contrast-dark`) |
 
+For the interface, **Follow system** (`"system"`) uses Aconsole light or dark to match the desktop and switches with it while aconsole is running. On Linux this needs a desktop that offers the setting through `xdg-desktop-portal`, such as GNOME or KDE Plasma. Without it, the interface stays light.
+
 The terminal can also use **Follow interface** (`"follow-ui"`) to share the interface scheme. The image below uses Paper for the interface with the terminal following it.
 
 ![The Paper scheme applied to the tab bar and the terminal](images/en/paper.png)

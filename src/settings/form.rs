@@ -512,6 +512,15 @@ impl Form {
         fresh.key_found = self.key_found.take();
         *self = fresh;
     }
+    /// Whether the draft uses the desktop's light or dark preference.
+    pub(super) fn follows_system(&self) -> bool {
+        self.draft.is_some() && self.scheme_id() == scheme::SYSTEM
+    }
+    pub(super) fn system_changed(&mut self) {
+        if let Some(draft) = &mut self.draft {
+            draft.refresh();
+        }
+    }
     fn draft(&self) -> &Draft {
         self.draft.as_ref().expect("editable document")
     }
@@ -824,6 +833,11 @@ impl Form {
         match self.tab {
             0 => {
                 self.scheme_selectors(ui, fields, l);
+                note(
+                    ui,
+                    "“Follow system” switches between Aconsole light and dark with the desktop.",
+                    "選「跟隨系統」時，介面會隨桌面切換 Aconsole 的淺色與深色。",
+                );
                 note(
                     ui,
                     "“Follow interface” uses the interface scheme and keeps terminal overrides.",
@@ -1411,6 +1425,7 @@ fn option_label(field: &str, v: &str, l: Lang) -> String {
     }
     match v {
         scheme::FOLLOW_UI => l.tr("Follow interface", "跟隨介面"),
+        scheme::SYSTEM => l.tr("Follow system", "跟隨系統"),
         "zh-TW" => "繁體中文",
         "en" => "English",
         "auto" => l.tr("Automatic", "自動"),
@@ -2216,8 +2231,10 @@ mod tests {
     fn only_the_terminal_can_follow_the_interface() {
         let ui = config::choices("ui.theme");
         let terminal = config::choices("terminal.theme");
-        assert_eq!(ui.len(), 6);
-        assert_eq!(terminal.split_first(), Some((&scheme::FOLLOW_UI, ui)));
+        let (system, schemes) = ui.split_first().unwrap();
+        assert_eq!((*system, schemes.len()), (scheme::SYSTEM, 6));
+        assert_eq!(terminal.split_first(), Some((&scheme::FOLLOW_UI, schemes)));
+        assert_eq!(option_label("ui.theme", system, Lang(true)), "跟隨系統");
         assert_eq!(
             option_label("terminal.theme", scheme::FOLLOW_UI, Lang(false)),
             "Follow interface"

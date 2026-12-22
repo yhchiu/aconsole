@@ -3,6 +3,7 @@ language = "auto"
 show_menu_bar = false
 # Built-in color schemes. Dark: aconsole-dark, graphite, high-contrast-dark.
 # Light: aconsole-light, paper, high-contrast-light.
+# "system" switches between aconsole-light and aconsole-dark with the desktop.
 theme = "aconsole-light"
 
 # Optional interface overrides. Automatic colors start from ui.theme.

@@ -1,6 +1,7 @@
 //! Built-in color schemes for `ui.theme` and `terminal.theme`. The palettes are original to aconsole
 //! and carry the same license as the rest of the project.
 use crate::config::Colors;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct Scheme {
     pub id: &'static str,
@@ -21,6 +22,26 @@ pub fn is_dark(c: &Colors) -> bool {
 pub const DEFAULT_UI: &str = "aconsole-light";
 pub const DEFAULT_TERMINAL: &str = "aconsole-dark";
 pub const FOLLOW_UI: &str = "follow-ui";
+/// Only the interface can follow the desktop. The terminal can follow the interface.
+pub const SYSTEM: &str = "system";
+pub const UI_IDS: &[&str] = &[
+    SYSTEM,
+    "aconsole-dark",
+    "graphite",
+    "high-contrast-dark",
+    "aconsole-light",
+    "paper",
+    "high-contrast-light",
+];
+/// The preference last reported by the desktop. Light until it is known.
+static SYSTEM_DARK: AtomicBool = AtomicBool::new(false);
+pub fn system_dark() -> bool {
+    SYSTEM_DARK.load(Ordering::Acquire)
+}
+/// Returns whether the preference changed.
+pub fn set_system_dark(dark: bool) -> bool {
+    SYSTEM_DARK.swap(dark, Ordering::AcqRel) != dark
+}
 /// Only the terminal can follow another scheme.
 pub const TERMINAL_IDS: &[&str] = &[
     FOLLOW_UI,
@@ -209,6 +230,11 @@ pub fn get(id: &str) -> Option<&'static Scheme> {
 /// Drafts can reference an invalid scheme until the user fixes it.
 /// Configuration validation still rejects unknown IDs on load and save.
 pub fn interface(id: &str) -> &'static Scheme {
+    let id = match id {
+        SYSTEM if system_dark() => "aconsole-dark",
+        SYSTEM => "aconsole-light",
+        id => id,
+    };
     get(id).unwrap_or_else(|| get(DEFAULT_UI).expect("built-in interface scheme"))
 }
 
@@ -223,6 +249,7 @@ pub fn terminal(id: &str, ui: &str) -> &'static Scheme {
 #[test]
 fn schemes() {
     assert_eq!(IDS.len(), SCHEMES.len());
+    assert_eq!(UI_IDS.split_first(), Some((&SYSTEM, IDS)));
     for (id, s) in IDS.iter().zip(SCHEMES) {
         assert_eq!(*id, s.id);
     }

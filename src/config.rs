@@ -185,7 +185,7 @@ pub fn defaults() -> &'static Value {
 pub fn choices(name: &str) -> &'static [&'static str] {
     match name {
         "ui.language" => &["auto", "en", "zh-TW"],
-        "ui.theme" => scheme::IDS,
+        "ui.theme" => scheme::UI_IDS,
         "terminal.theme" => scheme::TERMINAL_IDS,
         "cursor.shape" => &["block", "bar", "underline"],
         "tabs.position" => &["top", "bottom", "left", "right"],
@@ -796,7 +796,12 @@ fn interface_and_terminal_have_independent_scheme_defaults() {
         .unwrap();
         assert_eq!(follow.colors, s.colors);
     }
-    for (section, id) in [("ui", "nope"), ("ui", "follow-ui"), ("terminal", "nope")] {
+    for (section, id) in [
+        ("ui", "nope"),
+        ("ui", "follow-ui"),
+        ("terminal", "nope"),
+        ("terminal", "system"),
+    ] {
         let err = Config::parse(&format!("[{section}]\ntheme='{id}'")).unwrap_err();
         assert!(err.contains(&format!("{section}.theme")));
     }

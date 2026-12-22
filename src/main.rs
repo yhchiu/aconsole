@@ -1,6 +1,7 @@
 // A console subsystem executable can open Windows Terminal before main runs.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+mod appearance;
 mod benchmark;
 mod cli;
 mod clipboard;
@@ -195,6 +196,7 @@ struct App {
     find: Option<find::Find>,
     list: Option<tablist::TabList>,
     tip: Option<bar::Tip>,
+    system: appearance::System,
     scrubbing: bool,
     scroll_time: Instant,
     selecting: Option<selection::Drag>,
@@ -821,6 +823,7 @@ impl App {
                 self.refresh_cursor();
             }
             WindowEvent::Focused(f) => self.focus_changed(f),
+            WindowEvent::ThemeChanged(theme) => appearance::report(Some(theme)),
             WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
                 winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                 winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
@@ -1617,6 +1620,8 @@ impl ApplicationHandler<()> for App {
             self.remember();
             return;
         }
+        appearance::report(el.system_theme());
+        self.follow_system();
         if let Some(m) = el.primary_monitor()
             && self.dpi != m.scale_factor() as f32
         {
@@ -1681,6 +1686,7 @@ impl ApplicationHandler<()> for App {
         self.tip_tick(&mut next);
         self.scroll_tick(&mut next);
         self.reload(&mut next);
+        self.follow_system();
         self.measure(&mut next);
         #[cfg(feature = "perf-probes")]
         self.report_cost(&mut next);
@@ -1899,6 +1905,7 @@ impl App {
             find: None,
             list: None,
             tip: None,
+            system: Default::default(),
             scrubbing: false,
             scroll_time: Instant::now(),
             selecting: None,

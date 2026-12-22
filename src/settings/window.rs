@@ -29,6 +29,7 @@ struct Host {
     recovery: Recovery,
     mods: Mods,
     held: input::Held,
+    system: appearance::System,
     wake: Wake,
     queued: Arc<AtomicBool>,
     suspended: bool,
@@ -55,6 +56,7 @@ impl Host {
             recovery: Recovery::Ready,
             mods: Mods::empty(),
             held: input::Held::default(),
+            system: Default::default(),
             suspended: false,
             occluded: false,
             resize: false,
@@ -159,6 +161,16 @@ impl Host {
         }
     }
 
+    /// Follow the desktop for this window's own colors and for the preview.
+    fn follow_system(&mut self) {
+        let s = &mut self.editor;
+        let wanted = s.c.ui.theme == aconsole::scheme::SYSTEM || s.form.follows_system();
+        if self.system.follow(wanted, &self.wake) {
+            s.form.system_changed();
+            s.dirty = true;
+        }
+    }
+
     fn title(&self) -> String {
         let label = if self.editor.form.close_prompt.is_some() {
             Form::prompt_title(self.editor.lang)
@@ -252,6 +264,8 @@ impl ApplicationHandler for Host {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         self.suspended = false;
         if self.window.is_none() {
+            appearance::report(el.system_theme());
+            self.follow_system();
             let attrs = crate::icon::attributes()
                 .with_title(self.title())
                 .with_inner_size(LogicalSize::new(960., 620.));
@@ -369,6 +383,7 @@ impl ApplicationHandler for Host {
             _ if self.recovery.blocked() => return,
             WindowEvent::Ime(_) if !w.has_focus() => return,
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            WindowEvent::ThemeChanged(theme) => appearance::report(Some(*theme)),
             _ => (),
         }
         self.editor.event(w, &e, self.mods, w.has_focus());
@@ -379,6 +394,7 @@ impl ApplicationHandler for Host {
             self.editor.form.external = true;
             self.reload_config();
         }
+        self.follow_system();
         if self.drawable() && self.recovery != Recovery::Manual {
             if let Recovery::Timeout(due) = self.recovery
                 && due > Instant::now()

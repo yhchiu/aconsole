@@ -14,6 +14,8 @@
 | 紙張（`paper`） | 石墨（`graphite`） |
 | 高對比（`high-contrast-light`） | 高對比（`high-contrast-dark`） |
 
+介面可選「跟隨系統」（`"system"`），依桌面的深淺色偏好使用 Aconsole 淺色或深色，執行中也會跟著切換。在 Linux 上，桌面須透過 `xdg-desktop-portal` 提供這項設定，例如 GNOME 或 KDE Plasma。沒有提供時維持淺色。
+
 終端機另可選「跟隨介面」（`"follow-ui"`），與介面使用同一個方案。下圖為介面選擇「紙張」、終端機跟隨介面的效果。
 
 ![紙張配色套用到分頁列與終端機](images/zh-TW/paper.png)
