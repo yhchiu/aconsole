@@ -48,6 +48,9 @@ ligatures = false
 # (system locale), zh-TW, zh-CN, ja-JP, or ko-KR. Applies after family and fallback.
 cjk_locale = "auto"
 fallback = []
+# A font for text shown as emoji. They appear in one color, so an outline font
+# reads better than a color font.
+# emoji_family = "Noto Emoji"
 
 # Fonts for single code points or ranges, tried before all others, such as
 # "U+E000-U+F8FF" = "Symbols Nerd Font Mono". Ranges must not overlap.

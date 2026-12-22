@@ -129,6 +129,7 @@ model!(Font {
     ligatures: bool,
     cjk_locale: String,
     codepoint_map: CodepointMap,
+    emoji_family: Option<String>,
     fallback: Vec<String>
 });
 impl Font {

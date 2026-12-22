@@ -78,6 +78,11 @@ const HELP: &[Field] = &[
         "主字型缺字時依序使用",
     ),
     (
+        "font.emoji_family",
+        "Emoji appear in one color, so choose an outline font such as Noto Emoji. Leave empty for the usual order.",
+        "Emoji 只以單色顯示，宜選用 Noto Emoji 等輪廓字型。留空則依一般順序選用。",
+    ),
+    (
         "mouse.keep_right_click",
         "Even when a program such as vim or tmux handles the mouse",
         "vim、tmux 等程式接管滑鼠時，仍執行上方的動作",
@@ -252,6 +257,7 @@ const PAGES: &[(&str, &str, &[Field])] = &[
             ("font.line_height", "Line height", "行高倍數"),
             ("font.ligatures", "Ligatures", "連字"),
             ("font.fallback", "Fallback fonts in order", "遞補字型順序"),
+            ("font.emoji_family", "Emoji font", "Emoji 字型"),
             ("cursor.shape", "Cursor shape", "游標形狀"),
             ("cursor.blink", "Blink cursor", "游標閃爍"),
         ],
@@ -1168,6 +1174,10 @@ impl Form {
                     let field = egui::Id::new(name);
                     self.fonts
                         .field(ui, field, s, Some(DEFAULT_FAMILY), 380., l)
+                }
+                Value::String(s) if name == "font.emoji_family" => {
+                    let field = egui::Id::new(name);
+                    self.fonts.field(ui, field, s, None, 380., l)
                 }
                 Value::String(s) => ui
                     .add(egui::TextEdit::singleline(s).desired_width(380.))
@@ -2193,10 +2203,11 @@ mod tests {
         fn open(
             ctx: &egui::Context,
             form: &mut Form,
+            name: &str,
             mut run: impl FnMut(&mut Form, Vec<egui::Event>),
             down: egui::Event,
         ) {
-            ctx.memory_mut(|m| m.request_focus(egui::Id::new("font.family")));
+            ctx.memory_mut(|m| m.request_focus(egui::Id::new(name)));
             for events in [vec![], vec![down], vec![]] {
                 run(form, events);
             }
@@ -2211,7 +2222,7 @@ mod tests {
                 "opening the page reads no names"
             );
         }
-        open(&ctx, &mut form, |f, e| _ = run(f, e), down());
+        open(&ctx, &mut form, "font.family", |f, e| _ = run(f, e), down());
         run(&mut form, vec![egui::Event::Text("sec".into())]);
         assert!(!form.modified());
         // Escape leaves the list, then the window. Nothing was chosen or written.
@@ -2228,7 +2239,7 @@ mod tests {
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(saved.starts_with(original), "{saved}");
         // The same list serves after a page change and a reload from disk.
-        open(&ctx, &mut form, |f, e| _ = run(f, e), down());
+        open(&ctx, &mut form, "font.family", |f, e| _ = run(f, e), down());
         form.page = 0;
         run(&mut form, vec![]);
         run(&mut form, vec![]);
@@ -2236,7 +2247,7 @@ mod tests {
         form.reload(&path, Lang(false));
         form.page = PAGES.iter().position(|p| p.0 == "Font & cursor").unwrap();
         run(&mut form, vec![]);
-        open(&ctx, &mut form, |f, e| _ = run(f, e), down());
+        open(&ctx, &mut form, "font.family", |f, e| _ = run(f, e), down());
         run(&mut form, vec![egui::Event::Text("sec".into())]);
         assert_eq!(
             run(&mut form, vec![key(egui::Key::Enter)]).1,
@@ -2253,6 +2264,16 @@ mod tests {
         assert_eq!(family(&form), None);
         assert_eq!(form.save(Lang(false)).unwrap().font.family, None);
         assert!(!std::fs::read_to_string(&path).unwrap().contains("family"));
+        // The emoji font uses the names already read. Empty means no preference.
+        let emoji = "font.emoji_family";
+        open(&ctx, &mut form, emoji, |f, e| _ = run(f, e), down());
+        run(&mut form, vec![egui::Event::Text("sec".into())]);
+        assert_eq!(run(&mut form, vec![key(egui::Key::Enter)]).1, 1);
+        let font = form.save(Lang(false)).unwrap().font;
+        assert_eq!(font.emoji_family.as_deref(), Some("Second"));
+        assert_eq!(font.family, None);
+        form.edit(&["font", "emoji_family"], None);
+        assert_eq!(form.save(Lang(false)).unwrap().font.emoji_family, None);
         assert!(matches!(
             run(&mut form, vec![key(egui::Key::Escape)]).0,
             Action::Close

@@ -139,7 +139,7 @@ def settings(window, lang):
         print(action, "same PTY and first echo ok")
 
 
-def edit_fonts(target, kiosk, close):
+def edit_fonts(target, kiosk, closed):
     """Cancel a search, pick the built-in font, and move the first fallback font down."""
 
     def click(x, y):
@@ -165,9 +165,8 @@ def edit_fonts(target, kiosk, close):
     linux.xdo("key", "--delay", "60", "Return")
     # The full-screen kiosk has room for a longer name before the buttons.
     click(965 if kiosk else 781, 455)
-    linux.check(not close())
+    linux.check(not closed())
     linux.xdo("key", "--delay", "60", "ctrl+s")
-    linux.wait(close)
 
 
 FALLBACK = '["DejaVu Sans", "Not Installed", "DejaVu Sans"]'
@@ -201,6 +200,7 @@ def fonts(window, lang):
     if not window:
         linux.xdo("windowfocus", target)
     edit_fonts(target, bool(window), lambda: linux.children() == pids)
+    linux.wait(lambda: linux.children() == pids)
     check_fonts(path, config)
     if not window:
         linux.xdo("windowfocus", linux.handle)
@@ -223,7 +223,7 @@ def fonts(window, lang):
             target = window or linux.xdo("search", "--sync", "--onlyvisible", "--pid", str(app.pid))
             linux.xdo("windowfocus", target)
             edit_fonts(target, bool(window), lambda: app.poll() is not None)
-            linux.check(app.returncode == 0)
+            linux.check(app.wait(timeout=15) == 0)
             check_fonts(path, config)
             print("direct", "ok")
         finally:

@@ -84,6 +84,9 @@ cjk_locale = "auto"
   ~~~
 
   The first code point decides for a character with combining marks. If the font is not installed or lacks the character, the normal order applies. The column width and row height do not change, so a wider glyph is clipped to its columns. Ranges that overlap, run backward, or include surrogates are errors. The settings window does not show these rules, but keeps them when it saves.
+- **Emoji font**, or `emoji_family`, is tried first for text shown as emoji: characters that are emoji by default, such as 😀, and sequences that ask for it, such as ❤️. Characters shown as text, such as ❤ and ©, keep the normal order, and so does everything if the font lacks the emoji. aconsole draws in one color, so a color font leaves only silhouettes. Choose an outline font, such as Noto Emoji, or Segoe UI Symbol on Windows.
+
+  Each part of a joined emoji, a skin tone, or a flag takes its own columns, because the grid stores them separately. An emoji such as ❤️ takes one column, and a wide glyph can reach into the next one.
 - The built-in NL edition has no programming ligatures. To use them, choose a font that has them and turn on `font.ligatures`. Only some symbol pairs are supported at present.
 
 To see which font draws each character, run `aconsole --explain-font` with the text. It uses your settings and the same rules as the terminal for regular weight, prints one line per character, and opens no window:

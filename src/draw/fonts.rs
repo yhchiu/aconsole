@@ -2,6 +2,7 @@ use super::Fonts;
 use aconsole::config::Font;
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Shaping, Weight, fontdb, ttf_parser};
 use std::sync::Arc;
+use unicode_properties::{UnicodeEmoji, emoji::EmojiStatus};
 use unicode_script::{Script, UnicodeScript};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -109,15 +110,41 @@ fn named<'a>(
 /// Joiners and variation selectors shape their neighbors. Fonts often lack a
 /// glyph for them, and still draw the text correctly.
 fn invisible(c: char) -> bool {
-    matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+    matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}')
+        // Tags spell the region of a flag.
+        || matches!(c, '\u{e0020}'..='\u{e007f}' | '\u{e0100}'..='\u{e01ef}')
 }
 
-/// The font for one cluster. An explicit choice for its first character wins
-/// if that font has the rest of the cluster too.
+/// Whether the cluster asks to look like emoji, by default or through what follows
+/// its first character. The text selector asks for the opposite.
+fn emoji(cluster: &str) -> bool {
+    let mut chars = cluster.chars();
+    let Some(first) = chars.next().filter(|c| c.is_emoji_char()) else {
+        return false;
+    };
+    match chars.next() {
+        Some('\u{fe0e}') => false,
+        // The emoji selector, a joiner, or a skin tone.
+        Some('\u{fe0f}' | '\u{200d}' | '\u{1f3fb}'..='\u{1f3ff}') => true,
+        _ => matches!(
+            first.emoji_status(),
+            EmojiStatus::EmojiPresentation
+                | EmojiStatus::EmojiPresentationAndModifierBase
+                | EmojiStatus::EmojiPresentationAndEmojiComponent
+                | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
+        ),
+    }
+}
+
+/// The font for one cluster. An explicit choice for its first character or for
+/// emoji wins if that font has the rest of the cluster too.
 fn attributes<'a>(fs: &mut FontSystem, font: &'a Font, cluster: &str, weight: Weight) -> Attrs<'a> {
     let mapped = (cluster.chars().next()).and_then(|c| font.codepoint_map.font(c));
+    let emoji = (font.emoji_family.as_deref()).filter(|name| !name.trim().is_empty());
     mapped
-        .and_then(|name| {
+        .into_iter()
+        .chain(emoji.filter(|_| self::emoji(cluster)).map(str::trim))
+        .find_map(|name| {
             let visible = cluster.chars().filter(|c| !invisible(*c));
             named(fs, name, weight, visible)
         })
@@ -594,6 +621,107 @@ mod tests {
             let found = fonts.sources(&font, text);
             assert_eq!(found[0], ("Noto Sans CJK TC".into(), true), "{text:?}");
             assert!(found.iter().all(|(name, _)| name == "Noto Sans CJK TC"));
+        }
+    }
+
+    #[test]
+    fn emoji_are_told_from_text_by_property_and_sequence() {
+        for cluster in [
+            "😀",
+            "⚡",
+            "⚡\u{fe0f}",
+            "❤\u{fe0f}",
+            "©\u{fe0f}",
+            "1\u{fe0f}\u{20e3}",
+            "👍",
+            "👍🏽",
+            "☝🏽",
+            "☝\u{fe0f}🏽",
+            "👩\u{200d}💻",
+            "❤\u{200d}🔥",
+            "🇹🇼",
+            "🏴\u{e0067}\u{e0062}\u{e007f}",
+            // One cell of a longer sequence.
+            "👩\u{200d}",
+            "🏽",
+            "🇹",
+        ] {
+            assert!(emoji(cluster), "{cluster:?}");
+        }
+        for cluster in [
+            "",
+            "A",
+            "1",
+            "1\u{20e3}",
+            "©",
+            "❤",
+            "⚠",
+            "☝",
+            "❤\u{fe0e}",
+            "⚡\u{fe0e}",
+            "😀\u{fe0e}",
+            "繁",
+            "→\u{fe0f}",
+            "क्\u{200d}",
+            "\u{fe0f}",
+            "\u{200d}",
+        ] {
+            assert!(!emoji(cluster), "{cluster:?}");
+        }
+    }
+
+    #[test]
+    fn the_emoji_font_draws_only_text_shown_as_emoji() {
+        let [own, tc] = [DEFAULT_FAMILY, "Noto Sans CJK TC"];
+        let mut fonts = Fonts::regional("en-US");
+        let mut names = |font: &Font, text: &str| -> Vec<String> {
+            let mut found: Vec<_> = (fonts.sources(font, text).into_iter())
+                .map(|(name, _)| name)
+                .collect();
+            found.dedup();
+            found
+        };
+        // The embedded face has these but no selectors or joiners.
+        let shown = [
+            ("⚡", tc),
+            ("⚡\u{fe0f}", tc),
+            ("⚡\u{200d}", tc),
+            ("⚡\u{fe0e}", own),
+            ("⚠", own),
+            ("⚠\u{fe0f}", tc),
+            ("⚠\u{fe0e}", own),
+            ("©", own),
+            ("©\u{fe0f}", tc),
+            ("1\u{fe0f}", tc),
+            ("1", own),
+            ("A", own),
+        ];
+        let font = mapped("emoji_family=' Noto Sans CJK TC '", &[]);
+        for (text, name) in shown {
+            assert_eq!(names(&font, text), [name], "{text:?}");
+        }
+        assert_eq!(names(&font, "A⚡B⚠"), [own, tc, own]);
+        // It comes before the main font and after a rule for the character.
+        let kr = "Noto Sans CJK KR";
+        let font = mapped(
+            "emoji_family='Noto Sans CJK TC'\nfamily='Noto Sans CJK KR'",
+            &[],
+        );
+        assert_eq!(names(&font, "⚡⚠"), [tc, kr]);
+        let rule = [("U+26A1", kr)];
+        let font = mapped("emoji_family='Noto Sans CJK TC'", &rule);
+        assert_eq!(names(&font, "⚡"), [kr]);
+        assert_eq!(names(&font, "⚠\u{fe0f}"), [tc]);
+        // Without the font or the glyph, nothing changes.
+        let plain = mapped("", &[]);
+        for toml in ["emoji_family='Missing'", "emoji_family=' '"] {
+            for (text, _) in shown {
+                assert_eq!(names(&mapped(toml, &[]), text), names(&plain, text));
+            }
+        }
+        let font = mapped("emoji_family='Noto Sans CJK TC'", &[]);
+        for text in ["😀", "👩\u{200d}💻", "1\u{fe0f}\u{20e3}"] {
+            assert_eq!(names(&font, text), names(&plain, text), "{text:?}");
         }
     }
 
