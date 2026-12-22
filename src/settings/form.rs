@@ -35,6 +35,34 @@ const SECTIONS: &[Field] = &[
     ),
     ("clipboard.confirm_multiline_paste", "Pasting", "貼上"),
 ];
+/// Shortcuts in reading order. Every action with default keys is in one group.
+const KEY_GROUPS: &[(&str, &str, &str)] = &[
+    (
+        "Tabs",
+        "分頁",
+        "new_tab close_tab close_other_tabs next_tab previous_tab tab_list rename_tab set_tab_color",
+    ),
+    (
+        "Copy and paste",
+        "複製與貼上",
+        "copy copy_plain copy_ansi copy_html select_all copy_screen copy_tab paste",
+    ),
+    (
+        "Find and scroll",
+        "尋找與捲動",
+        "search scroll_page_up scroll_page_down scroll_to_top scroll_to_bottom clear_scrollback",
+    ),
+    (
+        "View",
+        "檢視",
+        "show_menu fullscreen zoom_in zoom_out zoom_reset diagnostics",
+    ),
+    (
+        "Application",
+        "應用程式",
+        "settings show_config_path about toggle_passthrough",
+    ),
+];
 /// Rows narrower than this put the control below its title.
 const TWO_COLUMNS: f32 = 520.;
 const PAGES: &[(&str, &str, &[Field])] = &[
@@ -344,6 +372,9 @@ pub struct Form {
     pub(super) error: Option<String>,
     new_profile: String,
     new_variable: String,
+    key_query: String,
+    /// Shortcuts that matched when the query was typed. Editing one must not hide it.
+    key_found: Option<Vec<Vec<String>>>,
     state: EditState,
     pub(super) close_prompt: Option<ClosePrompt>,
     pub external: bool,
@@ -379,6 +410,8 @@ impl Form {
             error: None,
             new_profile: String::new(),
             new_variable: String::new(),
+            key_query: String::new(),
+            key_found: None,
             state: EditState::Clean,
             close_prompt: None,
             external: false,
@@ -399,6 +432,8 @@ impl Form {
         fresh.page = self.page;
         fresh.tab = self.tab;
         fresh.about = std::mem::take(&mut self.about);
+        fresh.key_query = std::mem::take(&mut self.key_query);
+        fresh.key_found = self.key_found.take();
         *self = fresh;
     }
     fn draft(&self) -> &Draft {
@@ -591,6 +626,8 @@ impl Form {
                             .min_size(size);
                         if ui.add(button).clicked() {
                             self.page = i;
+                            self.key_query.clear();
+                            self.key_found = None;
                         }
                     }
                 });
@@ -839,6 +876,10 @@ impl Form {
                 let visible = self.draft().get(&["tabs", button, "visible"]);
                 visible.and_then(Value::as_bool) != Some(false)
             }
+            _ if name.starts_with("keys.select_tab.") => {
+                let numbers = self.draft().get(&["keys", "enable_tab_numbers"]);
+                numbers.and_then(Value::as_bool) != Some(false)
+            }
             _ => true,
         }
     }
@@ -1007,35 +1048,98 @@ impl Form {
             .map(|t| t.keys().cloned().collect())
             .unwrap_or_default()
     }
+    /// Every shortcut by group, with its path and title.
+    fn key_rows(&self, c: &Config, l: Lang) -> Vec<(&'static str, Vec<KeyRow>)> {
+        let row = |path: &[&str], en: String, zh: String| {
+            let path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
+            KeyRow { path, en, zh }
+        };
+        let mut groups: Vec<_> = (KEY_GROUPS.iter())
+            .map(|(en, zh, keys)| {
+                let rows = keys.split(' ').map(|key| {
+                    let (en, zh) = match key {
+                        "copy_plain" => ("Copy as plain text".into(), "複製為純文字".into()),
+                        "copy_ansi" => ("Copy as ANSI text".into(), "複製為 ANSI 文字".into()),
+                        "copy_html" => ("Copy as HTML".into(), "複製為 HTML".into()),
+                        _ => (c.label(key, Lang(false)), c.label(key, Lang(true))),
+                    };
+                    row(&["keys", key], en, zh)
+                });
+                (l.tr(en, zh), rows.collect())
+            })
+            .collect();
+        let numbers = (1..=19).map(|n| {
+            let path = ["keys", "select_tab", &n.to_string()];
+            row(&path, format!("Go to tab {n}"), format!("切換至分頁 {n}"))
+        });
+        groups.push((
+            l.tr("Go to a numbered tab", "依序號切換"),
+            numbers.collect(),
+        ));
+        let mut ids = self.names(&["profiles"]);
+        ids.extend(self.names(&["keys", "new_tab_profile"]));
+        ids.sort();
+        ids.dedup();
+        let profiles = ids.iter().map(|id| {
+            let path = ["keys", "new_tab_profile", id];
+            row(&path, format!("New tab {id}"), format!("新增分頁 {id}"))
+        });
+        groups.push((l.tr("Open a profile", "開啟 Profile"), profiles.collect()));
+        groups
+    }
+    fn find_keys(&mut self, groups: &[(&str, Vec<KeyRow>)]) {
+        let query = self.key_query.trim().to_lowercase();
+        self.key_found = (!query.is_empty()).then(|| {
+            let rows = groups.iter().flat_map(|g| &g.1);
+            rows.filter(|r| {
+                let path: Vec<&str> = r.path.iter().map(String::as_str).collect();
+                r.matches(&query, &keys_of(self.draft().get(&path)))
+            })
+            .map(|r| r.path.clone())
+            .collect()
+        });
+    }
     fn keys(&mut self, ui: &mut Ui, c: &Config, l: Lang) {
         ui.label(l.tr(
             "Leave a shortcut blank to unbind it, or use + Key to give it another key. Reset inherits from the keymap or defaults.",
             "留空即可解除綁定，按「＋ 按鍵」可再加一組按鍵。重設會繼承鍵位檔或預設值。",
         ));
-        for (key, value) in config::defaults()["keys"].as_table().unwrap() {
-            if value.is_str() || value.is_array() {
-                self.row(ui, &["keys", key], &c.label(key, l), l);
+        let groups = self.key_rows(c, l);
+        ui.add_space(4.);
+        ui.horizontal(|ui| {
+            let hint = l.tr("Find an action or key", "尋找動作或按鍵");
+            let search = egui::TextEdit::singleline(&mut self.key_query)
+                .hint_text(hint)
+                .desired_width(318.);
+            let mut changed = ui.add(search).changed();
+            if !self.key_query.is_empty() && ui.small_button(l.tr("Clear", "清除")).clicked() {
+                self.key_query.clear();
+                changed = true;
+            }
+            if changed {
+                self.find_keys(&groups);
+            }
+        });
+        let mut any = false;
+        for (title, rows) in &groups {
+            let found = self.key_found.clone();
+            let mut rows = rows
+                .iter()
+                .filter(|r| found.as_ref().is_none_or(|f| f.contains(&r.path)))
+                .peekable();
+            if rows.peek().is_none() {
+                continue;
+            }
+            any = true;
+            section_title(ui, title);
+            for row in rows {
+                let path: Vec<&str> = row.path.iter().map(String::as_str).collect();
+                self.row(ui, &path, l.tr(&row.en, &row.zh), l);
             }
         }
-        for n in 1..=19 {
-            self.row(
-                ui,
-                &["keys", "select_tab", &n.to_string()],
-                &format!("{} {n}", l.tr("Go to tab", "切換至分頁")),
-                l,
-            );
-        }
-        let mut ids = self.names(&["profiles"]);
-        ids.extend(self.names(&["keys", "new_tab_profile"]));
-        ids.sort();
-        ids.dedup();
-        for id in ids {
-            self.row(
-                ui,
-                &["keys", "new_tab_profile", &id],
-                &format!("{} {id}", l.tr("New tab", "新增分頁")),
-                l,
-            );
+        if !any {
+            ui.add_space(8.);
+            ui.label(l.tr("No matching shortcuts", "沒有符合的快捷鍵"));
         }
     }
     fn profiles(&mut self, ui: &mut Ui, l: Lang) {
@@ -1269,31 +1373,67 @@ fn color_array(ui: &mut Ui, v: &mut Value) -> bool {
         false
     }
 }
-/// Edit one shortcut as a row of keys; a single key is saved as a string, several as a list.
-fn key_list(ui: &mut Ui, value: &mut Value, l: Lang) -> bool {
-    let mut keys: Vec<String> = match value {
-        Value::Array(a) => a
-            .iter()
+/// One line on the Shortcuts page.
+struct KeyRow {
+    path: Vec<String>,
+    en: String,
+    zh: String,
+}
+impl KeyRow {
+    /// Whether every word occurs in either title, the action's name or a key.
+    fn matches(&self, query: &str, keys: &[String]) -> bool {
+        let text = format!(
+            "{} {} {} {}",
+            self.en,
+            self.zh,
+            self.path[1..].join("."),
+            keys.join(" ")
+        )
+        .to_lowercase();
+        let bound: Vec<_> = keys.iter().filter_map(|k| config::chord(k)).collect();
+        query.split_whitespace().all(|word| {
+            // Keys also match in another order or spelling, such as shift+ctrl+=.
+            let chord = config::chord(word).filter(|_| word.contains('+'));
+            text.contains(word) || chord.is_some_and(|c| bound.contains(&c))
+        })
+    }
+}
+fn keys_of(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Array(a)) => (a.iter())
             .filter_map(|v| v.as_str().map(String::from))
             .collect(),
-        Value::String(s) => vec![s.clone()],
+        Some(Value::String(s)) => vec![s.clone()],
         _ => vec![],
-    };
+    }
+}
+/// A single key is saved as a string, several as a list.
+fn keys_value(mut keys: Vec<String>) -> Value {
+    match keys.len() {
+        0 => Value::from(""),
+        1 => Value::from(keys.remove(0)),
+        _ => Value::Array(keys.into_iter().map(Value::from).collect()),
+    }
+}
+/// Edit the keys of one shortcut, one per line.
+fn key_list(ui: &mut Ui, value: &mut Value, l: Lang) -> bool {
+    let mut keys = keys_of(Some(value));
     if keys.is_empty() {
         // An unbound shortcut still shows one empty box to type into.
         keys.push(String::new());
     }
     let mut changed = false;
     let mut remove = None;
-    let several = keys.len() > 1;
-    ui.horizontal_wrapped(|ui| {
-        for (i, key) in keys.iter_mut().enumerate() {
-            ui.push_id(i, |ui| {
+    let mut add = false;
+    let count = keys.len();
+    for (i, key) in keys.iter_mut().enumerate() {
+        ui.push_id(i, |ui| {
+            ui.horizontal_wrapped(|ui| {
                 changed |= ui
                     .add(egui::TextEdit::singleline(key).desired_width(150.))
                     .changed();
                 // A lone key is cleared by emptying its box, so only lists get ×.
-                if several
+                if count > 1
                     && ui
                         .small_button("×")
                         .on_hover_text(l.tr("Remove this key", "移除這組按鍵"))
@@ -1301,27 +1441,24 @@ fn key_list(ui: &mut Ui, value: &mut Value, l: Lang) -> bool {
                 {
                     remove = Some(i)
                 }
-            });
-        }
-        if ui
-            .small_button(l.tr("+ Key", "＋ 按鍵"))
-            .on_hover_text(l.tr("Add another key", "再加一組按鍵"))
-            .clicked()
-        {
-            keys.push(String::new());
-            changed = true;
-        }
-    });
+                if i + 1 == count {
+                    add = ui
+                        .small_button(l.tr("+ Key", "＋ 按鍵"))
+                        .on_hover_text(l.tr("Add another key", "再加一組按鍵"))
+                        .clicked();
+                }
+            })
+        });
+    }
     if let Some(i) = remove {
         keys.remove(i);
-        changed = true;
     }
+    if add {
+        keys.push(String::new());
+    }
+    changed |= add || remove.is_some();
     if changed {
-        *value = match keys.len() {
-            0 => Value::from(""),
-            1 => Value::from(keys.remove(0)),
-            _ => Value::Array(keys.into_iter().map(Value::from).collect()),
-        };
+        *value = keys_value(keys);
     }
     changed
 }
@@ -1627,6 +1764,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn shortcuts_are_grouped_once_and_found_by_title_name_or_key() {
+        let grouped: Vec<&str> = KEY_GROUPS.iter().flat_map(|g| g.2.split(' ')).collect();
+        for (key, value) in config::defaults()["keys"].as_table().unwrap() {
+            let count = grouped.iter().filter(|k| *k == key).count();
+            let expected = value.is_str() || value.is_array();
+            assert_eq!(count, usize::from(expected), "{key}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "[profiles.dev]\nprogram='sh'").unwrap();
+        let mut form = Form::new(&path);
+        let c = Config::safe();
+        let mut find = |query: &str| {
+            form.key_query = query.into();
+            let groups = form.key_rows(&c, Lang(false));
+            form.find_keys(&groups);
+            let found = form.key_found.clone().unwrap_or_default();
+            found.iter().map(|p| p[1..].join(".")).collect::<Vec<_>>()
+        };
+        assert_eq!(find("  "), [""; 0]);
+        assert_eq!(find("ANSI"), ["copy_ansi"]);
+        assert_eq!(find("重設字級"), ["zoom_reset"]);
+        assert_eq!(find("tab_list"), ["tab_list"]);
+        assert_eq!(find("shift+ctrl+f"), ["search"]);
+        assert_eq!(find("ctrl+="), ["zoom_in"]);
+        assert_eq!(find("tab 19"), ["select_tab.19"]);
+        assert_eq!(find("dev"), ["new_tab_profile.dev"]);
+        assert_eq!(find("no such action"), [""; 0]);
+        // Changing the key that was searched for keeps its row until the next search.
+        assert_eq!(find("ctrl+shift+k"), ["clear_scrollback"]);
+        form.edit(&["keys", "clear_scrollback"], Some("F4".into()));
+        assert_eq!(form.key_found.as_ref().unwrap().len(), 1);
+        form.edit(&["keys", "enable_tab_numbers"], Some(false.into()));
+        assert!(!form.applies("keys.select_tab.3") && form.applies("keys.search"));
     }
 
     #[test]

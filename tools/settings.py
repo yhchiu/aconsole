@@ -96,7 +96,9 @@ def edit(window, config, original):
     editor = wait_window(window, True)
     xdo("windowmove", editor, "160", "40")  # Keep the terminal partly visible.
     click(editor, 60, 123)  # Shortcuts
-    click(editor, 588, 195)  # About
+    click(editor, 300, 195)  # Find
+    xdo("type", "--delay", "55", "about")
+    click(editor, 588, 269)  # The only match
     xdo("type", "--delay", "55", "Ctrl+Shift+C")
     key("ctrl+s")
     wait_window(window, True)

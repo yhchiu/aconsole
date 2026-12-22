@@ -31,7 +31,7 @@ While a full-screen program such as vim or less is running, the scrolling keys g
 
 ## Customize shortcuts
 
-Change them in **Settings → Shortcuts**. A blank field removes the shortcut, **+ Key** adds another key to the same action, and **Reset** goes back to the keymap file or the built-in value.
+Change them in **Settings → Shortcuts**. Shortcuts are grouped by purpose, and the search box takes an action or a key, such as `copy` or `ctrl+shift+f`. A blank field removes the shortcut, **+ Key** adds another key to the same action, and **Reset** goes back to the keymap file or the built-in value.
 
 ![The Shortcuts page lists the keys for each action with a button to add more](images/en/settings-shortcuts.png)
 
