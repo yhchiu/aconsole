@@ -63,7 +63,7 @@ cjk_locale = "auto"
 - Remove `font.family` to go back to the built-in font. If you set only `fallback`, English text keeps the built-in font.
 - The regular face determines the column width and row height. At 100% scale, the built-in font uses 10 × 22 px at 12 pt and 11 × 26 px at 14 pt. A full-width character occupies two columns.
 - `letter_spacing` adds an integer number of logical pixels per column, from -4 to 8. Try `1` for more space or `-1` for less. Tight spacing can clip strokes. `line_height` multiplies the font's row height. Both settings update the grid in open tabs.
-- The same Han character can look different in Chinese, Japanese, and Korean fonts. `cjk_locale` chooses whose shapes to use for shared Han characters and full-width punctuation: `"zh-TW"`, `"zh-CN"`, `"ja-JP"`, or `"ko-KR"`. The default, `"auto"`, follows the system locale and leaves the choice to system substitution if the locale is none of these. The interface language has no effect.
+- The same Han character can look different in Chinese, Japanese, and Korean fonts. **CJK character shapes**, or `cjk_locale` in the config file, chooses whose shapes to use for shared Han characters and full-width punctuation: `"zh-TW"`, `"zh-CN"`, `"ja-JP"`, or `"ko-KR"`. The default, `"auto"`, follows the system locale and leaves the choice to system substitution if the locale is none of these. The interface language has no effect.
 
   | `cjk_locale` | Fonts tried in order, after `family` and `fallback` |
   |---|---|

@@ -63,6 +63,11 @@ const HELP: &[Field] = &[
         "{n} 代表編號，{n:02} 會補成兩位數",
     ),
     (
+        "font.cjk_locale",
+        "For shared Chinese, Japanese, and Korean characters. Automatic follows the system locale.",
+        "中日韓共用漢字的寫法。「自動」依系統語系決定，與介面語言無關。",
+    ),
+    (
         "font.ligatures",
         "Draws pairs such as -> as one symbol if the font has it. The built-in font does not.",
         "字型支援時，將 -> 等組合畫成單一符號。內建字型不含連字。",
@@ -1427,6 +1432,11 @@ fn option_label(field: &str, v: &str, l: Lang) -> String {
     match v {
         scheme::FOLLOW_UI => l.tr("Follow interface", "跟隨介面"),
         scheme::SYSTEM => l.tr("Follow system", "跟隨系統"),
+        "zh-TW" if field == "font.cjk_locale" => l.tr("Traditional Chinese", "繁體中文"),
+        "zh-CN" => l.tr("Simplified Chinese", "簡體中文"),
+        "ja-JP" => l.tr("Japanese", "日文"),
+        "ko-KR" => l.tr("Korean", "韓文"),
+        // A language names itself, so people can find their own.
         "zh-TW" => "繁體中文",
         "en" => "English",
         "auto" => l.tr("Automatic", "自動"),
@@ -1744,6 +1754,45 @@ mod tests {
         assert_eq!(tabs.min_width, 12);
         assert_eq!(tabs.position, "bottom");
         assert!(!form.draft().overridden(width));
+    }
+
+    #[test]
+    fn the_cjk_choice_is_named_saved_and_reset_in_both_languages() {
+        let field = "font.cjk_locale";
+        let names = |l| {
+            config::choices(field)
+                .iter()
+                .map(move |v| option_label(field, v, l))
+        };
+        assert!(names(Lang(false)).all(|name| name.is_ascii()));
+        assert!(names(Lang(true)).eq(["自動", "繁體中文", "簡體中文", "日文", "韓文"]));
+        assert_eq!(
+            option_label("ui.language", "zh-TW", Lang(false)),
+            "繁體中文"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let original = "# Mine\n[font]\nsize = 13.0 # keep\n";
+        std::fs::write(&path, original).unwrap();
+        let key = &["font", "cjk_locale"];
+        let mut form = Form::new(&path);
+        assert_eq!(form.draft().get(key).unwrap().as_str(), Some("auto"));
+        for choice in &config::choices(field)[1..] {
+            form.edit(key, Some((*choice).into()));
+            // Apply keeps the form, reopening reads the file.
+            assert_eq!(form.save(Lang(false)).unwrap().font.cjk_locale, *choice);
+            let reopened = Form::new(&path);
+            assert_eq!(reopened.draft().get(key).unwrap().as_str(), Some(*choice));
+        }
+        // The interface language is a separate choice.
+        form.edit(&["ui", "language"], Some("en".into()));
+        assert_eq!(form.save(Lang(true)).unwrap().font.cjk_locale, "ko-KR");
+        form.edit(&["ui", "language"], None);
+        form.edit(key, None);
+        assert_eq!(form.save(Lang(true)).unwrap().font.cjk_locale, "auto");
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("size = 13.0 # keep"), "{saved}");
+        assert!(!saved.contains("cjk_locale"), "{saved}");
     }
 
     #[test]

@@ -330,7 +330,7 @@ def main():
     parser.add_argument("--save", action="store_true")
     parser.add_argument("--cycles", action="store_true")
     parser.add_argument("--fonts", action="store_true", help="trace the font page by stage")
-    parser.add_argument("--field", default="650,122", help="font family field, X,Y in the window")
+    parser.add_argument("--field", default="650,195", help="font family field, X,Y in the window")
     args = parser.parse_args()
     guard = Guard()
     require(len(guard.owned) == 2, "environment")
