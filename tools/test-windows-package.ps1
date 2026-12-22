@@ -128,16 +128,17 @@ foreach ($path in $key, $directory, $settings, $startMenu, $desktopLink) {
     Assert (!(Test-Path -LiteralPath $path)) "Refusing to touch an existing installation: $path"
 }
 
-$names = @(Get-ChildItem -LiteralPath $Dist -Filter 'aconsole-*-windows-x86_64*' | ForEach-Object Name | Sort-Object)
-Assert ($names.Count -eq 2 -and $names[0] -match '^aconsole-([0-9.]+)-windows-x86_64-setup\.exe$') 'Expected one setup and one ZIP'
+$setup = @(Get-ChildItem -LiteralPath $Dist -Filter 'aconsole-*-windows-x86_64-setup.exe' | ForEach-Object FullName)
+Assert ($setup.Count -eq 1) "Expected one installer in $Dist"
+$setup = $setup[0]
+Assert ((Split-Path $setup -Leaf) -match '^aconsole-([0-9]+\.[0-9]+\.[0-9]+)-windows-x86_64-setup\.exe$') "Unexpected name $setup"
 $version = $Matches[1]
-Assert ($names[1] -eq "aconsole-$version-windows-x86_64.zip") "Unexpected file $($names[1])"
-$sums = Get-Content -LiteralPath (Join-Path $Dist SHA256SUMS)
-foreach ($name in $names) {
-    $line = '{0}  {1}' -f (Get-Hash (Join-Path $Dist $name)).ToLowerInvariant(), $name
-    Assert ($sums -ccontains $line) "Checksum mismatch for $name"
+$zip = Join-Path $Dist "aconsole-$version-windows-x86_64.zip"
+$sums = Get-Content -LiteralPath (Join-Path $Dist 'SHA256SUMS')
+foreach ($file in $setup, $zip) {
+    $line = '{0}  {1}' -f (Get-Hash $file).ToLowerInvariant(), (Split-Path $file -Leaf)
+    Assert ($sums -ccontains $line) "Checksum mismatch for $file"
 }
-$setup = (Resolve-Path -LiteralPath (Join-Path $Dist $names[0])).Path
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 $null = New-Item -ItemType Directory -Path $root
@@ -158,7 +159,7 @@ Paint '0;255;0'
 [void][Console]::ReadLine()
 '@)
 
-    Expand-Archive -LiteralPath (Join-Path $Dist $names[1]) -DestinationPath "$root\portable"
+    Expand-Archive -LiteralPath $zip -DestinationPath "$root\portable"
     $portable = "$root\portable\aconsole.exe"
     foreach ($file in $portable, $setup) {
         $info = (Get-Item -LiteralPath $file).VersionInfo
