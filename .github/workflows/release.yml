@@ -1,0 +1,128 @@
+# Every push and pull request builds, tests and stores the release downloads.
+# Only a pushed tag that matches the version in Cargo.toml publishes them.
+name: Build and release
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Match a release tag with the package version
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) sh tools/version.sh "$GITHUB_REF_NAME" ;;
+            *) sh tools/version.sh ;;
+          esac
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  package:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.94.0
+      CARGO_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y binutils libwayland-dev pkg-config gcc-mingw-w64-x86-64 nsis
+      - name: Install the pinned build tools
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-pc-windows-gnu
+          python3 -m venv "$RUNNER_TEMP/zig-tools"
+          "$RUNNER_TEMP/zig-tools/bin/pip" install cargo-zigbuild==0.20.1 ziglang==0.14.1
+          echo "$RUNNER_TEMP/zig-tools/bin" >>"$GITHUB_PATH"
+          "$RUNNER_TEMP/zig-tools/bin/python" -c 'import ziglang; print(ziglang.__path__[0])' >>"$GITHUB_PATH"
+      - run: sh tools/package-linux.sh
+      - run: sh tools/test-linux-abi.sh target/x86_64-unknown-linux-gnu/release/aconsole
+      - run: sh tools/package-windows.sh
+      - run: sh tools/check-release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloads
+          path: target/dist/
+          if-no-files-found: error
+
+  linux:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [buster, bullseye, bookworm, trixie]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: target/dist
+      - run: sh tools/compat/deb.sh "${{ matrix.suite }}"
+      - if: matrix.suite == 'buster'
+        run: sudo apt-get update && sudo apt-get install -y weston
+      - run: sh tools/compat/debian.sh "${{ matrix.suite }}"
+      - if: matrix.suite == 'buster'
+        run: sh tools/compat/kernel.sh
+
+  windows:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: target/dist
+      - shell: powershell
+        run: .\tools\test-windows-package.ps1
+
+  publish:
+    if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, checks, package, linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only this job can write, so it runs neither project scripts nor the downloads.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: downloads
+      - name: Verify the downloads
+        working-directory: downloads
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Create a release for the existing tag
+        working-directory: downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release or draft for $GITHUB_REF_NAME already exists. Review it before running this job again." >&2
+            exit 1
+          fi
+          guide="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/installation.md"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "aconsole $version" --generate-notes \
+            --notes "See the [installation guide]($guide) for requirements and checksums. The files are not code-signed, so Windows SmartScreen may warn before the first start." \
+            "aconsole-$version-windows-x86_64-setup.exe" \
+            "aconsole-$version-windows-x86_64.zip" \
+            "aconsole-$version-linux-amd64.deb" \
+            "aconsole-$version-linux-x86_64.tar.gz" \
+            SHA256SUMS

@@ -1,5 +1,11 @@
-name: desktop
-on: [push, pull_request]
+# Source checks that release.yml runs before anything can be published.
+name: Checks
+on: workflow_call
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.94.0
+
 jobs:
   build:
     strategy:
@@ -7,7 +13,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.94.0 --profile minimal --component clippy,rustfmt
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev
       - run: cargo fmt --check
@@ -18,11 +27,14 @@ jobs:
       - run: cargo build --release --locked
   debian:
     runs-on: ubuntu-latest
-    container: rust:trixie
+    container: rust:1.94.0-trixie
     steps:
-      - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y libwayland-dev pkg-config python3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: apt-get update && apt-get install -y libwayland-dev pkg-config python3 python3-yaml nsis 7zip desktop-file-utils
       - run: sh tools/test-build.sh
+      - run: python3 tools/test-workflow.py
       - run: cargo test --locked --all-targets
       - run: apt-get install -y weston vim less tmux xvfb xauth xclip xdotool x11-utils dbus-daemon xfwm4 fonts-noto-cjk libxkbcommon-x11-0 libegl1 libgl1-mesa-dri mesa-vulkan-drivers
       - run: cargo build --locked --release
