@@ -15,6 +15,15 @@ pub struct Events {
     pub reply: String,
     pub directory: Option<String>,
     pub clipboard: Option<Vec<u8>>,
+    backarrow: bool,
+}
+impl Events {
+    /// Drain pending events without resetting the mode used for DECRQM replies.
+    pub fn take(&mut self) -> Self {
+        let pending = std::mem::take(self);
+        self.backarrow = pending.backarrow;
+        pending
+    }
 }
 #[derive(Clone, Default)]
 pub struct Listener(pub Rc<RefCell<Events>>);
@@ -25,9 +34,74 @@ impl EventListener for Listener {
             Event::Title(t) => out.title = Some(t),
             Event::ResetTitle => out.title = Some(String::new()),
             Event::Bell => out.bell = true,
-            Event::PtyWrite(s) if out.reply.len() + s.len() <= 65536 => out.reply.push_str(&s),
+            Event::PtyWrite(s) if out.reply.len() + s.len() <= 65536 => {
+                // Alacritty reports DECBKM as unknown. Keep its reply ordering and size.
+                let reply = match (s.as_str(), out.backarrow) {
+                    ("\x1b[?67;0$y", true) => "\x1b[?67;1$y",
+                    ("\x1b[?67;0$y", false) => "\x1b[?67;2$y",
+                    _ => &s,
+                };
+                out.reply.push_str(reply);
+            }
             _ => (),
         }
+    }
+}
+
+// Observe only the private mode list after CSI, across arbitrary PTY chunks.
+// The screen already separates escape sequences and filters string payloads.
+#[derive(Default)]
+enum BackarrowSequence {
+    #[default]
+    Idle,
+    Csi,
+    Private {
+        param: u16,
+        found: bool,
+        count: u8,
+    },
+}
+impl BackarrowSequence {
+    fn consume(&mut self, bytes: &[u8]) -> Option<bool> {
+        for &byte in bytes {
+            match (&mut *self, byte) {
+                (Self::Idle, _) => break,
+                (_, 0..=23 | 25 | 28..=31 | 127) => continue,
+                (Self::Csi, b'?') => {
+                    *self = Self::Private {
+                        param: 0,
+                        found: false,
+                        count: 1,
+                    };
+                }
+                (Self::Private { param, .. }, b'0'..=b'9') => {
+                    *param = param
+                        .saturating_mul(10)
+                        .saturating_add(u16::from(byte - b'0'));
+                }
+                (
+                    Self::Private {
+                        param,
+                        found,
+                        count,
+                    },
+                    b';',
+                ) if *count < 32 => {
+                    *found |= *param == 67;
+                    *param = 0;
+                    *count += 1;
+                }
+                (Self::Private { param, found, .. }, b'h' | b'l') if *found || *param == 67 => {
+                    *self = Self::Idle;
+                    return Some(byte == b'h');
+                }
+                _ => {
+                    *self = Self::Idle;
+                    break;
+                }
+            }
+        }
+        None
     }
 }
 pub struct Screen {
@@ -36,6 +110,7 @@ pub struct Screen {
     pub term: Term<Listener>,
     pub events: Listener,
     parser: Processor,
+    backarrow_sequence: BackarrowSequence,
     escape: bool,
     control: Option<u8>,
     data: Vec<u8>,
@@ -98,6 +173,7 @@ impl Screen {
             links: Links::default(),
             events,
             parser: Processor::new(),
+            backarrow_sequence: BackarrowSequence::Idle,
             escape: false,
             control: None,
             data: vec![],
@@ -128,6 +204,17 @@ impl Screen {
             self.parser.advance(&mut self.term, b"\x07");
         }
     }
+    pub fn backarrow(&self) -> bool {
+        self.events.0.borrow().backarrow
+    }
+
+    fn advance(&mut self, bytes: &[u8]) {
+        if let Some(enabled) = self.backarrow_sequence.consume(bytes) {
+            self.events.0.borrow_mut().backarrow = enabled;
+        }
+        self.parser.advance(&mut self.term, bytes);
+    }
+
     // Do not expose an unterminated string to vte's growable OSC buffer.
     pub fn feed(&mut self, bytes: &[u8]) {
         let mut start = 0;
@@ -166,15 +253,21 @@ impl Screen {
                 } else if b == 27 {
                     self.escape = true
                 } else {
+                    match b {
+                        b'[' => self.backarrow_sequence = BackarrowSequence::Csi,
+                        b'c' => self.events.0.borrow_mut().backarrow = false,
+                        _ => (),
+                    }
                     self.parser.advance(&mut self.term, &[27, b]);
                 }
             } else if b == 27 {
-                self.parser.advance(&mut self.term, &bytes[start..i]);
+                self.advance(&bytes[start..i]);
+                self.backarrow_sequence = BackarrowSequence::Idle;
                 self.escape = true;
                 start = i + 1;
             }
         }
-        self.parser.advance(&mut self.term, &bytes[start..]);
+        self.advance(&bytes[start..]);
         self.control_high = self.control_high.max(self.data.len());
         self.parser.stop_sync(&mut self.term);
         if self.term.selection.is_none() {
@@ -182,6 +275,62 @@ impl Screen {
         }
     }
 }
+#[test]
+fn vt_keyboard_modes_are_local_and_reported_in_order() {
+    use alacritty_terminal::term::TermMode;
+    let mut first = Screen::new(Size(80, 10), 0, String::new());
+    let second = Screen::new(Size(80, 10), 0, String::new());
+    let bytes = b"\x1b[?67$p\x1b[?1;067;2004h\x1b[20h\x1b[?67$p\x1b[20$p";
+    for split in 0..=bytes.len() {
+        first.feed(&bytes[..split]);
+        first.feed(&bytes[split..]);
+        let events = first.events.0.borrow_mut().take();
+        assert_eq!(events.reply, "\x1b[?67;2$y\x1b[?67;1$y\x1b[20;1$y");
+        assert!(first.backarrow());
+        assert!(first.term.mode().contains(
+            TermMode::APP_CURSOR | TermMode::BRACKETED_PASTE | TermMode::LINE_FEED_NEW_LINE
+        ));
+        assert!(!second.backarrow());
+        assert!(!second.term.mode().contains(TermMode::LINE_FEED_NEW_LINE));
+        first.feed(b"\x1b[?67;1l\x1b[20l");
+        assert!(!first.backarrow());
+        assert!(
+            !first
+                .term
+                .mode()
+                .intersects(TermMode::APP_CURSOR | TermMode::LINE_FEED_NEW_LINE)
+        );
+    }
+    first.feed(b"\x1b[?67h\x1b[20h\x1bc");
+    assert!(!first.backarrow());
+    assert!(!first.term.mode().contains(TermMode::LINE_FEED_NEW_LINE));
+}
+
+#[test]
+fn vt_keyboard_modes_ignore_incomplete_or_unrelated_sequences() {
+    let mut s = Screen::new(Size(80, 10), 0, String::new());
+    for bytes in [
+        b"\x1b[67h".as_slice(),
+        b"\x1b[?167h",
+        b"\x1b[?67:1h",
+        b"\x1b[?67\x18h",
+        b"\x1b[?67\x1ah",
+        b"\x1b[?67\x1b[1h",
+        b"\x1b[?67m",
+        b"\x1b]2;\x1b[?67h\x07",
+        b"\x1bP\x1b[?67h\x1b\\",
+    ] {
+        s.feed(bytes);
+        assert!(!s.backarrow(), "{bytes:?}");
+    }
+    s.feed(b"\x1b[?");
+    s.feed(&[b'9'; 8192]);
+    s.feed(b"h");
+    assert!(!s.backarrow());
+    s.feed(b"\x1b[?67h");
+    assert!(s.backarrow());
+}
+
 #[test]
 fn wraps_and_limits() {
     use alacritty_terminal::index::{Column, Line};

@@ -914,7 +914,7 @@ impl App {
                 return;
             }
         }
-        let data = input::encode(k, text, self.mods, mode);
+        let data = input::encode_key(k, text, self.mods, mode, self.active().screen.backarrow());
         if self.bench && k == "x" {
             self.start_timing(false)
         }
@@ -977,7 +977,7 @@ impl App {
                         .term
                         .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
                 }
-                let mut ev = std::mem::take(&mut *t.screen.events.0.borrow_mut());
+                let mut ev = t.screen.events.0.borrow_mut().take();
                 if let Some(run) = &mut self.soak {
                     run.unexpected |= ev.clipboard.is_some();
                 }
@@ -1957,6 +1957,31 @@ mod input_tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn vt_keyboard_modes_reach_the_pty() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        for sequence in [b"".as_slice(), b"\x1b[?67h\x1b[20h", b"\x1b[?67l\x1b[20l"] {
+            for byte in sequence {
+                app.tab().screen.feed(&[*byte]);
+            }
+            for mods in [
+                Mods::empty(),
+                Mods::CONTROL,
+                Mods::ALT,
+                Mods::ALT | Mods::CONTROL,
+            ] {
+                app.mods = mods;
+                app.key("backspace", "");
+                app.key("enter", "\r");
+                app.key("numpadenter", "\r");
+            }
+        }
+        let normal = "\x7f\r\r\x08\r\r\x1b\x7f\x1b\r\x1b\r\x1b\x08\x1b\r\x1b\r";
+        let changed = "\x08\r\n\r\n\x7f\r\n\r\n\x1b\x08\x1b\r\n\x1b\r\n\x1b\x7f\x1b\r\n\x1b\r\n";
+        received(&dir, format!("{normal}{changed}{normal}").as_bytes());
     }
 
     #[test]

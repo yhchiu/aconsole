@@ -195,6 +195,7 @@ printf '%s%sZ\n%s\nB\n' "$row" "$row" "$row"
 
 ### KEY-01、FIND-01　快捷鍵與搜尋
 
+- **VT 鍵盤模式**。用兩個分頁，各自啟動 raw PTY 接收器。只在第一頁開啟 DECBKM 和 LNM，檢查 Backspace、Ctrl+Backspace、Enter 和數字鍵盤 Enter 依序送出 `08 7F 0D 0A 0D 0A`，另一頁維持 `7F 08 0D 0D`。加 Alt 只在每個結果前加一次 ESC。查詢兩項模式時，已設定回報 1、未設定回報 2。分別解除及完整重設，核對狀態及按鍵。另測逐位元組輸入、多參數、取消和字串內的偽序列。
 - **傳統控制碼**。依[盤點矩陣](../20261222_control_keys/map.md)逐鍵核對英文字母、數字、標點和空白，交叉測試 Ctrl、Shift、Alt，並確認 Alt 前綴不會漏送或重複。驗證 Ctrl+Backspace 和 Backspace 分別為 `08` 和 `7F`。在德文、法文和俄文配置確認控制碼跟隨字元，AltGr 及非 ASCII 文字保持原樣。
 - **優先順序**。一般模式以 Ctrl+Shift+2 複製 ANSI，再用 Ctrl+Shift+F12 切換直通，確認同一鍵在美式配置只送出一個 NUL。退出後複製恢復。以自訂 Ctrl+3 重測攔截和直通。開關 Num Lock，交叉測試一般和應用程式數字鍵盤的數字、導覽、運算鍵及 Enter。
 - **Ctrl+/**。在原始模式的 PTY 接收器連按兩次 `Ctrl+/`，放開 Ctrl 再輸入 `/` 和 `?`，應只收到 `1F 1F 2F 3F`。在 Codex CLI 已開始的對話中執行 `/side`，按 `Ctrl+/` 應切回主對話，再按一次應回到側對話。兩邊的草稿都不應多出 `/`。

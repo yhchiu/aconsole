@@ -60,7 +60,7 @@ fn control_byte(key: &str, text: &str) -> Option<u8> {
     })
 }
 
-pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
+pub fn encode_key(k: &str, text: &str, m: Mods, mode: TermMode, backarrow: bool) -> String {
     let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
     // Screen and tmux expect literal digits after their prefixes. Less
     // needs a normal Return when terminfo has no keypad Enter (kent).
@@ -132,8 +132,9 @@ pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
         "escape" => "\x1b",
         "tab" if m.shift_key() => "\x1b[Z",
         "tab" => "\t",
+        "enter" | "numpadenter" if mode.contains(TermMode::LINE_FEED_NEW_LINE) => "\r\n",
         "enter" | "numpadenter" => "\r",
-        "backspace" if m.control_key() => "\x08",
+        "backspace" if m.control_key() != backarrow => "\x08",
         "backspace" => "\x7f",
         _ => text,
     };
@@ -149,6 +150,11 @@ pub fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
     }
     out
 }
+#[cfg(test)]
+fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
+    encode_key(k, text, m, mode, false)
+}
+
 #[test]
 fn modes() {
     assert_eq!(

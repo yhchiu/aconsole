@@ -32,7 +32,7 @@ fn exercise(mut cmd: CommandBuilder, quit: &[u8], check_resize: impl Fn(&Screen)
         if session.output.consume(65536, |b| screen.feed(b)) {
             last_output = Instant::now();
         }
-        let events = std::mem::take(&mut *screen.events.0.borrow_mut());
+        let events = screen.events.0.borrow_mut().take();
         if !events.reply.is_empty() {
             assert!(session.input.push(events.reply.as_bytes()))
         }
