@@ -975,8 +975,11 @@ impl App {
 
     fn scale(&mut self, dpi: f32) {
         self.dpi = dpi;
+        self.cell = self.fonts.metrics(&self.c.font, dpi);
+        self.invalidate_text();
+    }
+    fn invalidate_text(&mut self) {
         self.fonts.clear();
-        self.cell = metrics(&self.c.font, dpi);
         self.pending.get_or_insert(self.extent);
         self.dirty = true;
     }
@@ -1581,7 +1584,9 @@ impl ApplicationHandler<()> for App {
             self.remember();
             return;
         }
-        if let Some(m) = el.primary_monitor() {
+        if let Some(m) = el.primary_monitor()
+            && self.dpi != m.scale_factor() as f32
+        {
             self.scale(m.scale_factor() as f32)
         }
         let (_, _, w, h) = self.margins();
@@ -1595,7 +1600,9 @@ impl ApplicationHandler<()> for App {
         let w = Arc::new(el.create_window(attrs).expect("window"));
         w.set_ime_allowed(true);
         self.restore(&w, ext);
-        self.scale(w.scale_factor() as f32);
+        if self.dpi != w.scale_factor() as f32 {
+            self.scale(w.scale_factor() as f32);
+        }
         self.pending = Some(w.inner_size());
         self.window = Some(w);
         if !self.frame.maximized {
@@ -1809,6 +1816,8 @@ impl App {
     ) -> Self {
         let size = Size(c.window.initial_columns, c.window.initial_rows);
         let tabs = vec![first];
+        let mut fonts = Fonts::default();
+        let cell = fonts.metrics(&c.font, 1.);
         Self {
             editor: None,
             #[cfg(target_os = "linux")]
@@ -1869,9 +1878,9 @@ impl App {
             mods: Mods::empty(),
             preedit: String::new(),
             base: c.font.size,
-            fonts: Fonts::default(),
+            fonts,
             dpi: 1.,
-            cell: metrics(&c.font, 1.),
+            cell,
             c,
             lang,
             path,

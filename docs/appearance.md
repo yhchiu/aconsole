@@ -52,11 +52,14 @@ aconsole uses its built-in **JetBrains Mono NL** Regular and Bold by default, wi
 family = "DejaVu Sans Mono"
 fallback = ["Noto Sans CJK TC", "Noto Sans TC"]
 size = 12.0
+letter_spacing = 0
 line_height = 1.0
 ligatures = false
 ~~~
 
 - Remove `font.family` to go back to the built-in font. If you set only `fallback`, English text keeps the built-in font.
+- The regular face determines the column width and row height. At 100% scale, the built-in font uses 10 × 22 px at 12 pt and 11 × 26 px at 14 pt. A full-width character occupies two columns.
+- `letter_spacing` adds an integer number of logical pixels per column, from -4 to 8. Try `1` for more space or `-1` for less. Tight spacing can clip strokes. `line_height` multiplies the font's row height. Both settings update the grid in open tabs.
 - With the interface in Traditional Chinese, Han characters, Bopomofo, and full-width punctuation prefer Microsoft JhengHei, Noto Sans CJK TC, or Noto Sans TC automatically. In other languages, set `fallback` if system substitution picks a font you do not want. On Debian, install `fonts-noto-cjk`.
 - The built-in NL edition has no programming ligatures. To use them, choose a font that has them and turn on `font.ligatures`. Only some symbol pairs are supported at present.
 

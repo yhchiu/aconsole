@@ -863,7 +863,7 @@ fn active_tab_and_hover_share_a_continuous_terminal_edge() {
         app.c.tabs.position = side.into();
         for scale in [1, 2] {
             app.dpi = scale as f32;
-            app.cell = metrics(&app.c.font, app.dpi);
+            app.cell = app.fonts.metrics(&app.c.font, app.dpi);
             app.fonts.clear();
             let bar = app.bar();
             let Rect(x, y, w, h) = bar.slots[0].1;

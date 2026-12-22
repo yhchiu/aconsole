@@ -2,6 +2,7 @@ use aconsole::config::{self, Font};
 use aconsole::lang::Lang;
 use cosmic_text::{Buffer, Color, FontSystem, Metrics, SwashCache};
 use std::collections::HashMap;
+use unicode_segmentation::UnicodeSegmentation;
 
 mod fonts;
 pub(crate) use fonts::DEFAULT_FAMILY;
@@ -139,12 +140,8 @@ pub fn rgb(c: alacritty_terminal::vte::ansi::Color, p: &config::Colors) -> Rgb {
         _ => p.foreground,
     }
 }
-pub fn metrics(f: &Font, dpi: f32) -> (u32, u32) {
-    let px = (f.size * dpi * 4. / 3.).clamp(5., 160.);
-    (
-        (px * 0.61).ceil() as u32,
-        (px * 1.25 * f.line_height).clamp(5., 400.).ceil() as u32,
-    )
+fn font_px(f: &Font, dpi: f32) -> f32 {
+    (f.size * dpi * 4. / 3.).clamp(5., 160.)
 }
 type Mask = Vec<(i32, i32, u8)>;
 #[derive(Default)]
@@ -349,15 +346,16 @@ impl Canvas<'_> {
     pub fn grid(&mut self, x: u32, y: u32, h: u32, s: &str, c: Rgb) {
         let y = y + h.saturating_sub(self.ch) / 2;
         let mut col = 0;
-        let mut buf = [0u8; 4];
-        for ch in s.chars() {
-            let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0) as u32;
-            self.text(x + col * self.cw, y, ch.encode_utf8(&mut buf), c);
-            col += w;
+        for cluster in s.graphemes(true) {
+            self.text(x + col * self.cw, y, cluster, c);
+            col += cells(cluster);
         }
     }
     /// Draw text vertically centered in a row of height `h`.
     pub fn label(&mut self, x: u32, y: u32, h: u32, s: &str, c: Rgb) {
+        if self.font.letter_spacing != 0 {
+            return self.grid(x, y, h, s, c);
+        }
         self.text(x, y + h.saturating_sub(self.ch) / 2, s, c)
     }
     pub fn text(&mut self, x: u32, y: u32, s: &str, c: Rgb) {
@@ -370,7 +368,7 @@ impl Canvas<'_> {
         let key = (s.chars().take(256).collect::<String>(), bold);
         if !self.fonts.cache.contains_key(&key) {
             let fs = self.fonts.system();
-            let size = (self.font.size * self.dpi * 4. / 3.).clamp(5., 160.);
+            let size = font_px(self.font, self.dpi);
             let mut b = Buffer::new(fs, Metrics::new(size, self.ch as f32));
             b.set_size(fs, Some(self.width as f32), Some(self.ch as f32));
             fonts::shape(fs, &mut b, self.font, self.lang, &key.0, bold);
@@ -381,9 +379,21 @@ impl Canvas<'_> {
                 Color::rgb(255, 255, 255),
                 |x, y, _, _, v| dots.push((x, y, v.a())),
             );
-            // Rounding can push bold ASCII (e.g. '&' at 2×) into the next cell.
-            if key.0.len() == 1 {
-                dots.retain(|&(dx, _, _)| (0..self.cw as i32).contains(&dx));
+            // Confine a terminal cluster or a two-column ligature to its cells.
+            // A narrower grid must not paint over the next cell's background.
+            if let cols @ 1..=2 = cells(&key.0) {
+                let width = (cols * self.cw) as i32;
+                let offset = if self.font.letter_spacing != 0 {
+                    b.layout_runs()
+                        .next()
+                        .map_or(0, |run| (width - run.line_w.round() as i32) / 2)
+                } else {
+                    0
+                };
+                dots.retain_mut(|(dx, _, _)| {
+                    *dx += offset;
+                    (0..width).contains(dx)
+                });
             }
             let bytes = dots.capacity() * size_of::<(i32, i32, u8)>() + key.0.capacity() + 96;
             if self.fonts.used + bytes > 64 << 20 || self.fonts.cache.len() >= 8192 {
@@ -455,7 +465,8 @@ fn ellipsis_fits_cell_width() {
 #[test]
 fn scale() {
     let f = aconsole::config::Config::safe().font;
-    assert!(metrics(&f, 2.).0 > metrics(&f, 1.).0);
+    let mut fonts = Fonts::default();
+    assert!(fonts.metrics(&f, 2.).0 > fonts.metrics(&f, 1.).0);
 }
 #[test]
 fn truecolor() {

@@ -70,7 +70,16 @@ model!(Window {
     initial_rows: usize
 });
 model!(Font {
-family:Option<String>,size:f32,line_height:f32,ligatures:bool,fallback:Vec<String>});
+    family: Option<String>,
+    size: f32,
+    letter_spacing: i32,
+    line_height: f32,
+    ligatures: bool,
+    fallback: Vec<String>
+});
+impl Font {
+    pub const LETTER_SPACING: std::ops::RangeInclusive<i32> = -4..=8;
+}
 model!(Tabs {
     position: String,
     min_width: u32,
@@ -421,6 +430,10 @@ impl Config {
                 && c.font.line_height.is_finite(),
             "font.size / line_height"
         );
+        require!(
+            Font::LETTER_SPACING.contains(&c.font.letter_spacing),
+            "font.letter_spacing"
+        );
         require!(c.scrolling.wheel_lines > 0, "scrolling.wheel_lines");
         require!(
             c.clipboard.large_paste_threshold > 0,
@@ -625,6 +638,23 @@ fn inner_window_border_defaults_and_overrides() {
 fn font_size_defaults_to_twelve_points_unless_configured() {
     assert_eq!(Config::parse("").unwrap().font.size, 12.0);
     assert_eq!(Config::parse("[font]\nsize=14.0").unwrap().font.size, 14.0);
+}
+#[test]
+fn letter_spacing_is_an_optional_bounded_integer() {
+    assert_eq!(
+        Config::parse("[font]\nsize=14")
+            .unwrap()
+            .font
+            .letter_spacing,
+        0
+    );
+    for n in [-4, -1, 0, 1, 8] {
+        let c = Config::parse(&format!("[font]\nletter_spacing={n}")).unwrap();
+        assert_eq!(c.font.letter_spacing, n);
+    }
+    for bad in ["-5", "9", "0.25", "'1'", "false"] {
+        assert!(Config::parse(&format!("[font]\nletter_spacing={bad}")).is_err());
+    }
 }
 #[test]
 fn validate() {

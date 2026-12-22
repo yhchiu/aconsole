@@ -134,8 +134,8 @@ impl ApplicationHandler for Footprint {
         c.window.initial_columns = 120;
         c.window.initial_rows = 40;
         c.font.size = if self.mode == "font" { 12.0 } else { 14.0 };
-        let (cw, ch) = metrics(&c.font, 1.);
         let mut fonts = Fonts::default();
+        let (cw, ch) = fonts.metrics(&c.font, 1.);
         Canvas {
             buf: g.frame_mut(),
             bgra: false,

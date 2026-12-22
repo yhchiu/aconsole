@@ -52,11 +52,14 @@ selection = [0, 72, 160]
 family = "DejaVu Sans Mono"
 fallback = ["Noto Sans CJK TC", "Noto Sans TC"]
 size = 12.0
+letter_spacing = 0
 line_height = 1.0
 ligatures = false
 ~~~
 
 - 移除 `font.family` 即可恢復內建字型。只設定 `fallback` 時，英文仍使用內建字型。
+- 格寬和行高取自一般字重的字型。100% 縮放時，內建字型 12 點為 10 × 22 px，14 點為 11 × 26 px。每個全形字佔兩格。
+- `letter_spacing` 可為每格增減 -4 到 8 個邏輯像素，只接受整數。可先試 `1` 放寬或 `-1` 縮緊，過窄可能裁掉筆畫。`line_height` 是字型行高的倍率。套用後，已開啟的分頁會一併調整欄列。
 - 介面為繁體中文時，漢字、注音與全形標點會自動優先使用 Microsoft JhengHei、Noto Sans CJK TC 或 Noto Sans TC。Debian 可安裝 `fonts-noto-cjk`。
 - 內建的 NL 版不含程式碼連字。要使用連字，請選用支援的字型並開啟 `font.ligatures`。目前只支援部分符號組合。
 

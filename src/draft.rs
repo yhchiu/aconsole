@@ -179,6 +179,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn spacing_edit_and_reset_preserve_existing_font_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("font.toml");
+        let old = "[font]\nsize = 14 # keep\n";
+        std::fs::write(&file, old).unwrap();
+        let key = &["font", "letter_spacing"];
+        let mut draft = Draft::open(&file).unwrap();
+        assert_eq!(draft.get(key).unwrap().as_integer(), Some(0));
+        draft.edit(key, Some((-1).into())).unwrap();
+        assert_eq!(draft.save().unwrap().font.letter_spacing, -1);
+        let mut draft = Draft::open(&file).unwrap();
+        assert_eq!(draft.validate().unwrap().font.letter_spacing, -1);
+        draft.edit(key, None).unwrap();
+        assert_eq!(draft.save().unwrap().font.letter_spacing, 0);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), old);
+    }
+
+    #[test]
     fn new_files_keep_the_bar_close_button_hidden_after_an_unrelated_edit() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("new.toml");

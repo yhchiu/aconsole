@@ -109,6 +109,11 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         &[
             ("font.family", "Font family", "字型名稱"),
             ("font.size", "Size in points", "字級（點）"),
+            (
+                "font.letter_spacing",
+                "Letter spacing (logical px)",
+                "字距（邏輯像素）",
+            ),
             ("font.line_height", "Line height", "行高倍數"),
             ("font.ligatures", "Ligatures", "連字"),
             ("font.fallback", "Fallback fonts in order", "遞補字型順序"),
@@ -883,6 +888,11 @@ impl Form {
                         value = f.into();
                         edited
                     }
+                    Value::Integer(n) if name == "font.letter_spacing" => ui
+                        .add(egui::DragValue::new(n)
+                            .range(config::Font::LETTER_SPACING)
+                            .clamp_existing_to_range(false))
+                        .changed(),
                     Value::Integer(n) if name == "tabs.min_width" => ui
                         .add(egui::DragValue::new(n)
                             .range(config::Tabs::WIDTH_CELLS)

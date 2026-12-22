@@ -184,9 +184,14 @@ impl App {
             &c.ui.language,
             &sys_locale::get_locale().unwrap_or_default(),
         );
+        let remeasure = self.c.font != c.font || zoom != c.font.size;
         self.base = c.font.size;
         self.c = c;
-        self.scale(self.dpi);
+        if remeasure {
+            self.scale(self.dpi);
+        } else {
+            self.invalidate_text();
+        }
         self.offset = 0;
         if hide || horizontal_resize {
             self.reveal_tab();
@@ -225,6 +230,27 @@ impl App {
         if let Ok(w) = Watch::new(&self.path, &self.c, self.wake.clone()) {
             self.watch = Some(w)
         }
+    }
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn spacing_reload_resizes_the_same_session_and_invalidates_masks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");
+    let id = app.active().id;
+    let (_, _, w, h) = app.margins();
+    app.extent = PhysicalSize::new(w + 800, h + 24 * 22);
+    let mut config = app.c.clone();
+    for (spacing, width, columns) in [(1, 11, 72), (-2, 8, 100), (0, 10, 80)] {
+        let evictions = app.fonts.evictions;
+        config.font.letter_spacing = spacing;
+        assert!(app.apply_config(config.clone()));
+        assert_eq!(app.cell, (width, 22));
+        assert!(app.fonts.evictions > evictions);
+        app.resize();
+        assert_eq!(app.size, Size(columns, 24));
+        assert_eq!(app.active().id, id);
+        assert!(!app.apply_config(config.clone()));
     }
 }
 #[cfg(all(test, target_os = "linux"))]

@@ -102,6 +102,41 @@ pub(super) fn shape(
 }
 
 impl Fonts {
+    /// Resolve the same regular ASCII face as shaping. Wide glyphs and bold
+    /// variants share this grid, even when they come from another font.
+    fn measure(&mut self, font: &Font, px: f32) -> Option<(f32, f32)> {
+        let fs = self.system();
+        let attrs = attributes(fs, font, Lang(false), "0", Weight::NORMAL);
+        let id = fs.db().query(&fontdb::Query {
+            families: &[attrs.family],
+            ..Default::default()
+        })?;
+        let face = fs.get_font(id)?;
+        let face = face.rustybuzz();
+        let em = face.units_per_em() as f32;
+        let advance = face.glyph_hor_advance(face.glyph_index('0')?)?;
+        let width = (f32::from(advance) * px / em).round();
+        // Reserve whole pixels on each side of the baseline independently.
+        let ascent = (f32::from(face.ascender()) * px / em).ceil();
+        let descent = (-f32::from(face.descender()) * px / em).ceil();
+        let gap = (f32::from(face.line_gap()) * px / em).round();
+        let height = ascent + descent + gap;
+        (width > 0. && height > 0.).then_some((width, height))
+    }
+
+    pub fn metrics(&mut self, font: &Font, dpi: f32) -> (u32, u32) {
+        let px = super::font_px(font, dpi);
+        let (width, height) = self.measure(font, px).unwrap_or_else(|| {
+            // Keep the original sizing rule for faces without usable metrics.
+            ((px * 0.61).ceil(), px * 1.25)
+        });
+        let extra = (font.letter_spacing as f32 * dpi).round();
+        (
+            (width + extra).clamp(2., 400.) as u32,
+            (height * font.line_height).clamp(5., 400.).ceil() as u32,
+        )
+    }
+
     pub(super) fn system(&mut self) -> &mut FontSystem {
         self.system.get_or_insert_with(|| {
             // Insert the embedded faces first so they win ties with installed copies.
@@ -135,7 +170,7 @@ impl Fonts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{Canvas, metrics};
+    use crate::draw::Canvas;
     use aconsole::config::Config;
     use cosmic_text::Metrics;
 
@@ -151,6 +186,53 @@ mod tests {
                 assert!(std::ptr::eq(fs.get_font(g.font_id).unwrap().data(), bytes));
             }
         }
+    }
+
+    #[test]
+    fn embedded_grid_matches_measured_advances_and_baselines() {
+        let mut fonts = Fonts {
+            system: Some(font_system(embedded_fonts())),
+            ..Default::default()
+        };
+        let mut font = Config::safe().font;
+        for (size, expected) in [
+            (10., (8, 18)),
+            (11., (9, 20)),
+            (12., (10, 22)),
+            (13., (10, 24)),
+            (14., (11, 26)),
+            (15., (12, 27)),
+            (16., (13, 29)),
+        ] {
+            font.size = size;
+            assert_eq!(fonts.metrics(&font, 1.), expected, "{size}pt");
+        }
+        font.family = Some("Missing".into());
+        font.fallback = vec![DEFAULT_FAMILY.into()];
+        font.size = 12.;
+        font.letter_spacing = -1;
+        assert_eq!(fonts.metrics(&font, 1.), (9, 22));
+        assert_eq!(fonts.metrics(&font, 2.), (17, 43));
+        font.letter_spacing = 2;
+        font.line_height = 1.5;
+        assert_eq!(fonts.metrics(&font, 1.25), (15, 41));
+        font.size = 1.;
+        font.letter_spacing = -4;
+        assert_eq!(fonts.metrics(&font, 1.).0, 2);
+    }
+
+    #[test]
+    fn unusable_face_keeps_legacy_dimensions_and_spacing_controls() {
+        let mut fonts = Fonts {
+            system: Some(font_system(fontdb::Database::new())),
+            ..Default::default()
+        };
+        let mut font = Config::safe().font;
+        font.size = 14.;
+        assert_eq!(fonts.metrics(&font, 1.), (12, 24));
+        font.letter_spacing = 1;
+        font.line_height = 1.5;
+        assert_eq!(fonts.metrics(&font, 1.), (13, 35));
     }
 
     #[test]
@@ -236,6 +318,54 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    #[ignore = "requires fonts-noto-cjk, installed in the Debian desktop checks"]
+    fn a_narrower_latin_face_controls_the_grid_only_when_selected() {
+        let mut fonts = Fonts::default();
+        let mut font = Config::safe().font;
+        font.fallback = vec!["Noto Sans Mono CJK TC".into()];
+        assert_eq!(fonts.metrics(&font, 1.), (10, 22));
+        font.family = Some("Missing".into());
+        let narrow = fonts.metrics(&font, 1.);
+        assert_eq!(narrow.0, 8);
+        font.family = font.fallback.pop();
+        assert_eq!(fonts.metrics(&font, 1.), narrow);
+    }
+
+    #[test]
+    fn tight_spacing_contains_marks_and_pairs_within_their_columns() {
+        let mut fonts = Fonts {
+            system: Some(font_system(embedded_fonts())),
+            ..Default::default()
+        };
+        let mut font = Config::safe().font;
+        font.letter_spacing = -4;
+        let (cw, ch) = fonts.metrics(&font, 1.);
+        for (s, cols) in [("W", 1), ("e\u{301}", 1), ("=>", 2), ("中", 2)] {
+            let mut pixels = vec![0; (cw * 4 * ch * 4) as usize];
+            let mut canvas = Canvas {
+                buf: &mut pixels,
+                bgra: false,
+                width: cw * 4,
+                height: ch,
+                cw,
+                ch,
+                dpi: 1.,
+                fonts: &mut fonts,
+                font: &font,
+                lang: Lang(false),
+            };
+            canvas.run(cw, 0, s, [255; 3], true);
+            let dots = &canvas.fonts.cache[&(s.into(), true)];
+            assert!(!dots.is_empty());
+            assert!(
+                dots.iter()
+                    .all(|&(x, _, _)| (0..(cols * cw) as i32).contains(&x))
+            );
+        }
+    }
+
+    #[test]
     fn regular_and_bold_ascii_stay_in_their_columns() {
         let font = Config::safe().font;
         let mut fonts = Fonts {
@@ -243,7 +373,7 @@ mod tests {
             ..Default::default()
         };
         for dpi in [1., 1.25, 1.5, 2.] {
-            let (cw, ch) = metrics(&font, dpi);
+            let (cw, ch) = fonts.metrics(&font, dpi);
             fonts.clear();
             let mut pixels = vec![0; (cw * 3 * ch * 4) as usize];
             let mut canvas = Canvas {
