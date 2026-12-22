@@ -65,6 +65,7 @@ use winit::{
     dpi::PhysicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::Key,
     window::{Window, WindowId},
 };
 struct Tab {
@@ -771,9 +772,10 @@ impl App {
                 event,
                 is_synthetic: false,
                 ..
-            } if event.state.is_pressed() && self.preedit.is_empty() => self.key(
+            } if event.state.is_pressed() && self.preedit.is_empty() => self.key_event(
                 &input::name(event.physical_key),
                 event.text.as_deref().unwrap_or(""),
+                &event.logical_key,
             ),
             WindowEvent::CursorMoved { position, .. } => {
                 self.move_pointer((position.x as u32, position.y as u32))
@@ -832,7 +834,18 @@ impl App {
             self.timing = Some((Instant::now(), menu));
         }
     }
-    fn key(&mut self, k: &str, text: &str) {
+    fn terminal_shortcut(&self, k: &str, mode: TermMode) -> Option<&str> {
+        let action = self.c.bindings.get(&input::chord(k, self.mods))?;
+        if self.active().pass && action != "toggle_passthrough" {
+            return None;
+        }
+        // Full-screen programs have no history, so they keep their own paging keys.
+        if mode.contains(TermMode::ALT_SCREEN) && action.starts_with("scroll_") {
+            return None;
+        }
+        Some(action)
+    }
+    fn key_event(&mut self, k: &str, text: &str, logical: &Key) {
         self.dirty |= !self.cursor_on;
         self.cursor_on = true;
         self.blink = Instant::now() + Duration::from_millis(550);
@@ -887,11 +900,7 @@ impl App {
             return;
         }
         let mode = *self.active().screen.term.mode();
-        if let Some(a) = self.c.bindings.get(&input::chord(k, self.mods)).cloned()
-            && (!self.active().pass || a == "toggle_passthrough")
-            // Full-screen programs have no history, so they keep their own paging keys.
-            && !(a.starts_with("scroll_") && mode.contains(TermMode::ALT_SCREEN))
-        {
+        if let Some(a) = self.terminal_shortcut(k, mode).map(str::to_owned) {
             if self.bench && a == "show_menu" {
                 self.start_timing(true)
             }
@@ -914,7 +923,14 @@ impl App {
                 return;
             }
         }
-        let data = input::encode_key(k, text, self.mods, mode, self.active().screen.backarrow());
+        let data = input::encode_key(
+            k,
+            text,
+            self.mods,
+            mode,
+            self.active().screen.backarrow(),
+            logical,
+        );
         if self.bench && k == "x" {
             self.start_timing(false)
         }
@@ -1845,6 +1861,13 @@ mod session_tests;
 
 #[cfg(test)]
 impl App {
+    fn key(&mut self, k: &str, text: &str) {
+        self.key_event(
+            k,
+            text,
+            &Key::Unidentified(winit::keyboard::NativeKey::Unidentified),
+        );
+    }
     fn fixture(path: PathBuf, script: &str) -> Self {
         let mut c = Config::safe();
         c.window.initial_columns = 80;
@@ -1982,6 +2005,58 @@ mod input_tests {
         let normal = "\x7f\r\r\x08\r\r\x1b\x7f\x1b\r\x1b\r\x1b\x08\x1b\r\x1b\r";
         let changed = "\x08\r\n\r\n\x7f\r\n\r\n\x1b\x08\x1b\r\n\x1b\r\n\x1b\x7f\x1b\r\n\x1b\r\n";
         received(&dir, format!("{normal}{changed}{normal}").as_bytes());
+    }
+
+    #[test]
+    fn every_default_shortcut_respects_passthrough_and_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        for (chord, action) in Config::parse("").unwrap().bindings {
+            let mut parts = chord.split('+');
+            let key = parts.next_back().unwrap();
+            app.mods = Mods::empty();
+            for part in parts {
+                app.mods |= match part {
+                    "ctrl" => Mods::CONTROL,
+                    "shift" => Mods::SHIFT,
+                    "alt" => Mods::ALT,
+                    _ => panic!("unknown modifier {part}"),
+                };
+            }
+            for mode in [TermMode::empty(), TermMode::ALT_SCREEN] {
+                app.tab().pass = false;
+                let scroll = matches!(
+                    action.as_str(),
+                    "scroll_page_up" | "scroll_page_down" | "scroll_to_top" | "scroll_to_bottom"
+                );
+                let expected = (mode.is_empty() || !scroll).then_some(action.as_str());
+                assert_eq!(app.terminal_shortcut(key, mode), expected, "{chord}");
+                app.tab().pass = true;
+                let expected = (action == "toggle_passthrough").then_some(action.as_str());
+                assert_eq!(app.terminal_shortcut(key, mode), expected, "{chord}");
+            }
+        }
+    }
+
+    #[test]
+    fn keypad_navigation_and_ime_use_the_terminal_after_shortcuts() {
+        use winit::keyboard::NamedKey;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b[?1h\x1b=");
+        app.mods = Mods::CONTROL;
+        app.key("pageup", ""); // Bound to previous_tab.
+        app.key_event("numpad9", "", &Key::Named(NamedKey::PageUp));
+        app.mods = Mods::empty();
+        app.key_event("numpad2", "", &Key::Named(NamedKey::ArrowDown));
+        app.key_event("f13", "", &Key::Named(NamedKey::F13));
+        app.focus_changed(true);
+        app.dispatch(WindowEvent::Ime(Ime::Enabled));
+        app.dispatch(WindowEvent::Ime(Ime::Preedit("中".into(), None)));
+        app.mods = Mods::CONTROL;
+        app.dispatch(WindowEvent::Ime(Ime::Commit("中/".into())));
+        app.key("slash", "/");
+        received(&dir, "\x1b[5;5~\x1bOB\x1b[25~中/\x1f".as_bytes());
     }
 
     #[test]

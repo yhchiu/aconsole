@@ -1,5 +1,5 @@
 use alacritty_terminal::term::TermMode;
-use winit::keyboard::{ModifiersState as Mods, PhysicalKey};
+use winit::keyboard::{Key, ModifiersState as Mods, NamedKey, NativeKey, PhysicalKey};
 pub fn name(key: PhysicalKey) -> String {
     let PhysicalKey::Code(code) = key else {
         return String::new();
@@ -60,8 +60,77 @@ fn control_byte(key: &str, text: &str) -> Option<u8> {
     })
 }
 
-pub fn encode_key(k: &str, text: &str, m: Mods, mode: TermMode, backarrow: bool) -> String {
+// Winit resolves Num Lock and Shift for each event. Only use the logical
+// navigation key after local shortcuts have seen the physical key.
+fn keypad_key<'a>(k: &'a str, logical: &Key) -> &'a str {
+    use NamedKey::*;
+    match logical {
+        Key::Named(Insert) => "insert",
+        Key::Named(End) => "end",
+        Key::Named(ArrowDown) => "down",
+        Key::Named(PageDown) => "pagedown",
+        Key::Named(ArrowLeft) => "left",
+        // Winit has no NamedKey for XKB's KP_Begin.
+        Key::Named(Clear) | Key::Unidentified(NativeKey::Xkb(0xff9d)) if k == "numpad5" => "begin",
+        Key::Named(ArrowRight) => "right",
+        Key::Named(Home) => "home",
+        Key::Named(ArrowUp) => "up",
+        Key::Named(PageUp) => "pageup",
+        Key::Named(Delete) => "delete",
+        Key::Character(_) if k == "numpaddecimal" => "decimal",
+        _ => k,
+    }
+}
+
+fn tilde_code(k: &str, logical: &Key) -> Option<u8> {
+    // F13–F24 scan codes can belong to desktop or media keys on Linux.
+    // Only encode them if the layout reports a function key.
+    use NamedKey::*;
+    Some(match logical {
+        Key::Named(F13) => 25,
+        Key::Named(F14) => 26,
+        Key::Named(F15) => 28,
+        Key::Named(F16) => 29,
+        Key::Named(F17) => 31,
+        Key::Named(F18) => 32,
+        Key::Named(F19) => 33,
+        Key::Named(F20) => 34,
+        Key::Named(F21) => 42,
+        Key::Named(F22) => 43,
+        Key::Named(F23) => 44,
+        Key::Named(F24) => 45,
+        _ => match k {
+            "insert" => 2,
+            "delete" => 3,
+            "pageup" => 5,
+            "pagedown" => 6,
+            "f5" => 15,
+            "f6" => 17,
+            "f7" => 18,
+            "f8" => 19,
+            "f9" => 20,
+            "f10" => 21,
+            "f11" => 23,
+            "f12" => 24,
+            _ => return None,
+        },
+    })
+}
+
+pub fn encode_key(
+    k: &str,
+    text: &str,
+    m: Mods,
+    mode: TermMode,
+    backarrow: bool,
+    logical: &Key,
+) -> String {
     let modifier = 1 + m.shift_key() as u8 + 2 * m.alt_key() as u8 + 4 * m.control_key() as u8;
+    let k = if k.starts_with("numpad") {
+        keypad_key(k, logical)
+    } else {
+        k
+    };
     // Screen and tmux expect literal digits after their prefixes. Less
     // needs a normal Return when terminfo has no keypad Enter (kent).
     if mode.contains(TermMode::APP_KEYPAD)
@@ -82,7 +151,7 @@ pub fn encode_key(k: &str, text: &str, m: Mods, mode: TermMode, backarrow: bool)
         };
         return format!("\x1bO{ch}");
     }
-    // With Num Lock off, reuse the navigation keys' modifier and cursor modes.
+    // Fall back to the physical position if the backend supplied no logical key.
     let k = if text.is_empty() {
         match k {
             "numpad0" => "insert",
@@ -101,27 +170,21 @@ pub fn encode_key(k: &str, text: &str, m: Mods, mode: TermMode, backarrow: bool)
         k
     };
     if let Some(i) = [
-        "up", "down", "right", "left", "home", "end", "f1", "f2", "f3", "f4",
+        "up", "down", "right", "left", "home", "end", "begin", "f1", "f2", "f3", "f4",
     ]
     .iter()
     .position(|&s| s == k)
     {
-        let c = b"ABCDHFPQRS"[i] as char;
+        let c = b"ABCDHFEPQRS"[i] as char;
         return if modifier > 1 {
             format!("\x1b[1;{modifier}{c}")
-        } else if i >= 6 || mode.contains(TermMode::APP_CURSOR) {
+        } else if i >= 7 || mode.contains(TermMode::APP_CURSOR) {
             format!("\x1bO{c}")
         } else {
             format!("\x1b[{c}")
         };
     }
-    if let Some(i) = [
-        "insert", "delete", "pageup", "pagedown", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
-    ]
-    .iter()
-    .position(|&s| s == k)
-    {
-        let n = [2, 3, 5, 6, 15, 17, 18, 19, 20, 21, 23, 24][i];
+    if let Some(n) = tilde_code(k, logical) {
         return if modifier == 1 {
             format!("\x1b[{n}~")
         } else {
@@ -152,8 +215,18 @@ pub fn encode_key(k: &str, text: &str, m: Mods, mode: TermMode, backarrow: bool)
 }
 #[cfg(test)]
 fn encode(k: &str, text: &str, m: Mods, mode: TermMode) -> String {
-    encode_key(k, text, m, mode, false)
+    encode_key(
+        k,
+        text,
+        m,
+        mode,
+        false,
+        &Key::Unidentified(NativeKey::Unidentified),
+    )
 }
+
+#[cfg(test)]
+mod special;
 
 #[test]
 fn modes() {
