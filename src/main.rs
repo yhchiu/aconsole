@@ -1673,6 +1673,11 @@ fn main() {
         print!("{}", include_str!("../assets/jetbrains-mono/OFL.txt"));
         return;
     }
+    if std::env::args_os().skip(1).eq(["--version"]) {
+        cli::attach_parent_console();
+        println!("aconsole {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     #[cfg(feature = "perf-probes")]
     if let Ok(mode) = std::env::var("ACONSOLE_PROBE") {
         cli::attach_parent_console();

@@ -67,6 +67,7 @@ git-bash = "Ctrl+Shift+G"
 | `-e 程式 參數…` | 執行指定程式。必須放在最後，其後的內容原樣傳給程式 |
 | `--settings` | 只開啟設定視窗。只能搭配 `--config` |
 | `--font-license` | 顯示內建字型的授權。須單獨使用 |
+| `--version` | 顯示 aconsole 版本。須單獨使用 |
 
 ~~~sh
 aconsole --config ./aconsole.toml --working-directory . --title Demo
