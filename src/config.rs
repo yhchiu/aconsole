@@ -75,6 +75,7 @@ model!(Font {
     letter_spacing: i32,
     line_height: f32,
     ligatures: bool,
+    cjk_locale: String,
     fallback: Vec<String>
 });
 impl Font {
@@ -185,6 +186,7 @@ pub fn defaults() -> &'static Value {
 pub fn choices(name: &str) -> &'static [&'static str] {
     match name {
         "ui.language" => &["auto", "en", "zh-TW"],
+        "font.cjk_locale" => &["auto", "zh-TW", "zh-CN", "ja-JP", "ko-KR"],
         "ui.theme" => scheme::UI_IDS,
         "terminal.theme" => scheme::TERMINAL_IDS,
         "cursor.shape" => &["block", "bar", "underline"],
@@ -399,6 +401,7 @@ impl Config {
             ("ui.theme", &c.ui.theme),
             ("terminal.theme", &c.terminal.theme),
             ("cursor.shape", &c.cursor.shape),
+            ("font.cjk_locale", &c.font.cjk_locale),
             ("tabs.position", &t.position),
             ("tabs.tab_close_button", &t.tab_close_button),
             ("tabs.new_button.position", &t.new_button.position),

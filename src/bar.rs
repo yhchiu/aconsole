@@ -1144,7 +1144,6 @@ fn activity_marks_differ_without_relying_on_color() {
                 dpi: 1.,
                 fonts: &mut fonts,
                 font: &app.c.font,
-                lang: app.lang,
             };
             draw_activity(&mut canvas, 4, 32, activity, &th);
             // The label starts one and a half cells further on.

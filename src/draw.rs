@@ -1,5 +1,4 @@
 use aconsole::config::{self, Font};
-use aconsole::lang::Lang;
 use cosmic_text::{Buffer, Color, FontSystem, Metrics, SwashCache};
 use std::collections::HashMap;
 use unicode_segmentation::UnicodeSegmentation;
@@ -214,7 +213,6 @@ pub struct Canvas<'a> {
     pub dpi: f32,
     pub fonts: &'a mut Fonts,
     pub font: &'a Font,
-    pub lang: Lang,
 }
 impl Canvas<'_> {
     fn channels(&self, [r, g, b]: Rgb) -> Rgb {
@@ -411,7 +409,7 @@ impl Canvas<'_> {
             let size = font_px(self.font, self.dpi);
             let mut b = Buffer::new(fs, Metrics::new(size, self.ch as f32));
             b.set_size(fs, Some(self.width as f32), Some(self.ch as f32));
-            fonts::shape(fs, &mut b, self.font, self.lang, &key.0, bold);
+            fonts::shape(fs, &mut b, self.font, &key.0, bold);
             let mut dots = vec![];
             b.draw(
                 fs,
@@ -577,7 +575,6 @@ fn clipped_fill_preserves_neighbouring_pixels_and_row_stride() {
             ch: 1,
             dpi: 1.0,
             font: &config.font,
-            lang: Lang(false),
             fonts: &mut Fonts::default(),
         };
         canvas.rect(2, 1, u32::MAX, u32::MAX, [1, 2, 3]);
@@ -614,7 +611,6 @@ fn panel_matches_full_shadow_even_at_clipped_corners() {
                     ch: 1,
                     dpi,
                     font: &config.font,
-                    lang: Lang(false),
                     fonts: &mut fonts,
                 };
                 let fill = [17, 61, 110];
@@ -654,7 +650,6 @@ fn dib_and_texture_colors_agree_after_blending() {
             ch: 1,
             dpi: 1.0,
             font: &config.font,
-            lang: Lang(false),
             fonts: &mut fonts,
         };
         canvas.rect(0, 0, 2, 1, [21, 36, 55]);
@@ -821,7 +816,6 @@ fn cache_eviction_repaints_wide_glyphs() {
             ch: 24,
             dpi: 1.,
             font: &config.font,
-            lang: Lang(true),
             fonts: &mut fonts,
         };
         canvas.rect(0, 0, 64, 32, [21, 36, 55]);

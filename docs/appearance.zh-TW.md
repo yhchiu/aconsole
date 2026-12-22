@@ -57,12 +57,22 @@ size = 12.0
 letter_spacing = 0
 line_height = 1.0
 ligatures = false
+cjk_locale = "auto"
 ~~~
 
 - 移除 `font.family` 即可恢復內建字型。只設定 `fallback` 時，英文仍使用內建字型。
 - 格寬和行高取自一般字重的字型。100% 縮放時，內建字型 12 點為 10 × 22 px，14 點為 11 × 26 px。每個全形字佔兩格。
 - `letter_spacing` 可為每格增減 -4 到 8 個邏輯像素，只接受整數。可先試 `1` 放寬或 `-1` 縮緊，過窄可能裁掉筆畫。`line_height` 是字型行高的倍率。套用後，已開啟的分頁會一併調整欄列。
-- 介面為繁體中文時，漢字、注音與全形標點會自動優先使用 Microsoft JhengHei、Noto Sans CJK TC 或 Noto Sans TC。Debian 可安裝 `fonts-noto-cjk`。
+- 同一個漢字在中日韓字型裡的寫法可能不同。`cjk_locale` 決定共用漢字和全形標點採用哪個地區的字形，可選 `"zh-TW"`、`"zh-CN"`、`"ja-JP"` 或 `"ko-KR"`。預設的 `"auto"` 依系統語系決定，語系不屬於這幾種時交由系統遞補。介面語言不影響字形。
+
+  | `cjk_locale` | 在 `family` 與 `fallback` 之後依序嘗試的字型 |
+  |---|---|
+  | `zh-TW` | Microsoft JhengHei、Noto Sans CJK TC、Noto Sans TC |
+  | `zh-CN` | Microsoft YaHei、Noto Sans CJK SC、Noto Sans SC |
+  | `ja-JP` | Yu Gothic、Noto Sans CJK JP、Noto Sans JP |
+  | `ko-KR` | Malgun Gothic、Noto Sans CJK KR、Noto Sans KR |
+
+  注音、假名與諺文一律先嘗試臺灣、日本與韓國的字型。Debian 可安裝 `fonts-noto-cjk`。在英文系統上使用繁體中文介面時，請設定 `"zh-TW"` 以保留繁中字形。
 - 內建的 NL 版不含程式碼連字。要使用連字，請選用支援的字型並開啟 `font.ligatures`。目前只支援部分符號組合。
 
 執行 `aconsole --font-license` 可查看內建字型的授權。

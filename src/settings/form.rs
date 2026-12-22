@@ -23,7 +23,7 @@ const SECTIONS: &[Field] = &[
     ("tabs.show_numbers", "Titles", "標題"),
     ("tabs.confirm_close", "Opening and closing", "開啟與關閉"),
     ("tabs.new_button.visible", "Buttons", "按鈕"),
-    ("font.family", "Font", "字型"),
+    ("font.cjk_locale", "Font", "字型"),
     ("cursor.shape", "Cursor", "游標"),
     ("mouse.cursor", "Pointer and buttons", "指標與按鍵"),
     ("scrolling.wheel_lines", "Scrolling", "捲動"),
@@ -236,6 +236,7 @@ const PAGES: &[(&str, &str, &[Field])] = &[
         "Font & cursor",
         "字型與游標",
         &[
+            ("font.cjk_locale", "CJK character shapes", "CJK 字形偏好"),
             ("font.family", "Font family", "字型名稱"),
             ("font.size", "Size in points", "字級（點）"),
             (

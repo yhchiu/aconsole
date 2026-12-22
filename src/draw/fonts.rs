@@ -1,12 +1,11 @@
 use super::Fonts;
-use aconsole::{config::Font, lang::Lang};
+use aconsole::config::Font;
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Shaping, Weight, fontdb, ttf_parser};
 use std::sync::Arc;
 use unicode_script::{Script, UnicodeScript};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) const DEFAULT_FAMILY: &str = "JetBrains Mono NL";
-const TRADITIONAL: [&str; 3] = ["Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC"];
 static REGULAR: &[u8] = include_bytes!("../../assets/jetbrains-mono/JetBrainsMonoNL-Regular.ttf");
 static BOLD: &[u8] = include_bytes!("../../assets/jetbrains-mono/JetBrainsMonoNL-Bold.ttf");
 
@@ -25,37 +24,92 @@ fn font_system(mut db: fontdb::Database) -> FontSystem {
     FontSystem::new_with_locale_and_db(locale, db)
 }
 
-fn traditional_char(c: char) -> bool {
-    matches!(c.script(), Script::Han | Script::Bopomofo)
-        || matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff01}'..='\u{ff60}')
+/// Whose shapes the characters shared by Chinese, Japanese, and Korean take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Region {
+    Taiwan,
+    China,
+    Japan,
+    Korea,
+}
+impl Region {
+    /// Read `font.cjk_locale` or a system locale such as `zh_Hant_HK.UTF-8@radical`.
+    fn of(locale: &str) -> Option<Self> {
+        let tag = locale.split(['.', '@']).next()?.to_ascii_lowercase();
+        let has = |names: &[&str]| tag.split(['-', '_']).skip(1).any(|s| names.contains(&s));
+        match tag.split(['-', '_']).next()? {
+            "ja" => Some(Self::Japan),
+            "ko" => Some(Self::Korea),
+            // A stated script outranks the country it is used in.
+            "zh" if has(&["hant"]) => Some(Self::Taiwan),
+            "zh" if has(&["hans"]) => Some(Self::China),
+            "zh" if has(&["tw", "hk", "mo"]) => Some(Self::Taiwan),
+            "zh" if has(&["cn", "sg"]) => Some(Self::China),
+            _ => None,
+        }
+    }
+    fn families(self) -> [&'static str; 3] {
+        match self {
+            Self::Taiwan => ["Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC"],
+            Self::China => ["Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC"],
+            Self::Japan => ["Yu Gothic", "Noto Sans CJK JP", "Noto Sans JP"],
+            Self::Korea => ["Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR"],
+        }
+    }
+    /// The region that draws `c`, where `shared` decides what several regions use.
+    fn for_char(c: char, shared: Option<Self>) -> Option<Self> {
+        match c.script() {
+            Script::Bopomofo => Some(Self::Taiwan),
+            Script::Hiragana | Script::Katakana => Some(Self::Japan),
+            Script::Hangul => Some(Self::Korea),
+            Script::Han => shared,
+            _ => match c {
+                // Sound marks and the length mark belong to no script of their own.
+                '\u{3099}'..='\u{309c}'
+                | '\u{30a0}'
+                | '\u{30fb}'
+                | '\u{30fc}'
+                | '\u{ff70}'
+                | '\u{ff9e}'
+                | '\u{ff9f}' => Some(Self::Japan),
+                '\u{3000}'..='\u{303f}' | '\u{ff01}'..='\u{ff60}' => shared,
+                _ => None,
+            },
+        }
+    }
 }
 
 // Advanced shaping can silently substitute a system font. Check coverage before
 // shaping so that an explicit fallback gets a chance before that substitution.
-fn attributes<'a>(
-    fs: &mut FontSystem,
-    font: &'a Font,
-    lang: Lang,
-    cluster: &str,
-    weight: Weight,
-) -> Attrs<'a> {
+fn attributes<'a>(fs: &mut FontSystem, font: &'a Font, cluster: &str, weight: Weight) -> Attrs<'a> {
     let mono = Attrs::new().family(Family::Monospace).weight(weight);
     let primary = font
         .family
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let prefer_tc = lang.0 && cluster.starts_with(traditional_char);
-    if primary.is_none() && !prefer_tc && (font.fallback.is_empty() || cluster.is_ascii()) {
+    if primary.is_none() && cluster.is_ascii() {
+        return mono;
+    }
+    let shared = Region::of(match font.cjk_locale.as_str() {
+        "auto" => fs.locale(),
+        choice => choice,
+    });
+    let first = cluster.chars().next();
+    let region = first.and_then(|c| Region::for_char(c, shared));
+    if primary.is_none() && region.is_none() && font.fallback.is_empty() {
         return mono;
     }
     // Some full-width punctuation in the embedded face has a one-cell advance.
-    let preferred = if prefer_tc { &TRADITIONAL[..] } else { &[] };
     let names = primary
-        .or((!prefer_tc).then_some(DEFAULT_FAMILY))
+        .or(region.is_none().then_some(DEFAULT_FAMILY))
         .into_iter()
         .chain(font.fallback.iter().map(|s| s.trim()))
-        .chain(preferred.iter().copied());
+        .chain(
+            region
+                .into_iter()
+                .flat_map(|r| -> [&'a str; 3] { r.families() }),
+        );
     for name in names {
         let family = Family::Name(name);
         let Some(id) = fs.db().query(&fontdb::Query {
@@ -77,24 +131,17 @@ fn attributes<'a>(
     mono
 }
 
-pub(super) fn shape(
-    fs: &mut FontSystem,
-    buffer: &mut Buffer,
-    font: &Font,
-    lang: Lang,
-    text: &str,
-    bold: bool,
-) {
+pub(super) fn shape(fs: &mut FontSystem, buffer: &mut Buffer, font: &Font, text: &str, bold: bool) {
     let weight = if bold { Weight::BOLD } else { Weight::NORMAL };
     // Terminal cells usually hold a single cluster. Mixed labels need spans
     // so a fallback for a Han character doesn't also replace adjacent Latin.
     if (text.is_ascii() && font.family.is_none()) || text.graphemes(true).nth(1).is_none() {
-        let attrs = attributes(fs, font, lang, text, weight);
+        let attrs = attributes(fs, font, text, weight);
         buffer.set_text(fs, text, &attrs, Shaping::Advanced);
     } else {
         let spans: Vec<_> = text
             .graphemes(true)
-            .map(|s| (s, attributes(fs, font, lang, s, weight)))
+            .map(|s| (s, attributes(fs, font, s, weight)))
             .collect();
         let default = Attrs::new().family(Family::Monospace).weight(weight);
         buffer.set_rich_text(fs, spans, &default, Shaping::Advanced, None);
@@ -106,7 +153,7 @@ impl Fonts {
     /// variants share this grid, even when they come from another font.
     fn measure(&mut self, font: &Font, px: f32) -> Option<(f32, f32)> {
         let fs = self.system();
-        let attrs = attributes(fs, font, Lang(false), "0", Weight::NORMAL);
+        let attrs = attributes(fs, font, "0", Weight::NORMAL);
         let id = fs.db().query(&fontdb::Query {
             families: &[attrs.family],
             ..Default::default()
@@ -146,6 +193,35 @@ impl Fonts {
         })
     }
 
+    /// The embedded faces, plus stand-ins with the names of all regional faces.
+    /// Two regions swap the regular and bold shapes, so their masks differ.
+    #[cfg(test)]
+    pub fn regional(locale: &str) -> Self {
+        let mut db = embedded_fonts();
+        let faces: Vec<_> = db.faces().cloned().collect();
+        for (i, name) in ["TC", "SC", "JP", "KR"].iter().enumerate() {
+            for (face, shape) in faces.iter().zip([i % 2, 1 - i % 2]) {
+                let mut face = fontdb::FaceInfo {
+                    source: faces[shape].source.clone(),
+                    ..face.clone()
+                };
+                face.families[0].0 = format!("Noto Sans CJK {name}");
+                db.push_face_info(face);
+            }
+        }
+        db.set_monospace_family(DEFAULT_FAMILY);
+        Self {
+            system: Some(FontSystem::new_with_locale_and_db(locale.into(), db)),
+            ..Default::default()
+        }
+    }
+
+    /// The pixels last drawn for `text`.
+    #[cfg(test)]
+    pub fn mask(&self, text: &str) -> &super::Mask {
+        &self.cache[&(text.to_string(), false)]
+    }
+
     /// A font for the Chinese text in the settings window, which egui cannot find itself.
     pub fn settings_font(&mut self) -> Option<egui::FontData> {
         let db = self.system().db();
@@ -175,7 +251,7 @@ fn settings_face(db: &fontdb::Database, sample: &str) -> Option<fontdb::ID> {
         };
         db.with_face_data(id, check).unwrap_or(false)
     };
-    let known = TRADITIONAL.into_iter().chain([
+    let known = Region::Taiwan.families().into_iter().chain([
         "Noto Sans CJK SC",
         "Microsoft YaHei",
         "Source Han Sans TC",
@@ -208,11 +284,13 @@ mod tests {
     use aconsole::config::Config;
     use cosmic_text::Metrics;
 
+    const TRADITIONAL: &str = "Noto Sans CJK TC";
+
     fn check_default_faces(fs: &mut FontSystem) {
         let font = Config::safe().font;
         for (bold, bytes) in [(false, REGULAR), (true, BOLD)] {
             let mut buffer = Buffer::new(fs, Metrics::new(18., 24.));
-            shape(fs, &mut buffer, &font, Lang(true), "W0=>", bold);
+            shape(fs, &mut buffer, &font, "W0=>", bold);
             let run = buffer.layout_runs().next().unwrap();
             assert_eq!(run.glyphs.len(), 4);
             for g in run.glyphs {
@@ -283,7 +361,7 @@ mod tests {
         font.fallback = vec!["Unavailable".into(), "First".into(), "Second".into()];
         let select = |fs: &mut FontSystem, font: &Font| {
             let mut b = Buffer::new(fs, Metrics::new(18., 24.));
-            shape(fs, &mut b, font, Lang(false), "W", false);
+            shape(fs, &mut b, font, "W", false);
             let id = b.layout_runs().next().unwrap().glyphs[0].font_id;
             fs.db().face(id).unwrap().families[0].0.clone()
         };
@@ -296,6 +374,109 @@ mod tests {
         assert_eq!(select(&mut fs, &font), DEFAULT_FAMILY);
     }
 
+    /// The family and weight that draw each character of `text`.
+    fn faces(fs: &mut FontSystem, font: &Font, text: &str, bold: bool) -> Vec<(String, Weight)> {
+        let mut b = Buffer::new(fs, Metrics::new(18., 24.));
+        shape(fs, &mut b, font, text, bold);
+        let run = b.layout_runs().next().unwrap();
+        run.glyphs
+            .iter()
+            .map(|g| {
+                assert_ne!(g.glyph_id, 0, "{text}");
+                let face = fs.db().face(g.font_id).unwrap();
+                (face.families[0].0.clone(), face.weight)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn locales_name_a_region_in_every_common_spelling() {
+        use Region::*;
+        for (locale, expected) in [
+            ("zh_TW.UTF-8", Some(Taiwan)),
+            ("zh-Hant-HK", Some(Taiwan)),
+            ("ZH-mo", Some(Taiwan)),
+            ("zh_Hant_CN@radical", Some(Taiwan)),
+            ("zh-Hans-TW", Some(China)),
+            ("zh-CN", Some(China)),
+            ("zh_SG.GB18030", Some(China)),
+            ("ja-JP", Some(Japan)),
+            ("ko_KR.eucKR", Some(Korea)),
+            ("ko", Some(Korea)),
+            ("en-US", None),
+            ("en-TW", None),
+            ("zh", None),
+            ("C.UTF-8", None),
+            ("", None),
+        ] {
+            assert_eq!(Region::of(locale), expected, "{locale}");
+        }
+        for choice in &aconsole::config::choices("font.cjk_locale")[1..] {
+            assert!(Region::of(choice).is_some(), "{choice}");
+        }
+    }
+
+    #[test]
+    fn a_script_of_one_region_ignores_the_preference() {
+        use Region::*;
+        for shared in [None, Some(Taiwan), Some(Korea)] {
+            for (text, expected) in [
+                ("ㄅㆠ", Some(Taiwan)),
+                ("あアーｱｰ゛・", Some(Japan)),
+                ("한ㄱᄀ", Some(Korea)),
+                ("繁骨国々，。「」　｛Ａ～", shared),
+                ("Aé{-1€│😀", None),
+            ] {
+                for c in text.chars() {
+                    assert_eq!(Region::for_char(c, shared), expected, "{c}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn regional_faces_follow_the_setting_then_the_system_locale() {
+        let [tc, sc, jp, kr] = ["TC", "SC", "JP", "KR"].map(|s| format!("Noto Sans CJK {s}"));
+        let mut font = Config::safe().font;
+        for (choice, system, expected) in [
+            ("auto", "zh_TW.UTF-8", tc.as_str()),
+            ("auto", "zh-Hant-HK", &tc),
+            ("auto", "zh-CN", &sc),
+            ("auto", "ja-JP", &jp),
+            ("auto", "ko-KR", &kr),
+            ("auto", "en-US", DEFAULT_FAMILY),
+            ("auto", "", DEFAULT_FAMILY),
+            ("zh-TW", "en-US", &tc),
+            ("zh-CN", "zh-TW", &sc),
+            ("ja-JP", "", &jp),
+        ] {
+            font.cjk_locale = choice.into();
+            let mut fonts = Fonts::regional(system);
+            for (bold, weight) in [(false, Weight::NORMAL), (true, Weight::BOLD)] {
+                // The embedded face covers these, so the choice alone decides.
+                let found = faces(fonts.system(), &font, "A｛é", bold);
+                let latin = (DEFAULT_FAMILY.to_string(), weight);
+                let wanted = [latin.clone(), (expected.to_string(), weight), latin];
+                assert_eq!(found, wanted, "{choice} on {system}");
+            }
+        }
+        // What the user names comes first, in the order given.
+        font.cjk_locale = "zh-TW".into();
+        let mut fonts = Fonts::regional("ja-JP");
+        let mut one = |font: &Font| faces(fonts.system(), font, "｛", false).remove(0).0;
+        font.fallback = vec!["Missing".into(), kr.clone(), sc.clone()];
+        assert_eq!(one(&font), kr);
+        font.fallback.swap(1, 2);
+        assert_eq!(one(&font), sc);
+        font.family = Some(jp.clone());
+        assert_eq!(one(&font), jp);
+        // Without a regional face, the embedded one still draws the character.
+        font = Config::safe().font;
+        font.cjk_locale = "zh-TW".into();
+        let mut fs = font_system(embedded_fonts());
+        assert_eq!(faces(&mut fs, &font, "｛", true)[0].0, DEFAULT_FAMILY);
+    }
+
     #[test]
     #[cfg(target_os = "linux")]
     #[ignore = "requires fonts-noto-cjk, installed in the Debian desktop checks"]
@@ -303,33 +484,43 @@ mod tests {
         let mut fonts = Fonts::default();
         let mut font = Config::safe().font;
         let fs = fonts.system();
-        let mut buffer = Buffer::new(fs, Metrics::new(18., 24.));
-        for bold in [false, true] {
-            shape(
-                fs,
-                &mut buffer,
-                &font,
-                Lang(true),
-                "A繁ㄅ｛，e\u{301}あ한",
-                bold,
-            );
-            let run = buffer.layout_runs().next().unwrap();
-            assert_eq!(run.glyphs.len(), 8);
-            for (i, g) in run.glyphs.iter().enumerate() {
-                assert_ne!(g.glyph_id, 0, "{i}");
-                let face = fs.db().face(g.font_id).unwrap();
-                let name = face.families[0].0.as_str();
-                match i {
-                    0 | 5 => assert_eq!(name, DEFAULT_FAMILY),
-                    1..=4 => assert!(TRADITIONAL.contains(&name), "{name}"),
-                    _ => assert_ne!(name, DEFAULT_FAMILY),
-                }
+        let noto = |s| format!("Noto Sans CJK {s}");
+        let mut shapes = vec![];
+        for (choice, name) in [
+            ("zh-TW", "TC"),
+            ("zh-CN", "SC"),
+            ("ja-JP", "JP"),
+            ("ko-KR", "KR"),
+        ] {
+            font.cjk_locale = choice.into();
+            for bold in [false, true] {
+                let names: Vec<_> = faces(fs, &font, "A繁骨国ㄅ，｛e\u{301}あ한", bold)
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect();
+                let (latin, shared) = (DEFAULT_FAMILY.to_string(), noto(name));
+                let mut wanted = vec![shared; 10];
+                wanted[0].clone_from(&latin);
+                wanted[4] = noto("TC");
+                wanted[7] = latin;
+                wanted[8] = noto("JP");
+                wanted[9] = noto("KR");
+                assert_eq!(names, wanted);
             }
+            let mut buffer = Buffer::new(fs, Metrics::new(18., 24.));
+            shape(fs, &mut buffer, &font, "骨", false);
+            shapes.push(buffer.layout_runs().next().unwrap().glyphs[0].glyph_id);
         }
-        font.fallback = vec!["Noto Sans CJK JP".into(), "Noto Sans CJK TC".into()];
-        shape(fs, &mut buffer, &font, Lang(true), "繁", false);
-        let id = buffer.layout_runs().next().unwrap().glyphs[0].font_id;
-        assert_eq!(fs.db().face(id).unwrap().families[0].0, "Noto Sans CJK JP");
+        assert_ne!(
+            shapes[0], shapes[1],
+            "the regions draw this character differently"
+        );
+        font.fallback = vec![noto("JP"), noto("TC")];
+        font.cjk_locale = "zh-TW".into();
+        assert_eq!(faces(fs, &font, "繁", false)[0].0, noto("JP"));
+        font.fallback.swap(0, 1);
+        font.cjk_locale = "ja-JP".into();
+        assert_eq!(faces(fs, &font, "繁", false)[0].0, noto("TC"));
         assert!(fonts.settings_font().is_some());
     }
 
@@ -346,12 +537,9 @@ mod tests {
         assert_eq!(name(&db, SAMPLE), None);
         // A listed family comes first, but only with the characters it needs.
         let mut face = db.faces().next().unwrap().clone();
-        face.families[0].0 = TRADITIONAL[1].into();
+        face.families[0].0 = TRADITIONAL.into();
         db.push_face_info(face);
-        assert_eq!(
-            name(&db, "Ag"),
-            Some((TRADITIONAL[1].into(), Weight::NORMAL))
-        );
+        assert_eq!(name(&db, "Ag"), Some((TRADITIONAL.into(), Weight::NORMAL)));
         assert_eq!(name(&db, SAMPLE), None);
     }
 
@@ -409,7 +597,6 @@ mod tests {
                 dpi: 1.,
                 fonts: &mut fonts,
                 font: &font,
-                lang: Lang(false),
             };
             canvas.run(cw, 0, s, [255; 3], true);
             let dots = &canvas.fonts.cache[&(s.into(), true)];
@@ -442,7 +629,6 @@ mod tests {
                 dpi,
                 fonts: &mut fonts,
                 font: &font,
-                lang: Lang(false),
             };
             for bold in [false, true] {
                 for byte in b'!'..=b'~' {

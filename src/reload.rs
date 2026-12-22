@@ -269,6 +269,40 @@ fn spacing_reload_resizes_the_same_session_and_invalidates_masks() {
 }
 #[cfg(all(test, target_os = "linux"))]
 #[test]
+fn the_region_updates_drawn_characters_but_the_interface_language_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut app = App::fixture(path.clone(), "printf '\\357\\275\\233'; exec cat");
+    app.fonts = crate::draw::Fonts::regional("en-US");
+    let (_, _, w, h) = app.margins();
+    app.extent = PhysicalSize::new(w + 800, h + 24 * 22);
+    app.pump_until(|a| {
+        let grid = a.active().screen.term.grid();
+        grid.display_iter().any(|cell| cell.c == '｛')
+    });
+    let id = app.active().id;
+    let mut pixels = vec![0; (app.extent.width * app.extent.height * 4) as usize];
+    let mut draw = |app: &mut App, toml: &str| {
+        std::fs::write(&path, toml).unwrap();
+        app.read_settings(false);
+        app.paint(&mut pixels, false);
+        assert_eq!(app.active().id, id);
+        assert_eq!(app.size, Size(80, 24));
+        app.fonts.mask("｛").clone()
+    };
+    let system = draw(&mut app, "[ui]\nlanguage='en'");
+    assert_eq!(system, draw(&mut app, "[ui]\nlanguage='zh-TW'"));
+    assert!(app.lang.0);
+    let china = draw(&mut app, "[font]\ncjk_locale='zh-CN'");
+    assert_ne!(system, china);
+    // An unknown region keeps the previous settings and what is on screen.
+    assert_eq!(china, draw(&mut app, "[font]\ncjk_locale='zh'"));
+    assert_eq!(app.c.font.cjk_locale, "zh-CN");
+    let taiwan = draw(&mut app, "[font]\ncjk_locale='zh-TW'");
+    assert_ne!(china, taiwan);
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
 fn changing_tab_width_reveals_the_active_tab_without_resetting_zoom_or_fonts() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::fixture(dir.path().join("config.toml"), "exec cat");

@@ -44,6 +44,9 @@ size = 12.0
 letter_spacing = 0
 line_height = 1.0
 ligatures = false
+# Whose shapes shared Han characters and full-width punctuation take: auto
+# (system locale), zh-TW, zh-CN, ja-JP, or ko-KR. Applies after family and fallback.
+cjk_locale = "auto"
 fallback = []
 
 [tabs]
