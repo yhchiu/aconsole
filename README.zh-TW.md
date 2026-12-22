@@ -26,8 +26,14 @@ aconsole 仍在開發中。
 
 從 [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest) 下載最新版本。
 
-- **Windows（x64）**　解壓 `aconsole-VERSION-windows-x86_64.zip`，執行 `aconsole.exe`。
-- **Linux（x86-64，glibc 2.28 以上）**　解壓 `aconsole-VERSION-linux-x86_64.tar.gz`，執行 `aconsole`。
+- **Windows（x64）**　執行 `aconsole-VERSION-windows-x86_64-setup.exe`。只安裝到目前的使用者帳號，不需要系統管理員權限。若要免安裝版，解壓 `aconsole-VERSION-windows-x86_64.zip`，執行 `aconsole.exe`。
+- **Debian 10 以上（x86-64）**　在下載目錄安裝套件。
+
+  ~~~sh
+  sudo apt install ./aconsole-*-linux-amd64.deb
+  ~~~
+
+- **其他 Linux（x86-64，glibc 2.28 以上）**　解壓 `aconsole-VERSION-linux-x86_64.tar.gz`，執行 `aconsole`。
 
   ~~~sh
   mkdir aconsole
@@ -35,7 +41,7 @@ aconsole 仍在開發中。
   ./aconsole/aconsole
   ~~~
 
-執行期套件、校驗碼與加入應用程式選單的方法見[安裝說明](docs/installation.zh-TW.md)。想自行編譯請參閱[從原始碼建置](docs/building.zh-TW.md)。
+檔案沒有程式碼簽章，Windows 可能會顯示 SmartScreen 警告。校驗碼、執行期套件、更新與移除方法見[安裝說明](docs/installation.zh-TW.md)。想自行編譯請參閱[從原始碼建置](docs/building.zh-TW.md)。
 
 ## 使用方法
 
@@ -73,4 +79,5 @@ aconsole --working-directory ~/project -e git log
 
 - [從原始碼建置](docs/building.zh-TW.md)
 - [測試與畫面驗證](docs/testing.zh-TW.md)
+- [發布版本](docs/releasing.zh-TW.md)
 - [授權](docs/licensing.zh-TW.md)（GPL-3.0-only）

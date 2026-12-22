@@ -2,12 +2,13 @@
 
 [English](installation.md) | 繁體中文
 
-從 [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest) 下載發行檔，解壓後即可執行，不需要安裝程式。想自行編譯請參閱[從原始碼建置](building.zh-TW.md)。
+從 [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest) 下載發行檔，可選擇安裝版或免安裝版，兩者的執行檔相同。檔名中的 `VERSION` 代表版號。想自行編譯請參閱[從原始碼建置](building.zh-TW.md)。
 
 | 平台 | 檔案 | 需求 |
 |---|---|---|
-| Windows | `aconsole-VERSION-windows-x86_64.zip` | x86-64。以 Windows 11 測試 |
-| Linux | `aconsole-VERSION-linux-x86_64.tar.gz` | x86-64，glibc 2.28 以上，X11 或 Wayland 桌面。以 Debian 10 至 13 測試 |
+| Windows | `aconsole-VERSION-windows-x86_64-setup.exe`（安裝版）或 `aconsole-VERSION-windows-x86_64.zip`（免安裝版） | x86-64，Windows 10 1809 以上。以 Windows 11 測試 |
+| Debian | `aconsole-VERSION-linux-amd64.deb` | x86-64，X11 或 Wayland 桌面。以 Debian 10 至 13 測試 |
+| 其他 Linux | `aconsole-VERSION-linux-x86_64.tar.gz`（免安裝版） | x86-64，glibc 2.28 以上，X11 或 Wayland 桌面 |
 
 ## 核對下載檔案
 
@@ -20,14 +21,30 @@ sha256sum -c --ignore-missing SHA256SUMS
 在 Windows PowerShell 執行以下指令，再與 `SHA256SUMS` 中的數值比對。
 
 ~~~powershell
-Get-FileHash .\aconsole-*-windows-x86_64.zip
+Get-FileHash .\aconsole-*-windows-x86_64*
 ~~~
+
+檔案沒有程式碼簽章，Windows 首次啟動前可能會顯示 SmartScreen 警告。確認校驗碼相符後，選擇「其他資訊 → 仍要執行」。
 
 ## Windows
 
-解壓 ZIP 後執行 `aconsole.exe`。也可以只取出 `aconsole.exe` 放到任意目錄，圖示與預設字型都已內嵌。預設啟動 Windows PowerShell。要改用 PowerShell 7 或 Git Bash，請參閱[設定與 Profile](configuration.zh-TW.md#profile)。
+執行安裝程式。程式會安裝到目前帳號的 `%LOCALAPPDATA%\Programs\aconsole`，不需要系統管理員權限，並加入開始功能表。可選擇是否建立桌面捷徑。
 
-## Linux
+自動化安裝可使用下列參數。`/S` 不顯示任何視窗，`/DESKTOP=1` 或 `/DESKTOP=0` 建立或移除桌面捷徑，`/D=C:\path` 變更安裝目錄。`/D` 須放在最後且不加引號。
+
+使用免安裝版時，解壓 ZIP 後執行 `aconsole.exe`。也可以只取出 `aconsole.exe` 放到任意目錄，圖示與預設字型都已內嵌。
+
+aconsole 預設啟動 Windows PowerShell。要改用 PowerShell 7 或 Git Bash，請參閱[設定與 Profile](configuration.zh-TW.md#profile)。
+
+## Debian 套件
+
+~~~sh
+sudo apt install ./aconsole-*-linux-amd64.deb
+~~~
+
+apt 會安裝所需的函式庫，預設也會安裝軟體繪圖驅動和中日韓字型。安裝後可從應用程式選單開啟 aconsole。
+
+## Linux 免安裝版
 
 壓縮檔的內容直接位於根目錄，請先建立資料夾再解壓。
 
@@ -65,4 +82,10 @@ install -Dm644 assets/aconsole.desktop "$data/applications/aconsole.desktop"
 
 ## 更新與移除
 
-更新時關閉 aconsole，以新版執行檔取代舊檔。設定檔存放在[另外的目錄](configuration.zh-TW.md#設定檔位置)，不受影響。移除時刪除執行檔、設定目錄，以及加入選單時複製的檔案。
+設定檔存放在[另外的目錄](configuration.zh-TW.md#設定檔位置)，更新或移除時都會保留，不再需要時請自行刪除該目錄。操作前先關閉所有 aconsole 視窗。
+
+| 安裝方式 | 更新 | 移除 |
+|---|---|---|
+| Windows 安裝程式 | 執行新版安裝程式，會沿用安裝目錄和捷徑選擇 | 「設定 → 應用程式」，或執行安裝目錄中的 `Uninstall.exe` |
+| Debian 套件 | 以相同指令安裝新的 `.deb` | `sudo apt remove aconsole` |
+| 免安裝版 | 以新版執行檔取代舊檔 | 刪除執行檔，以及加入選單時複製的檔案 |

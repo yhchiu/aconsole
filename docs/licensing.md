@@ -20,4 +20,4 @@ The build reads the packages that Cargo resolves for the target platform offline
 
 ## Distributing executables
 
-The Linux and Windows archives both include `LICENSE` at the top level. When you distribute an executable, section 6 of the GPL requires you to provide the complete corresponding source for that version, including this project's build scripts and the source in `vendor/wgpu-hal`.
+The portable archives and the Windows installer include `LICENSE`. The Debian package has a `copyright` file that refers to the copy of the GPL that Debian installs. When you distribute an executable, section 6 of the GPL requires you to provide the complete corresponding source for that version, including this project's build scripts and the source in `vendor/wgpu-hal`.

@@ -17,6 +17,7 @@ Combine every row that applies to your change. For Rust changes, run `sh tools/b
 | Settings, windows, display recovery | [Settings window tests](../tools/vm/README.md#standalone-settings-window), [titlebar.py](../tools/titlebar.py), [settings_reuse.py](../tools/settings_reuse.py) | Open settings directly and from a terminal. Compare the draft, the file, the display after reopening, and the original session. Add resizing, focus loss, or device recreation if relevant |
 | PTY, terminal protocols, remote sessions | [TUI](../tests/tui.rs), [ConPTY](../tests/conpty.rs), [SSH and tmux](../tools/vm/README.md#ssh-and-tmux) | Check the bytes, display, and size that the foreground program receives. After exiting or reconnecting, confirm that the same session still works |
 | VM tools | `sh tools/vm/test.sh`, `python3 -B tools/vm/lab.py test all --dry-run` | Run the relevant cases in an authorized environment and check the report, exit code, and cleanup. A dry run only lists the tests |
+| Packaging and release workflow | `sh tools/test-build.sh`, `python3 tools/test-workflow.py` | [Install, upgrade, start, and remove the packages](#packages) on each affected platform |
 | Possible effect on performance or resource cleanup | Choose the affected paths and baseline versions according to [AGENTS.md](../AGENTS.md) | Run exclusive measurements separately, following [section 4 of the acceptance plan](plans/20261215_aconsole/acceptance.md#4-記憶體與效能). Keep screenshots, pixel readback, and visual checks apart from timing |
 
 ## Run tests
@@ -75,13 +76,32 @@ The measurement tools print only statistics. Private memory on Linux includes so
 
 ### Debian compatibility
 
-Build the [Linux package](building.md#linux-package) first, then run these commands on a Linux x86-64 host with Docker and a Weston version that supports stable xdg-shell. The four containers share the host kernel and check the same executable's ABI, dynamic dependencies, X11, settings, PTY, and Wayland on each release. The last command uses the buster image to boot Debian 10's Linux 4.19 kernel in QEMU and verifies that child processes ignoring SIGHUP are still cleaned up without pidfd.
+Build the [Linux packages](building.md#linux-packages) first, then run these commands on a Linux x86-64 host with Docker and a Weston version that supports stable xdg-shell. The four containers share the host kernel and check the same executable's ABI, dynamic dependencies, X11, settings, PTY, and Wayland on each release. The last command uses the buster image to boot Debian 10's Linux 4.19 kernel in QEMU and verifies that child processes ignoring SIGHUP are still cleaned up without pidfd.
 
 ~~~sh
 for suite in buster bullseye bookworm trixie; do
     sh tools/compat/debian.sh "$suite" || exit 1
 done
 sh tools/compat/kernel.sh
+~~~
+
+### Packages
+
+`tools/test-build.sh` checks the packaging scripts with stand-in executables. It needs Python 3.11 or later, dpkg-deb, NSIS, 7z, and desktop-file-validate. `tools/test-workflow.py` runs the shell steps of the release workflow with a stub `gh` and needs PyYAML.
+
+The following tests use the files in `target/dist` and compare the installed executable with the portable one. `deb.sh` needs Docker and network access. In a clean container for each Debian release, it lets apt resolve the dependencies, upgrades from a simulated older version, starts the installed program on X11 and Wayland, and removes it.
+
+~~~sh
+sh tools/check-release.sh
+for suite in buster bullseye bookworm trixie; do
+    sh tools/compat/deb.sh "$suite" || exit 1
+done
+~~~
+
+On Windows, copy `target/dist` over and run this in Windows PowerShell on a disposable, unlocked desktop. The script stops if aconsole is already installed or has settings. It starts the portable and the installed program, reads the display back, types into the terminal, and covers silent installation, upgrades, both shortcut choices, and removal.
+
+~~~powershell
+.\tools\test-windows-package.ps1
 ~~~
 
 ### Remote KVM

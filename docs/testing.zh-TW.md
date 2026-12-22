@@ -17,6 +17,7 @@
 | 設定、視窗、顯示復原 | [設定視窗測程](../tools/vm/README.zh-TW.md#獨立設定視窗)、[titlebar.py](../tools/titlebar.py)、[settings_reuse.py](../tools/settings_reuse.py) | 分別直接啟動設定及由終端開啟。比對草稿、檔案、重開後畫面與原工作階段，視改動加入縮放、失焦或重建 |
 | PTY、終端協定、遠端工作階段 | [TUI](../tests/tui.rs)、[ConPTY](../tests/conpty.rs)、[SSH 與 tmux](../tools/vm/README.zh-TW.md#ssh-與-tmux) | 核對前景程式收到的位元組、畫面與尺寸，退出或重連後確認同一工作階段仍可操作 |
 | VM 工具 | `sh tools/vm/test.sh`、`python3 -B tools/vm/lab.py test all --dry-run` | 依改動在授權環境跑對應案例，核對報告、退出碼及清理結果。試跑只列出測程 |
+| 打包與發布流程 | `sh tools/test-build.sh`、`python3 tools/test-workflow.py` | 在受影響的平台[安裝、升級、啟動並移除套件](#安裝套件) |
 | 可能影響效能或資源回收 | 依 [AGENTS.md](../AGENTS.md) 選擇受影響路徑與基準版本 | 依[驗收計畫第 4 節](plans/20261215_aconsole/acceptance.md#4-記憶體與效能)另跑獨占量測。截圖、逐像素讀回及人工觀察與計時分開執行 |
 
 ## 執行測試
@@ -82,6 +83,25 @@ for suite in buster bullseye bookworm trixie; do
     sh tools/compat/debian.sh "$suite" || exit 1
 done
 sh tools/compat/kernel.sh
+~~~
+
+### 安裝套件
+
+`tools/test-build.sh` 用替身執行檔檢查打包腳本，需要 Python 3.11 以上、dpkg-deb、NSIS、7z 和 desktop-file-validate。`tools/test-workflow.py` 以模擬的 `gh` 執行發布 workflow 中的 shell 步驟，需要 PyYAML。
+
+以下測試使用 `target/dist` 中的檔案，並比對安裝後與免安裝版的執行檔。`deb.sh` 需要 Docker 和網路。它會為每個 Debian 版本建立乾淨的容器，由 apt 解析相依套件，再從模擬的舊版升級，在 X11 和 Wayland 啟動安裝後的程式，最後移除。
+
+~~~sh
+sh tools/check-release.sh
+for suite in buster bullseye bookworm trixie; do
+    sh tools/compat/deb.sh "$suite" || exit 1
+done
+~~~
+
+在 Windows 測試時，將 `target/dist` 複製過去，在可拋棄且已解鎖的桌面以 Windows PowerShell 執行下列指令。若已安裝 aconsole 或已有設定，腳本會停止。它會啟動免安裝版和安裝後的程式，讀回畫面並在終端輸入文字，也涵蓋靜默安裝、升級、兩種捷徑選擇和移除。
+
+~~~powershell
+.\tools\test-windows-package.ps1
 ~~~
 
 ### 遠端 KVM

@@ -26,8 +26,14 @@ aconsole is under active development.
 
 Download the latest version from [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest).
 
-- **Windows (x64)**: extract `aconsole-VERSION-windows-x86_64.zip` and run `aconsole.exe`.
-- **Linux (x86-64, glibc 2.28 or later)**: extract `aconsole-VERSION-linux-x86_64.tar.gz` and run `aconsole`.
+- **Windows (x64)**: run `aconsole-VERSION-windows-x86_64-setup.exe`. It installs for your account only and needs no administrator rights. For a portable copy, extract `aconsole-VERSION-windows-x86_64.zip` and run `aconsole.exe`.
+- **Debian 10 or later (x86-64)**: install the package in the directory you downloaded it to.
+
+  ~~~sh
+  sudo apt install ./aconsole-*-linux-amd64.deb
+  ~~~
+
+- **Other Linux (x86-64, glibc 2.28 or later)**: extract `aconsole-VERSION-linux-x86_64.tar.gz` and run `aconsole`.
 
   ~~~sh
   mkdir aconsole
@@ -35,7 +41,7 @@ Download the latest version from [GitHub Releases](https://github.com/yhchiu/aco
   ./aconsole/aconsole
   ~~~
 
-For runtime packages, checksums, and adding aconsole to the application menu, see [Installation](docs/installation.md). To compile it yourself, see [Building from source](docs/building.md).
+The files are not code-signed, so Windows may show a SmartScreen warning. For checksums, runtime packages, updates, and removal, see [Installation](docs/installation.md). To compile it yourself, see [Building from source](docs/building.md).
 
 ## Usage
 
@@ -73,4 +79,5 @@ aconsole --working-directory ~/project -e git log
 
 - [Building from source](docs/building.md)
 - [Testing and visual verification](docs/testing.md)
+- [Releasing](docs/releasing.md)
 - [Licensing](docs/licensing.md) (GPL-3.0-only)
