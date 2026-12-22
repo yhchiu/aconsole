@@ -590,9 +590,17 @@ impl Form {
                 {
                     action = Action::Apply;
                 }
-                if ui.button(l.tr("Cancel   Esc", "取消   Esc")).clicked()
-                    || ctx.input(|i| i.key_pressed(egui::Key::Escape))
-                {
+                let mut close = ui.button(l.tr("Cancel   Esc", "取消   Esc")).clicked();
+                if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    // An open list closes itself later in this frame.
+                    if self.key_query.is_empty() {
+                        close |= !egui::Popup::is_any_open(ctx);
+                    } else {
+                        self.key_query.clear();
+                        self.key_found = None;
+                    }
+                }
+                if close {
                     action = Action::Close;
                 }
                 if ui
@@ -1764,6 +1772,55 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn escape_leaves_a_list_or_search_before_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let c = Config::safe();
+        let ctx = egui::Context::default();
+        let mut form = Form::new(&path);
+        let run = |form: &mut Form, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960., 620.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut action = Action::None;
+            let _ = ctx.run(input, |ctx| action = form.show(ctx, &c, &path, Lang(false)));
+            action
+        };
+        let escape = || {
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }]
+        };
+        let pos = egui::pos2(650., 124.);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut form, vec![]);
+        run(&mut form, vec![egui::Event::PointerMoved(pos)]);
+        run(&mut form, vec![button(true)]);
+        run(&mut form, vec![button(false)]);
+        assert!(egui::Popup::is_any_open(&ctx));
+        assert!(matches!(run(&mut form, escape()), Action::None));
+        assert!(!egui::Popup::is_any_open(&ctx));
+        form.key_query = "copy".into();
+        assert!(matches!(run(&mut form, escape()), Action::None));
+        assert!(form.key_query.is_empty());
+        assert!(matches!(run(&mut form, escape()), Action::Close));
     }
 
     #[test]

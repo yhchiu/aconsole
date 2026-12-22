@@ -340,6 +340,10 @@ impl ApplicationHandler for Host {
                     }
                     return;
                 }
+                // Holding Escape to close a list must not go on to close the window.
+                if event.repeat && event.physical_key == KeyCode::Escape {
+                    return;
+                }
                 if !self
                     .held
                     .accept(event.physical_key, event.state.is_pressed(), event.repeat)
