@@ -585,6 +585,10 @@ impl App {
             _ => false,
         };
         if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() && !keep_local {
+            // Reported clicks bypass select(), which normally replaces the selection.
+            if b == MouseButton::Left {
+                self.clear_mouse_selection();
+            }
             let code = match b {
                 MouseButton::Left => 0,
                 MouseButton::Middle => 1,
@@ -627,12 +631,12 @@ impl App {
                     .is_none_or(|io| io.input.push(data.as_bytes()))
         })
     }
-    fn send_input(&mut self, scroll: bool, push: impl FnOnce(&mut Self) -> bool) {
+    fn send_input(&mut self, typing: bool, push: impl FnOnce(&mut Self) -> bool) {
         if self.active().paste.is_some() {
             return self.toast(self.lang.tr("Paste in progress", "正在貼上"));
         }
         if self.c.scrolling.scroll_to_bottom_on_input
-            && scroll
+            && typing
             && self.active().screen.term.grid().display_offset() != 0
         {
             self.dirty = true;
@@ -645,6 +649,8 @@ impl App {
             self.notice = self.lang.tr("Input queue full", "輸入佇列已滿").into();
             self.tone = Tone::Error;
             self.dirty = true;
+        } else if typing && self.active().io.is_some() {
+            self.clear_mouse_selection();
         }
     }
     fn act(&mut self, key: &str) {
@@ -2624,6 +2630,125 @@ mod input_tests {
             &dir,
             b"\x1b[<2;1;1M\x1b[<2;1;1m\x1b[<1;1;1M\x1b[<1;1;1m\
               \x1b[<2;1;1M\x1b[<2;1;1m\x1b[<35;1;1M!",
+        );
+    }
+
+    fn shift_drag(app: &mut App) {
+        app.extent = PhysicalSize::new(880, 520);
+        app.c.clipboard.copy_on_select = false;
+        let (x, y, _, _) = app.margins();
+        app.mods = Mods::SHIFT;
+        app.pointer = (x + 1, y + 1);
+        app.click(MouseButton::Left, true);
+        app.move_pointer((x + 3 * app.cell.0, y + 1));
+        app.click(MouseButton::Left, false);
+        app.mods = Mods::empty();
+        assert!(app.selecting.is_none());
+        assert!(selection::range(&app.active().screen).is_some());
+        app.dirty = false;
+    }
+
+    #[test]
+    fn shift_selection_then_click_at_origin_starts_a_fresh_click() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"abcdefghi");
+        shift_drag(&mut app);
+        let (x, y, _, _) = app.margins();
+        app.move_pointer((x + 1, y + 1));
+        app.click(MouseButton::Left, true);
+        app.click(MouseButton::Left, false);
+        assert!(selection::range(&app.active().screen).is_none());
+        app.click(MouseButton::Left, true);
+        app.click(MouseButton::Left, false);
+        assert!(selection::range(&app.active().screen).is_some());
+    }
+
+    #[test]
+    fn shift_selection_clears_on_reported_left_click_without_swallowing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"abcdefghi\x1b[?1002h\x1b[?1006h");
+        shift_drag(&mut app);
+        let first = selection::range(&app.active().screen).unwrap();
+        app.pointer.0 += 2 * app.cell.0;
+        app.motion();
+        assert_eq!(selection::range(&app.active().screen), Some(first));
+        app.mods = Mods::SHIFT;
+        app.click(MouseButton::Left, true);
+        app.click(MouseButton::Left, false);
+        assert!(selection::range(&app.active().screen).unwrap().end > first.end);
+        app.mods = Mods::empty();
+        app.dirty = false;
+        app.click(MouseButton::Left, true);
+        assert!(app.active().screen.term.selection.is_none());
+        assert!(app.dirty);
+        app.pointer.0 += app.cell.0;
+        app.motion();
+        app.click(MouseButton::Left, false);
+        app.key("escape", "");
+        received(&dir, b"\x1b[<0;6;1M\x1b[<32;7;1M\x1b[<0;7;1m\x1b");
+    }
+
+    #[test]
+    fn shift_selection_clears_on_input_but_survives_local_actions_and_preedit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"abcdefghi");
+        shift_drag(&mut app);
+        app.key("shiftleft", "");
+        app.popup(0, 0, 0);
+        app.key("escape", "");
+        assert!(selection::range(&app.active().screen).is_some());
+        app.dirty = false;
+        app.key("x", "x");
+        assert!(app.active().screen.term.selection.is_none());
+        assert!(app.dirty);
+        app.tab().screen.feed(b"\x1b[?1002h");
+        shift_drag(&mut app);
+        app.dispatch(WindowEvent::Ime(Ime::Preedit("中".into(), None)));
+        assert!(selection::range(&app.active().screen).is_some());
+        app.dispatch(WindowEvent::Ime(Ime::Commit("中文".into())));
+        assert!(app.active().screen.term.selection.is_none());
+        shift_drag(&mut app);
+        app.deliver(app.active().id, "paste".into());
+        assert!(app.active().screen.term.selection.is_none());
+        received(&dir, "x中文paste".as_bytes());
+    }
+
+    #[test]
+    fn shift_selection_survives_win32_modifiers_until_a_key_is_forwarded() {
+        use input::win32::{Event, press};
+        use winit::keyboard::KeyCode;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"abcdefghi\x1b[?1000h\x1b[?9001h");
+        shift_drag(&mut app);
+        let shift = press(KeyCode::ShiftLeft, 16, 42, 16);
+        win32(&mut app, shift);
+        win32(
+            &mut app,
+            Event {
+                down: false,
+                key: input::win32::Key {
+                    flags: 0,
+                    ..shift.key
+                },
+                ..shift
+            },
+        );
+        assert!(selection::range(&app.active().screen).is_some());
+        let x = Event {
+            text: Some("x"),
+            ..press(KeyCode::KeyX, 88, 45, 0)
+        };
+        win32(&mut app, x);
+        assert!(app.active().screen.term.selection.is_none());
+        assert!(app.dirty);
+        win32(&mut app, Event { down: false, ..x });
+        received(
+            &dir,
+            b"\x1b[16;42;0;1;16;1_\x1b[16;42;0;0;0;1_\x1b[88;45;120;1;0;1_\x1b[88;45;120;0;0;1_",
         );
     }
 

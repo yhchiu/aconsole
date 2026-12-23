@@ -180,6 +180,17 @@ impl App {
             !matches!(ty, SelectionType::Simple | SelectionType::Block) || range(screen).is_some();
         screen.term.selection = Some(Selection::new(ty, p, side));
     }
+    // Keep an active drag and the explicit Select All command independent
+    // of a completed mouse selection. Clearing it never changes the clipboard.
+    pub fn clear_mouse_selection(&mut self) {
+        if self.selecting.is_none()
+            && !self.active().screen.selected_all
+            && self.tab().screen.term.selection.take().is_some()
+        {
+            self.clicks = None;
+            self.dirty = true;
+        }
+    }
     pub fn stop_selecting(&mut self) -> bool {
         if self.selecting.take().is_none() {
             return false;
@@ -208,6 +219,8 @@ impl App {
                     if dx * dx + dy * dy < (f64::from(self.cell.0) / 4.).powi(2) {
                         return;
                     }
+                    // A drag must not count as the first click of a double-click.
+                    self.clicks = None;
                 }
                 linear_drag(
                     screen,

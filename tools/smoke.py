@@ -187,6 +187,26 @@ def local_mouse_actions():
                 key("Down", "Escape", "z")  # Only the last key should pass the menu.
                 assert received.read_bytes() == pasted + b"yz"
                 print("local paste, menu and no action with mouse reporting ok")
+
+                # If a completed local selection survives, it swallows Escape.
+                expected = pasted + b"yz"
+                for action in ("click", "x"):
+                    run("xdotool", "keydown", "Shift", "mousemove", "--window", window, "31", "46",
+                        "mousedown", "1", "mousemove", "--window", window, "59", "46",
+                        "mouseup", "1", "keyup", "Shift")
+                    time.sleep(.2)
+                    assert clipboard() == b"cde"
+                    if action == "click":
+                        run("xdotool", "mousemove", "--window", window, "31", "46", "click", "1")
+                        expected += b"\x1b[<0;3;1M\x1b[<0;3;1m"
+                    else:
+                        key("x")
+                        expected += b"x"
+                    key("Escape")
+                    expected += b"\x1b"
+                    assert received.read_bytes() == expected
+                    assert clipboard() == b"cde"
+                print("Shift selection clears on reported click and typing ok")
             finally:
                 app.terminate()
 

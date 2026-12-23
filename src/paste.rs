@@ -193,6 +193,9 @@ impl App {
         #[cfg(any(windows, test))]
         self.release_keys();
         self.release_mouse();
+        if !text.is_empty() {
+            self.clear_mouse_selection();
+        }
         let t = self.tab();
         if let Some(io) = &t.io {
             let mut p = Paste::new(

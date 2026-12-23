@@ -15,6 +15,8 @@ English | [繁體中文](mouse-and-clipboard.zh-TW.md)
 
 Dragging past the top or bottom edge scrolls automatically. Dragging back to where you pressed clears the selection. To change where double-click splits words, use **Settings → Mouse → Word delimiters**.
 
+After dragging, you can still hold Shift and click to extend the selection. A plain left click in the terminal, typing or pasting clears the highlight and leaves the clipboard intact. This also works when tmux handles the click.
+
 ## Copy
 
 Selected text is copied automatically. Set `clipboard.copy_on_select` to `false` to turn this off. Lines that wrapped only because of the window width are joined again when copied, so only real line breaks remain.
