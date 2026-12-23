@@ -37,10 +37,13 @@ cargo test --locked --test tui -- --ignored
 The general tests cover Windows PowerShell 5.1. With PowerShell 7 and Git for Windows installed, run these commands in PowerShell. For portable copies, set `ACONSOLE_PWSH` and `ACONSOLE_GIT_BASH` to the paths of `pwsh.exe` and `bin\bash.exe`.
 
 ~~~powershell
+cargo test --locked --bin aconsole conpty_preserves_control_chords
 cargo test --locked --test conpty -- --include-ignored
 cargo build --locked --release
 .\tools\windows-copy.ps1
 ~~~
+
+The first test waits for ConPTY to request Win32 Input Mode, injects synthetic key events into aconsole and reads the keys back in Windows PowerShell. It bypasses the desktop message loop. Also check [key identity, repeats, IME and passthrough](plans/20261223_win32_input/verification.md#按鍵辨識) in a live window.
 
 The last command follows [COPY-01 in the acceptance plan](plans/20261215_aconsole/acceptance.md) and tests selection and copying in three shells at 40, 80, and 120 columns. Use a dedicated, unlocked Windows test desktop at 100% scaling with an English keyboard and at least 1280×800 of screen space. The script moves the mouse, sends keys, and overwrites the system clipboard. Use `-App` to test a release executable in another location.
 

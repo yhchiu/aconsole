@@ -37,10 +37,13 @@ cargo test --locked --test tui -- --ignored
 一般測試包含 Windows PowerShell 5.1。安裝 PowerShell 7 與 Git for Windows 後，可在 PowerShell 執行下列指令。若使用可攜版，請將環境變數 `ACONSOLE_PWSH` 與 `ACONSOLE_GIT_BASH` 分別指向 `pwsh.exe` 與 `bin\bash.exe`。
 
 ~~~powershell
+cargo test --locked --bin aconsole conpty_preserves_control_chords
 cargo test --locked --test conpty -- --include-ignored
 cargo build --locked --release
 .\tools\windows-copy.ps1
 ~~~
+
+第一項測試會等 ConPTY 要求 Win32 Input Mode，再將合成的按鍵事件交給 aconsole，由 Windows PowerShell 讀回按鍵。它不經過桌面的鍵盤訊息。請另用實際視窗檢查[按鍵、長按、輸入法與直通](plans/20261223_win32_input/verification.md#按鍵辨識)。
 
 最後一項依[驗收計畫 COPY-01](plans/20261215_aconsole/acceptance.md) 測試三種 shell 在 40、80、120 欄的選取及複製。請使用獨立、已解鎖的 Windows 測試桌面，顯示縮放設為 100%，使用英文鍵盤，保留至少 1280×800 的畫面。腳本會移動滑鼠、送出按鍵並覆寫系統剪貼簿。可用 `-App` 指定其他位置的 release 執行檔。
 
