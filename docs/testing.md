@@ -180,6 +180,19 @@ Open both images in a viewer that supports XWD, or convert them with ImageMagick
 
 Run it again with the language set to `en`. When comparing versions, keep the captures from the previous version before rebuilding, and compare the same states one by one. Afterwards, remove only the temporary directory created by this run.
 
+### Retake the guide screenshots
+
+After a visible change, retake the images in `docs/images`. This needs the Linux release build, git, xvfb, xdotool, xclip, and fonts-noto-cjk.
+
+~~~sh
+sh tools/build.sh release
+python3 tools/screenshots.py
+~~~
+
+[screenshots.py](../tools/screenshots.py) starts its own Xvfb at 200% scaling, operates the application with synthetic content, and replaces the images only after every scene succeeded. The application sees a temporary `/home/demo` instead of the real `/home`, which needs root or unprivileged user namespaces. Use `--language en` for one language and `--output DIR` to leave the current images alone. The `cargo test` output and the service log are sample text.
+
+An unchanged scene gives an identical file with the same font versions, so `git status` lists what changed. The resource panel is the exception, because its numbers differ in every run. Look at each changed image at full size, and check the text and alt text around it. If a control moved, adjust the click positions in the script.
+
 ### Choose how to compare
 
 - **Pixel or area comparison** suits borders, backgrounds, highlighting, cursors, and leftovers. Fix the size and backend, check the area that should change, then the neighboring area that should not. Avoid glyphs, the cursor, and rounded corners when comparing backgrounds. When reading a canvas, confirm whether the channels are RGBA or BGRA, then verify the result by reading back the actual window.

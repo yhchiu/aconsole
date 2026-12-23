@@ -180,6 +180,19 @@ SH
 
 把語言換成 `en` 重跑。比較不同版本時，在重建前保留上一版的擷取結果，逐一比對相同狀態。完成後只清理本輪建立的暫存目錄。
 
+### 重拍使用指南截圖
+
+外觀有變動時，重拍 `docs/images` 的圖片。需要 Linux release、git、xvfb、xdotool、xclip 和 fonts-noto-cjk。
+
+~~~sh
+sh tools/build.sh release
+python3 tools/screenshots.py
+~~~
+
+[screenshots.py](../tools/screenshots.py) 會啟動專用的 Xvfb，以 200% 縮放和合成內容操作程式，所有場景都成功後才更新圖片。程式看到的是暫存的 `/home/demo`，看不到真正的 `/home`，因此需要 root 權限或系統允許一般使用者建立 user namespace。`--language en` 只拍一種語言，`--output DIR` 改存到其他目錄，不動現有圖片。`cargo test` 的輸出與服務記錄是示範文字。
+
+字型版本相同時，外觀沒變的場景會產生完全相同的檔案，用 `git status` 就能看出哪些圖有變。資源面板例外，數字每次都不同。以原尺寸檢查每張有變的圖，並核對前後說明與替代文字。控制項移動位置時，需調整腳本裡的點選座標。
+
 ### 選擇比對方式
 
 - **逐像素或區域比對**　適合邊框、背景、反白、游標及殘影。固定尺寸與後端，先查應改變的範圍，再查相鄰不應改變的範圍。比對背景時避開字形、游標與圓角。讀畫布時確認 RGBA 或 BGRA 通道順序，再用實際視窗讀回驗證呈現結果。

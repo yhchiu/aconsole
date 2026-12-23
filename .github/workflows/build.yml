@@ -35,6 +35,7 @@ jobs:
       - run: apt-get update && apt-get install -y libwayland-dev pkg-config python3 python3-yaml nsis 7zip desktop-file-utils rpm cpio
       - run: sh tools/test-build.sh
       - run: python3 tools/test-workflow.py
+      - run: python3 tools/test-screenshots.py
       - run: cargo test --locked --all-targets
       - run: apt-get install -y weston vim less tmux xvfb xauth xclip xdotool x11-utils dbus-daemon xfwm4 fonts-noto-cjk libxkbcommon-x11-0 libegl1 libgl1-mesa-dri mesa-vulkan-drivers
       - run: cargo build --locked --release
