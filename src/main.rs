@@ -990,6 +990,11 @@ impl App {
             logical,
             || self.num_lock(),
         );
+        let data = if cfg!(windows) && self.active().screen.win32_input {
+            input::conpty_key(data, self.mods)
+        } else {
+            data
+        };
         if self.bench && k == "x" {
             self.start_timing(false)
         }
@@ -2207,6 +2212,26 @@ mod input_tests {
         app.mods = Mods::empty();
         app.key("x", "x");
         received(&dir, b"\0\0#\x1b0\x1b\x08\x1b[1;5B\x1b\x1fx");
+    }
+
+    #[test]
+    fn ctrl_j_stays_lf_on_unix_even_with_a_win32_mode_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b[?9001h");
+        app.c.bindings.insert("ctrl+j".into(), "zoom_in".into());
+        app.mods = Mods::CONTROL;
+        let size = app.c.font.size;
+        app.key("j", "j");
+        assert!(app.c.font.size > size);
+        app.tab().pass = true;
+        app.key("j", "j");
+        app.key("j", "j");
+        app.mods = Mods::empty();
+        app.key("enter", "\r");
+        app.key("escape", "");
+        app.key("x", "x");
+        received(&dir, b"\n\n\r\x1bx");
     }
 
     #[test]

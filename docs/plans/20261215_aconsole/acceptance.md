@@ -216,6 +216,7 @@ printf '%s%sZ\n%s\nB\n' "$row" "$row" "$row"
 - **傳統控制碼**。依[盤點矩陣](../20261222_control_keys/map.md)逐鍵核對英文字母、數字、標點和空白，交叉測試 Ctrl、Shift、Alt，並確認 Alt 前綴不會漏送或重複。驗證 Ctrl+Backspace 和 Backspace 分別為 `08` 和 `7F`。在德文、法文和俄文配置確認控制碼跟隨字元，AltGr 及非 ASCII 文字保持原樣。
 - **優先順序**。一般模式以 Ctrl+Shift+2 複製 ANSI，再用 Ctrl+Shift+F12 切換直通，確認同一鍵在美式配置只送出一個 NUL。退出後複製恢復。以自訂 Ctrl+3 重測攔截和直通。開關 Num Lock，交叉測試一般和應用程式數字鍵盤的數字、導覽、運算鍵及 Enter。
 - **Ctrl+/**。在原始模式的 PTY 接收器連按兩次 `Ctrl+/`，放開 Ctrl 再輸入 `/` 和 `?`，應只收到 `1F 1F 2F 3F`。在 Codex CLI 已開始的對話中執行 `/side`，按 `Ctrl+/` 應切回主對話，再按一次應回到側對話。兩邊的草稿都不應多出 `/`。
+- **Ctrl+J**。在 Windows 的 Codex CLI 和 Claude Code、Linux 的 Codex CLI 輸入 `ab`，按 Ctrl+J 再輸入 `cd`。草稿須保留兩行，不得送出。清空後重測單按 Enter 和 Esc 取消。Windows 另以 `[Console]::ReadKey($true)` 連讀兩次 Ctrl+J、Esc 和 Enter。啟用 Win32 輸入時前兩次都應為 J、字元 10、修飾鍵 Control。Esc 必須在按 Enter 前單獨讀到，最後才收到 Enter、字元 13。另測分頁獨立、解除與重設模式、改綁 Ctrl+J 及快捷鍵直通。Linux 的 raw PTY 仍應每次只收到一個 `0A`。
 - **單元測試**。驗證所有預設鍵位互不衝突。單獨改綁第 19 頁時，其他 18 個序號保留預設。將多個動作設為空字串應能解除綁定。若只把搜尋改為 `shift+ctrl+c`，應提示與預設複製鍵衝突。
 - **端對端測試**。逐一改綁複製、貼上、新增、關閉、上一頁、下一頁及搜尋，重新啟動後核對動作。確認舊鍵位解除攔截，已綁定的按鍵不重複送入 PTY。
 - **序號切換**。建立 20 個有不同標題的分頁，用 Alt+1 至 Alt+9 和 Alt+0 切換第 1 至 10 頁。第 11 至 19 頁預設未綁定，確認 Alt+Shift+數字不切頁。再於 `[keys.select_tab]` 自訂第 11 至 19 頁的鍵位，逐一核對目標與捲動位置。從第 19 頁切換至下一頁應到第 20 頁。僅有 3 頁時按已綁定的第 19 頁快捷鍵，焦點及頁數不變，PTY 不收到該按鍵。

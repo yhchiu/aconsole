@@ -1,6 +1,43 @@
 use super::*;
 use winit::keyboard::KeyCode;
 
+#[cfg(windows)]
+#[test]
+fn conpty_ctrl_j_is_distinct_from_enter_and_escape_does_not_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("keys.ps1"),
+        r#"
+[IO.File]::WriteAllText("$pwd\ready", "")
+foreach ($name in 'first','second','escape','enter') {
+    $key = [Console]::ReadKey($true)
+    [IO.File]::WriteAllText("$pwd\$name", "$($key.Key) $([int]$key.KeyChar) $($key.Modifiers)")
+}
+"#,
+    )
+    .unwrap();
+    let mut app = App::fixture(
+        dir.path().join("test.toml"),
+        "powershell.exe -NoProfile -ExecutionPolicy Bypass -File keys.ps1",
+    );
+    app.c.tabs.close_on_exit = "never".into();
+    app.pump_until(|a| a.active().screen.win32_input && dir.path().join("ready").exists());
+    app.mods = Mods::CONTROL;
+    app.key("j", "j");
+    app.key("j", "j");
+    app.mods = Mods::empty();
+    app.key("escape", "");
+    app.pump_until(|_| dir.path().join("escape").exists());
+    app.key("enter", "\r");
+    app.pump_until(|a| a.active().finished.is_some());
+    assert_eq!(app.active().finished, Some(Ok(0)));
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(read("first"), "J 10 Control");
+    assert_eq!(read("second"), "J 10 Control");
+    assert_eq!(read("escape"), "Escape 27 None");
+    assert_eq!(read("enter"), "Enter 13 None");
+}
+
 #[test]
 fn exit_banner_wraps_without_losing_either_action() {
     for lang in [Lang(true), Lang(false)] {

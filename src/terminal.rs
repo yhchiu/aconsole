@@ -51,18 +51,19 @@ impl EventListener for Listener {
 // Observe only the private mode list after CSI, across arbitrary PTY chunks.
 // The screen already separates escape sequences and filters string payloads.
 #[derive(Default)]
-enum BackarrowSequence {
+enum PrivateModeSequence {
     #[default]
     Idle,
     Csi,
     Private {
         param: u16,
-        found: bool,
+        backarrow: bool,
+        win32_input: bool,
         count: u8,
     },
 }
-impl BackarrowSequence {
-    fn consume(&mut self, bytes: &[u8]) -> Option<bool> {
+impl PrivateModeSequence {
+    fn consume(&mut self, bytes: &[u8], events: &Listener, win32: &mut bool) {
         for &byte in bytes {
             match (&mut *self, byte) {
                 (Self::Idle, _) => break,
@@ -70,7 +71,8 @@ impl BackarrowSequence {
                 (Self::Csi, b'?') => {
                     *self = Self::Private {
                         param: 0,
-                        found: false,
+                        backarrow: false,
+                        win32_input: false,
                         count: 1,
                     };
                 }
@@ -82,18 +84,29 @@ impl BackarrowSequence {
                 (
                     Self::Private {
                         param,
-                        found,
+                        backarrow,
+                        win32_input,
                         count,
                     },
-                    b';',
-                ) if *count < 32 => {
-                    *found |= *param == 67;
-                    *param = 0;
-                    *count += 1;
-                }
-                (Self::Private { param, found, .. }, b'h' | b'l') if *found || *param == 67 => {
+                    b';' | b'h' | b'l',
+                ) => {
+                    *backarrow |= *param == 67;
+                    *win32_input |= *param == 9001;
+                    if byte == b';' && *count < 32 {
+                        *param = 0;
+                        *count += 1;
+                        continue;
+                    }
+                    if byte != b';' {
+                        if *backarrow {
+                            events.0.borrow_mut().backarrow = byte == b'h';
+                        }
+                        if *win32_input {
+                            *win32 = byte == b'h';
+                        }
+                    }
                     *self = Self::Idle;
-                    return Some(byte == b'h');
+                    break;
                 }
                 _ => {
                     *self = Self::Idle;
@@ -101,7 +114,6 @@ impl BackarrowSequence {
                 }
             }
         }
-        None
     }
 }
 pub struct Screen {
@@ -110,7 +122,8 @@ pub struct Screen {
     pub term: Term<Listener>,
     pub events: Listener,
     parser: Processor,
-    backarrow_sequence: BackarrowSequence,
+    pub win32_input: bool,
+    private_mode: PrivateModeSequence,
     escape: bool,
     control: Option<u8>,
     data: Vec<u8>,
@@ -173,7 +186,8 @@ impl Screen {
             links: Links::default(),
             events,
             parser: Processor::new(),
-            backarrow_sequence: BackarrowSequence::Idle,
+            win32_input: false,
+            private_mode: PrivateModeSequence::Idle,
             escape: false,
             control: None,
             data: vec![],
@@ -209,9 +223,8 @@ impl Screen {
     }
 
     fn advance(&mut self, bytes: &[u8]) {
-        if let Some(enabled) = self.backarrow_sequence.consume(bytes) {
-            self.events.0.borrow_mut().backarrow = enabled;
-        }
+        self.private_mode
+            .consume(bytes, &self.events, &mut self.win32_input);
         self.parser.advance(&mut self.term, bytes);
     }
 
@@ -254,15 +267,18 @@ impl Screen {
                     self.escape = true
                 } else {
                     match b {
-                        b'[' => self.backarrow_sequence = BackarrowSequence::Csi,
-                        b'c' => self.events.0.borrow_mut().backarrow = false,
+                        b'[' => self.private_mode = PrivateModeSequence::Csi,
+                        b'c' => {
+                            self.events.0.borrow_mut().backarrow = false;
+                            self.win32_input = false;
+                        }
                         _ => (),
                     }
                     self.parser.advance(&mut self.term, &[27, b]);
                 }
             } else if b == 27 {
                 self.advance(&bytes[start..i]);
-                self.backarrow_sequence = BackarrowSequence::Idle;
+                self.private_mode = PrivateModeSequence::Idle;
                 self.escape = true;
                 start = i + 1;
             }
@@ -275,6 +291,35 @@ impl Screen {
         }
     }
 }
+#[test]
+fn win32_input_negotiation_is_local_to_each_screen() {
+    let mut s = Screen::new(Size(80, 10), 0, String::new());
+    let other = Screen::new(Size(80, 10), 0, String::new());
+    for bytes in [
+        b"\x1b]2;\x1b[?9001h\x07".as_slice(),
+        b"\x1bP\x1b[?9001h\x1b\\",
+        b"\x1b[?9001\x18h",
+        b"\x1b[?19001h",
+        b"\x1b[9001h",
+        b"\x1b[?9001",
+    ] {
+        s.feed(bytes);
+        assert!(!s.win32_input);
+    }
+    for &byte in b"\x1b[?9001;67;1004h" {
+        s.feed(&[byte]);
+    }
+    s.events.0.borrow_mut().take();
+    assert!(s.win32_input && s.backarrow());
+    assert!(!other.win32_input);
+    s.feed(b"\x1b[?9001l");
+    assert!(!s.win32_input && s.backarrow());
+    s.feed(b"\x1b[?9001h");
+    assert!(s.win32_input);
+    s.feed(b"\x1bc");
+    assert!(!s.win32_input);
+}
+
 #[test]
 fn vt_keyboard_modes_are_local_and_reported_in_order() {
     use alacritty_terminal::term::TermMode;
