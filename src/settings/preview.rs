@@ -30,7 +30,12 @@ pub(super) fn show(
     tabs(&p, bar, theme, lang);
     terminal(&p, body, colors);
     if let Some(color) = border {
-        p.rect_stroke(rect, 5., Stroke::new(1., rgb(color)), StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            5.,
+            Stroke::new(1.0_f32, rgb(color)),
+            StrokeKind::Inside,
+        );
     }
 }
 
@@ -86,7 +91,7 @@ fn tabs(p: &Painter, bar: Rect, theme: &Theme, lang: Lang) {
             p.hline(
                 bar.right() - 25. ..=bar.right() - 11.,
                 bar.center().y + dy,
-                Stroke::new(1.5, rgb(theme.muted)),
+                Stroke::new(1.5_f32, rgb(theme.muted)),
             );
         }
     }
