@@ -20,8 +20,6 @@ aconsole 是一款支援 Windows 與 Linux 的輕量終端機，設計目標是�
 |---|---|
 | ![主選單列出操作及快捷鍵](docs/images/zh-TW/menu.png) | ![配色方案設定與即時預覽](docs/images/zh-TW/settings-appearance.png) |
 
-aconsole 仍在開發中。
-
 ## 安裝
 
 從 [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest) 下載最新版本。

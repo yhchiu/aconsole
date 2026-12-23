@@ -20,8 +20,6 @@ aconsole is a lightweight terminal emulator for Windows and Linux. It is built t
 |---|---|
 | ![The main menu with commands and their shortcuts](docs/images/en/menu.png) | ![Color scheme settings with a live preview](docs/images/en/settings-appearance.png) |
 
-aconsole is under active development.
-
 ## Installation
 
 Download the latest version from [GitHub Releases](https://github.com/yhchiu/aconsole/releases/latest).
