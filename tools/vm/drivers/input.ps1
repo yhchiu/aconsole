@@ -112,7 +112,11 @@ function Wait-Settings([bool]$Visible, [int]$ExitCode=0) {
             if ($owner -eq $app.Id) { return $false }
             $child = Get-CimInstance Win32_Process -Filter "ProcessId=$owner"
             if ($child.ParentProcessId -ne $app.Id -or $child.Name -ne 'aconsole.exe') { return $false }
-            if (!$script:editor) { $script:editor = Get-Process -Id $owner }
+            if (!$script:editor) {
+                $script:editor = Get-Process -Id $owner
+                # Retain the process handle so ExitCode survives the parent reaping the editor.
+                $null = $script:editor.Handle
+            }
             $script:editor.Refresh()
             $script:editor.Id -eq $owner -and $script:editor.MainWindowTitle -ceq "aconsole — $label"
         }
