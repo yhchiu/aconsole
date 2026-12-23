@@ -1,15 +1,50 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from artifacts import NAMES, TARGET, validate
+from artifacts import NAMES, TARGET, build, validate
 from common import LabError
 from provision.guest import wait_guest
 from provision.media import digest
 
 
 class Payload(unittest.TestCase):
+    def test_windows_release_does_not_depend_on_cargo_test_directory_depth(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            target = repo / "custom" / TARGET
+            pe = b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0\x64\x86"
+            for path in (repo / "tools/windows-copy.ps1", repo / "examples/aconsole.toml"):
+                path.parent.mkdir()
+                path.touch()
+            for layout in ("deps", "build/aconsole/hash/out"):
+                test = target / "debug" / layout / "conpty-test.exe"
+                test.parent.mkdir(parents=True)
+                test.write_bytes(pe)
+                message = json.dumps(
+                    {"target": {"name": "conpty"}, "executable": str(test)}
+                )
+                for profile in ("release", "diagnostic"):
+                    app = target / profile / "aconsole.exe"
+                    app.parent.mkdir(exist_ok=True)
+                    app.write_bytes(pe)
+                    with (
+                        self.subTest(layout=layout, profile=profile),
+                        patch(
+                            "artifacts.subprocess.run",
+                            side_effect=[
+                                Mock(stdout="a" * 40),
+                                Mock(stdout=""),
+                                Mock(stdout=message),
+                            ],
+                        ),
+                    ):
+                        files, _ = build(repo, diagnostic=profile == "diagnostic")
+                        self.assertEqual(files["aconsole.exe"], app)
+                        self.assertEqual(files["conpty.exe"], test)
+
     def test_manifest(self):
         with tempfile.TemporaryDirectory() as d:
             paths = {k: Path(d) / k for k in NAMES}

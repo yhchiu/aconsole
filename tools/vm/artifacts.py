@@ -77,8 +77,11 @@ def build(repo, diagnostic=False, *, heap=False):
             for m in map(json.loads, messages.splitlines())
             if m.get("executable") and m["target"]["name"] == "conpty"
         ]
+        # Cargo may place test binaries in deps/ or a nested build output.
+        target = next((p for p in test.parents if p.name == TARGET), None)
+        require(target is not None, "artifact")
         files = {
-            "aconsole.exe": test.parents[2]
+            "aconsole.exe": target
             / ("diagnostic" if diagnostic else "release")
             / "aconsole.exe",
             "conpty.exe": test,
