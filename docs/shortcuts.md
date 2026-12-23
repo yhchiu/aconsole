@@ -35,7 +35,7 @@ Change them in **Settings → Shortcuts**. Shortcuts are grouped by purpose, and
 
 A blank field removes the shortcut, **+ Key** adds another key to the same action, and **Reset** goes back to the keymap file or the built-in value.
 
-![The Shortcuts page lists the keys for each action with a button to add more](images/en/settings-shortcuts.png)
+![The Shortcuts page has a search box and lists the keys for each action with buttons to record or add keys](images/en/settings-shortcuts.png)
 
 You can also edit `[keys]` in the [config file](configuration.md). Each action takes one key or a list, and menus show the first one. For all action names, see the [example config](../examples/aconsole.toml).
 

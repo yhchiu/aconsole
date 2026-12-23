@@ -35,7 +35,7 @@ vim、less 等全螢幕程式執行時，捲動回看的按鍵會交給程式。
 
 留空會解除綁定，「＋ 按鍵」替同一個動作再加一組按鍵，「重設」恢復鍵位檔或內建值。
 
-![快捷鍵設定頁列出每個動作的按鍵與新增按鍵的按鈕](images/zh-TW/settings-shortcuts.png)
+![快捷鍵設定頁有搜尋框，並列出每個動作的按鍵，以及錄製與新增按鍵的按鈕](images/zh-TW/settings-shortcuts.png)
 
 也可以直接編輯[設定檔](configuration.zh-TW.md)的 `[keys]`。每個動作可寫一組按鍵或一份清單，選單會顯示第一組。所有動作名稱見[設定範例](../examples/aconsole.toml)。
 

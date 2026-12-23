@@ -158,4 +158,4 @@
 
 ### 未測
 
-原生 Windows、Wayland、實體顯示卡、100% 以外的縮放、輸入法組字，以及 GNOME 與 KDE Plasma 的真實 portal。`tools/vm/drivers/preferences.ps1` 的新座標未在 Windows 執行。使用指南的截圖仍是舊版畫面，須在裝有 Noto 字型的主機重新擷取。
+原生 Windows、Wayland、實體顯示卡、100% 以外的縮放、輸入法組字，以及 GNOME 與 KDE Plasma 的真實 portal。`tools/vm/drivers/preferences.ps1` 的新座標未在 Windows 執行。使用指南的截圖已重拍，見[字型選擇的驗收紀錄](../20261222_font_selection/verification.md#使用指南截圖)。

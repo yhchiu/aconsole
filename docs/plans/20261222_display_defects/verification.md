@@ -98,4 +98,4 @@
 - 格式、Clippy 及 238 項自動測試通過。`tools/smoke.py` 與 `tools/settings.py` 在各自的 Xvfb 通過。Windows 目標以 `cargo check --all-targets` 通過型別檢查，保留上游 `bind_cbv` 未讀取的警告。
 - 需要獨立 X11 顯示器的測試通過 4 項、失敗 2 項。失敗的兩項都需要 `fonts-noto-cjk`，換回 `b5362f9` 的 `fonts.rs` 後同樣失敗，屬於測試環境缺字型。
 - 未執行：Windows 原生桌面、Wayland、實體 GPU、高 DPI 截圖、完整基準測試、長時間穩定性測試，以及裝有 Noto Sans CJK 的桌面。
-- [使用說明](../../search-and-scrollback.zh-TW.md)中的搜尋、貼上、選單等截圖仍為修正前的畫面，需在裝有 Noto Sans CJK 的環境重拍。
+- [使用說明](../../search-and-scrollback.zh-TW.md)的截圖已於 2026-12-23 重拍，見[字型選擇的驗收紀錄](../20261222_font_selection/verification.md#使用指南截圖)。
