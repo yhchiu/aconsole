@@ -190,6 +190,8 @@ impl App {
         if !self.paste_target(id) {
             return;
         }
+        #[cfg(any(windows, test))]
+        self.release_keys();
         self.release_mouse();
         let t = self.tab();
         if let Some(io) = &t.io {

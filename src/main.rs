@@ -172,6 +172,10 @@ struct App {
     composition: Option<u64>,
     ime_active: bool,
     held: input::Held,
+    #[cfg(windows)]
+    key_source: input::win32::native::Source,
+    #[cfg(any(windows, test))]
+    win32_keys: input::win32::Keyboard,
     d_down: bool,
     canceled_ime: bool,
     recovery: Recovery,
@@ -278,7 +282,19 @@ impl App {
         self.d_down = false;
         self.cancel_input();
     }
+    #[cfg(any(windows, test))]
+    fn release_keys(&mut self) {
+        let Some(tab) = self.tabs.get(self.index) else {
+            return;
+        };
+        self.win32_keys.reset(
+            tab.io.as_ref().map(|io| io.input.as_ref()),
+            tab.screen.win32_input(),
+        );
+    }
     fn cancel_input(&mut self) {
+        #[cfg(any(windows, test))]
+        self.release_keys();
         self.release_mouse();
         self.cancel_frame_input();
         // ModifiersChanged tracks the window. Only key repeats belong to the old tab.
@@ -602,11 +618,21 @@ impl App {
     }
 
     fn send(&mut self, data: &str) {
+        self.send_input(!data.is_empty(), |app| {
+            data.is_empty()
+                || app
+                    .active()
+                    .io
+                    .as_ref()
+                    .is_none_or(|io| io.input.push(data.as_bytes()))
+        })
+    }
+    fn send_input(&mut self, scroll: bool, push: impl FnOnce(&mut Self) -> bool) {
         if self.active().paste.is_some() {
             return self.toast(self.lang.tr("Paste in progress", "正在貼上"));
         }
         if self.c.scrolling.scroll_to_bottom_on_input
-            && !data.is_empty()
+            && scroll
             && self.active().screen.term.grid().display_offset() != 0
         {
             self.dirty = true;
@@ -615,10 +641,7 @@ impl App {
                 .term
                 .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
         }
-        if !data.is_empty()
-            && let Some(io) = &self.active().io
-            && !io.input.push(data.as_bytes())
-        {
+        if !push(self) {
             self.notice = self.lang.tr("Input queue full", "輸入佇列已滿").into();
             self.tone = Tone::Error;
             self.dirty = true;
@@ -717,19 +740,18 @@ impl App {
                 return false;
             }
         }
-        let name = input::name(key);
-        if repeat
-            && down
-            && !self.active().pass
-            && (self
+        if repeat && down && !self.active().pass {
+            let name = input::name(key);
+            if self
                 .c
                 .bindings
                 .get(&input::chord(&name, self.mods))
                 .is_some_and(|a| a == "paste")
                 || self.c.clipboard.ctrl_copy_paste()
-                    && input::ctrl_copy_paste(&name, self.mods) == Some("paste"))
-        {
-            return false;
+                    && input::ctrl_copy_paste(&name, self.mods) == Some("paste")
+            {
+                return false;
+            }
         }
         self.held.accept(key, down, repeat)
     }
@@ -753,6 +775,14 @@ impl App {
                 if *is_synthetic
                     || !self.accept_key(event.physical_key, event.state.is_pressed(), event.repeat)
                 {
+                    return;
+                }
+                #[cfg(windows)]
+                if self.active().screen.win32_input()
+                    && let Some(window) = &self.window
+                {
+                    let native = self.key_source.event(window.id(), event);
+                    self.win32_event(native, event.text.as_deref().unwrap_or(""));
                     return;
                 }
             }
@@ -901,6 +931,51 @@ impl App {
         Some(action)
     }
     fn key_event(&mut self, k: &str, text: &str, logical: &Key) {
+        self.route_press(k, text, |app, mode| {
+            let data = input::encode_key(
+                k,
+                text,
+                app.mods,
+                mode,
+                app.active().screen.backarrow(),
+                logical,
+                || app.num_lock(),
+            );
+            app.send(&data);
+        });
+    }
+
+    #[cfg(any(windows, test))]
+    fn win32_event(&mut self, event: input::win32::Event<'_>, text: &str) {
+        if !event.down {
+            // A menu or composition may have started since the press.
+            if let Some(io) = &self.tabs[self.index].io {
+                self.win32_keys.release(event, &io.input);
+            }
+            return;
+        }
+        if !self.focused || self.ime_active || !self.preedit.is_empty() || event.key.vk == 0xe5 {
+            // VK_PROCESSKEY belongs to the IME even before its first preedit.
+            return;
+        }
+        let k = input::name(event.physical);
+        if event.repeat
+            && self.terminal_shortcut(&k, *self.active().screen.term.mode())
+                == Some("toggle_passthrough")
+        {
+            return;
+        }
+        self.route_press(&k, text, |app, _| {
+            app.send_input(!event.is_modifier(), |app| {
+                let Some(io) = &app.tabs[app.index].io else {
+                    return true;
+                };
+                app.win32_keys.press(event, &io.input)
+            });
+        });
+    }
+
+    fn route_press(&mut self, k: &str, text: &str, forward: impl FnOnce(&mut Self, TermMode)) {
         self.dirty |= !self.cursor_on;
         self.cursor_on = true;
         self.blink = Instant::now() + Duration::from_millis(550);
@@ -981,24 +1056,10 @@ impl App {
                 return;
             }
         }
-        let data = input::encode_key(
-            k,
-            text,
-            self.mods,
-            mode,
-            self.active().screen.backarrow(),
-            logical,
-            || self.num_lock(),
-        );
-        let data = if cfg!(windows) && self.active().screen.win32_input() {
-            input::conpty_key(data, self.mods)
-        } else {
-            data
-        };
         if self.bench && k == "x" {
             self.start_timing(false)
         }
-        self.send(&data);
+        forward(self, mode);
     }
 
     fn scale(&mut self, dpi: f32) {
@@ -1061,6 +1122,10 @@ impl App {
                         .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
                 }
                 let mut ev = t.screen.events.0.borrow_mut().take();
+                #[cfg(any(windows, test))]
+                if i == self.index && ev.win32_input_ended {
+                    self.win32_keys.reset(Some(&io.input), false);
+                }
                 if let Some(run) = &mut self.soak {
                     run.unexpected |= ev.clipboard.is_some();
                 }
@@ -1810,7 +1875,14 @@ fn main() {
     let command = (!cli.settings).then(|| cli.command(&c).unwrap_or_else(|e| cli::invalid(e)));
     #[cfg(target_os = "linux")]
     let fallback = linux_display::retry();
-    let el = EventLoop::with_user_event().build().unwrap_or_else(|e| {
+    let mut builder = EventLoop::with_user_event();
+    #[cfg(windows)]
+    let key_source = input::win32::native::Source::default();
+    #[cfg(windows)]
+    if !cli.settings {
+        key_source.install(&mut builder);
+    }
+    let el = builder.build().unwrap_or_else(|e| {
         #[cfg(target_os = "linux")]
         if let Some(mut cmd) = fallback {
             use std::os::unix::process::CommandExt;
@@ -1849,6 +1921,10 @@ fn main() {
     let mut first = Tab::spawn(&c, size, wake.clone(), shell, cmd);
     first.name = cli.title;
     let mut app = App::new(c, path, lang, first, wake, queued);
+    #[cfg(windows)]
+    {
+        app.key_source = key_source;
+    }
     app.watch_config();
     app.notice = notice;
     app.tone = Tone::Error;
@@ -1880,6 +1956,10 @@ impl App {
             composition: None,
             ime_active: false,
             held: Default::default(),
+            #[cfg(windows)]
+            key_source: Default::default(),
+            #[cfg(any(windows, test))]
+            win32_keys: Default::default(),
             d_down: false,
             canceled_ime: false,
             recovery: Recovery::default(),
@@ -2212,6 +2292,171 @@ mod input_tests {
         app.mods = Mods::empty();
         app.key("x", "x");
         received(&dir, b"\0\0#\x1b0\x1b\x08\x1b[1;5B\x1b\x1fx");
+    }
+
+    fn win32(app: &mut App, event: input::win32::Event<'_>) {
+        assert!(app.active().screen.win32_input());
+        if app.accept_key(event.physical, event.down, event.repeat) {
+            app.win32_event(event, event.text.unwrap_or(""));
+        }
+    }
+
+    #[test]
+    fn win32_shortcuts_own_the_whole_press_and_passthrough_keeps_repeat() {
+        use input::win32::{Event, press};
+        use winit::keyboard::KeyCode::*;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b[?9001h");
+        app.c.bindings.insert("ctrl+j".into(), "zoom_in".into());
+        let size = app.c.font.size;
+        let j = press(KeyJ, 74, 36, 8);
+        let up = |e| Event { down: false, ..e };
+        app.mods = Mods::CONTROL;
+        win32(&mut app, j);
+        win32(&mut app, up(j));
+        assert!(app.c.font.size > size);
+        let toggle = press(F12, 123, 88, 24);
+        app.mods |= Mods::SHIFT;
+        win32(&mut app, toggle);
+        win32(
+            &mut app,
+            Event {
+                repeat: true,
+                ..toggle
+            },
+        );
+        win32(&mut app, up(toggle));
+        assert!(app.active().pass);
+        app.mods = Mods::CONTROL;
+        win32(&mut app, j);
+        win32(
+            &mut app,
+            Event {
+                repeat: true,
+                count: 3,
+                ..j
+            },
+        );
+        app.mods = Mods::empty();
+        app.popup(0, 0, 0);
+        win32(&mut app, up(j));
+        let esc = press(Escape, 27, 1, 0);
+        win32(&mut app, esc);
+        win32(&mut app, up(esc));
+        assert!(app.menu.is_none());
+        app.send("!");
+        received(
+            &dir,
+            b"\x1b[74;36;10;1;8;1_\x1b[74;36;10;1;8;3_\x1b[74;36;10;0;8;1_!",
+        );
+    }
+
+    #[test]
+    fn win32_ime_commit_and_paste_are_atomic_text_without_stray_releases() {
+        use input::win32::{Event, press};
+        use winit::keyboard::KeyCode::*;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b[?9001h\x1b[?2004h");
+        let process = press(KeyA, 0xe5, 30, 0);
+        win32(&mut app, process);
+        win32(
+            &mut app,
+            Event {
+                down: false,
+                ..process
+            },
+        );
+        app.dispatch(WindowEvent::Ime(Ime::Enabled));
+        let enter = press(Enter, 13, 28, 0);
+        win32(&mut app, enter);
+        app.dispatch(WindowEvent::Ime(Ime::Preedit("中".into(), None)));
+        win32(&mut app, enter);
+        app.dispatch(WindowEvent::Ime(Ime::Commit("中文".into())));
+        app.dispatch(WindowEvent::Ime(Ime::Disabled));
+        win32(
+            &mut app,
+            Event {
+                down: false,
+                ..enter
+            },
+        );
+        let ctrl = press(ControlRight, 17, 0x11d, 4);
+        win32(&mut app, ctrl);
+        app.deliver(app.active().id, "貼上".into());
+        win32(
+            &mut app,
+            Event {
+                down: false,
+                ..ctrl
+            },
+        );
+        app.send("!");
+        received(
+            &dir,
+            "中文\x1b[17;29;0;1;260;1_\x1b[17;29;0;0;256;1_\x1b[200~貼上\x1b[201~!".as_bytes(),
+        );
+    }
+
+    #[test]
+    fn win32_focus_loss_releases_once_and_mode_reset_forgets_held_keys() {
+        use input::win32::{Event, press};
+        use winit::keyboard::KeyCode::*;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"\x1b[?9001h");
+        let x = Event {
+            text: Some("x"),
+            ..press(KeyX, 88, 45, 0)
+        };
+        let release = Event { down: false, ..x };
+        for _ in 0..2 {
+            win32(&mut app, x);
+            app.focus_changed(false);
+            app.focus_changed(true);
+            win32(&mut app, Event { repeat: true, ..x });
+            win32(&mut app, release);
+        }
+        win32(&mut app, x);
+        assert!(
+            app.active()
+                .io
+                .as_ref()
+                .unwrap()
+                .output
+                .push(b"\x1b[?9001l\x1b[?9001h")
+        );
+        app.pump();
+        win32(&mut app, Event { repeat: true, ..x });
+        win32(&mut app, release);
+        app.send("!");
+        let down = "\x1b[88;45;120;1;0;1_";
+        let up = "\x1b[88;45;120;0;0;1_";
+        received(&dir, format!("{down}{up}{down}{up}{down}!").as_bytes());
+    }
+
+    #[test]
+    fn win32_tab_switch_releases_only_to_the_original_pty() {
+        use input::win32::{Event, press};
+        use winit::keyboard::KeyCode;
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let mut app = receiver(&first);
+        app.tabs.push(receiver(&second).tabs.pop().unwrap());
+        for tab in &mut app.tabs {
+            tab.screen.feed(b"\x1b[?9001h");
+        }
+        let j = press(KeyCode::KeyJ, 74, 36, 8);
+        win32(&mut app, j);
+        app.activate(1);
+        win32(&mut app, Event { repeat: true, ..j });
+        win32(&mut app, Event { down: false, ..j });
+        app.send("!");
+        app.activate(0);
+        app.send("!");
+        received(&first, b"\x1b[74;36;10;1;8;1_\x1b[74;36;10;0;0;1_!");
+        received(&second, b"!");
     }
 
     #[test]

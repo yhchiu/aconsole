@@ -3,15 +3,15 @@ use winit::keyboard::KeyCode;
 
 #[cfg(windows)]
 #[test]
-fn conpty_ctrl_j_is_distinct_from_enter_and_escape_does_not_wait() {
+fn conpty_preserves_control_chords_and_escape_does_not_wait() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("keys.ps1"),
         r#"
 [IO.File]::WriteAllText("$pwd\ready", "")
-foreach ($name in 'first','second','escape','enter') {
+foreach ($name in 'first','second','m','shift','h','i','z','slash','escape','enter') {
     $key = [Console]::ReadKey($true)
-    [IO.File]::WriteAllText("$pwd\$name", "$($key.Key) $([int]$key.KeyChar) $($key.Modifiers)")
+    [IO.File]::WriteAllText("$pwd\$name", "$([int]$key.Key) $([int]$key.KeyChar) $([int]$key.Modifiers)")
 }
 "#,
     )
@@ -22,20 +22,50 @@ foreach ($name in 'first','second','escape','enter') {
     );
     app.c.tabs.close_on_exit = "never".into();
     app.pump_until(|a| a.active().screen.win32_input() && dir.path().join("ready").exists());
-    app.mods = Mods::CONTROL;
-    app.key("j", "j");
-    app.key("j", "j");
-    app.mods = Mods::empty();
-    app.key("escape", "");
+    use KeyCode::*;
+    use input::win32::{Event, press};
+    let send = |app: &mut App, e: Event<'_>| {
+        app.mods = Mods::empty();
+        app.mods.set(Mods::CONTROL, e.key.flags & 8 != 0);
+        app.mods.set(Mods::SHIFT, e.key.flags & 16 != 0);
+        app.win32_event(e, "");
+        app.win32_event(Event { down: false, ..e }, "");
+    };
+    for key in [
+        press(KeyJ, 74, 36, 8),
+        press(KeyJ, 74, 36, 8),
+        press(KeyM, 77, 50, 8),
+        press(Enter, 13, 28, 16),
+        press(KeyH, 72, 35, 8),
+        press(KeyI, 73, 23, 8),
+        press(KeyZ, 90, 44, 24),
+        press(Slash, 191, 53, 8),
+        press(Escape, 27, 1, 0),
+    ] {
+        send(&mut app, key);
+    }
     app.pump_until(|_| dir.path().join("escape").exists());
-    app.key("enter", "\r");
+    send(&mut app, press(Enter, 13, 28, 0));
     app.pump_until(|a| a.active().finished.is_some());
     assert_eq!(app.active().finished, Some(Ok(0)));
-    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
-    assert_eq!(read("first"), "J 10 Control");
-    assert_eq!(read("second"), "J 10 Control");
-    assert_eq!(read("escape"), "Escape 27 None");
-    assert_eq!(read("enter"), "Enter 13 None");
+    for (name, expected) in [
+        ("first", "74 10 4"),
+        ("second", "74 10 4"),
+        ("m", "77 13 4"),
+        ("shift", "13 13 2"),
+        ("h", "72 8 4"),
+        ("i", "73 9 4"),
+        ("z", "90 26 6"),
+        ("slash", "191 0 4"),
+        ("escape", "27 27 0"),
+        ("enter", "13 13 0"),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(name)).unwrap(),
+            expected,
+            "{name}"
+        );
+    }
 }
 
 #[test]

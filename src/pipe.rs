@@ -15,6 +15,7 @@ pub fn next_id() -> u64 {
 struct State {
     data: VecDeque<u8>,
     reserved: usize,
+    release_budget: usize,
     high: usize,
     closed: bool,
     pushed: Option<Instant>,
@@ -46,9 +47,22 @@ impl Pipe {
         self.ready.notify_all()
     }
     pub fn push(&self, data: &[u8]) -> bool {
+        self.enqueue(data, None)
+    }
+    /// Atomically change the space held for future key releases. Ordinary
+    /// input and terminal replies must leave this space free too.
+    pub fn push_keys(&self, data: &[u8], release_budget: usize) -> bool {
+        self.enqueue(data, Some(release_budget))
+    }
+    fn enqueue(&self, data: &[u8], release_budget: Option<usize>) -> bool {
         let mut s = self.state.lock().unwrap();
-        if s.closed || s.data.len() + s.reserved + data.len() > MIB {
+        let budget = release_budget.unwrap_or(s.release_budget);
+        if s.closed || budget > MIB || s.data.len() + s.reserved + data.len() > MIB - budget {
             return false;
+        }
+        s.release_budget = budget;
+        if data.is_empty() {
+            return true;
         }
         s.data.extend(data);
         if self.tracing {
@@ -118,6 +132,21 @@ impl Pipe {
         result.map(|_| true)
     }
 }
+#[test]
+fn release_capacity_is_shared_with_replies_and_freed_on_reset() {
+    let pipe = Pipe::default();
+    assert!(pipe.push_keys(b"a", 32));
+    assert!(pipe.push(&vec![0; MIB - 33]));
+    assert!(!pipe.push(b"reply"));
+    assert!(!pipe.push_keys(b"b", 64));
+    assert!(pipe.push_keys(&[1; 32], 0));
+    assert_eq!(pipe.stats(), (MIB, MIB));
+    pipe.take(64);
+    assert!(pipe.push_keys(b"c", 32));
+    assert!(pipe.push_keys(b"", 0));
+    assert!(pipe.push(&[1; 63]));
+}
+
 #[test]
 fn pressure() {
     let p = Pipe::default();
