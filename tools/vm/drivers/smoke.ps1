@@ -14,11 +14,12 @@ $reason = 'process'
 $app = Start-Process .\aconsole.exe -ArgumentList '--config smoke.toml' -PassThru -NoNewWindow
 try {
     $limit = [DateTime]::UtcNow.AddSeconds(40)
+    # The initial window can respond before the terminal sets its first title.
     do {
         Start-Sleep -Milliseconds 250
         $app.Refresh()
         if ($app.HasExited -or [DateTime]::UtcNow -gt $limit) { throw }
-    } until ($app.MainWindowHandle -ne 0 -and $app.Responding)
+    } until ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -clike 'aconsole — *' -and $app.Responding)
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode) { throw }
 } finally {
     if (!$app.HasExited) { $app.Kill() }
