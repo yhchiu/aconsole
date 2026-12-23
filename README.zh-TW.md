@@ -2,7 +2,7 @@
 
 [English](README.md) | 繁體中文
 
-aconsole 是一款支援 Windows 與 Linux 的輕量桌面終端機，設計目標是在長時間使用多個分頁時，仍能維持低 CPU 與低記憶體用量。
+aconsole 是一款支援 Windows 與 Linux 的輕量終端機，設計目標是在長時間使用多個分頁時，仍能維持低 CPU 與低記憶體用量。
 
 ![aconsole 開啟四個分頁，顯示 Git 歷史、中英文混排與終端機色彩](docs/images/zh-TW/terminal.png)
 

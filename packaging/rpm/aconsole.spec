@@ -10,7 +10,7 @@
 Name: aconsole
 Version: %{version}
 Release: 1
-Summary: Lightweight desktop terminal
+Summary: Lightweight terminal emulator
 License: GPL-3.0-only AND OFL-1.1
 URL: https://github.com/yhchiu/aconsole
 ExclusiveArch: x86_64

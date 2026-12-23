@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-aconsole is a lightweight desktop terminal for Windows and Linux. It is built to keep CPU and memory use low while many tabs stay open for a long time.
+aconsole is a lightweight terminal emulator for Windows and Linux. It is built to keep CPU and memory use low while many tabs stay open for a long time.
 
 ![aconsole with four tabs showing a Git history, wide characters, and terminal colors](docs/images/en/terminal.png)
 

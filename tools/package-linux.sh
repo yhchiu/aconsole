@@ -64,7 +64,7 @@ Recommends: libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers, fonts-noto-cjk
 Section: x11
 Priority: optional
 Homepage: https://github.com/yhchiu/aconsole
-Description: lightweight desktop terminal
+Description: lightweight terminal emulator
  aconsole keeps CPU and memory use low while many tabs stay open for a long
  time. It supports X11 and Wayland, and its interface is available in English
  and Traditional Chinese.
