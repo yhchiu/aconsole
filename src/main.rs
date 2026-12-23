@@ -990,7 +990,7 @@ impl App {
             logical,
             || self.num_lock(),
         );
-        let data = if cfg!(windows) && self.active().screen.win32_input {
+        let data = if cfg!(windows) && self.active().screen.win32_input() {
             input::conpty_key(data, self.mods)
         } else {
             data

@@ -21,7 +21,7 @@ foreach ($name in 'first','second','escape','enter') {
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -File keys.ps1",
     );
     app.c.tabs.close_on_exit = "never".into();
-    app.pump_until(|a| a.active().screen.win32_input && dir.path().join("ready").exists());
+    app.pump_until(|a| a.active().screen.win32_input() && dir.path().join("ready").exists());
     app.mods = Mods::CONTROL;
     app.key("j", "j");
     app.key("j", "j");

@@ -16,13 +16,22 @@ pub struct Events {
     pub directory: Option<String>,
     pub clipboard: Option<Vec<u8>>,
     backarrow: bool,
+    win32_input: bool,
+    // A reset and a new request can arrive in the same PTY read.
+    pub win32_input_ended: bool,
 }
 impl Events {
     /// Drain pending events without resetting the mode used for DECRQM replies.
     pub fn take(&mut self) -> Self {
         let pending = std::mem::take(self);
         self.backarrow = pending.backarrow;
+        self.win32_input = pending.win32_input;
         pending
+    }
+
+    fn set_win32_input(&mut self, enabled: bool) {
+        self.win32_input_ended |= self.win32_input && !enabled;
+        self.win32_input = enabled;
     }
 }
 #[derive(Clone, Default)]
@@ -35,10 +44,17 @@ impl EventListener for Listener {
             Event::ResetTitle => out.title = Some(String::new()),
             Event::Bell => out.bell = true,
             Event::PtyWrite(s) if out.reply.len() + s.len() <= 65536 => {
-                // Alacritty reports DECBKM as unknown. Keep its reply ordering and size.
+                // Keep the VT parser’s reply order and size for modes it does not track.
                 let reply = match (s.as_str(), out.backarrow) {
                     ("\x1b[?67;0$y", true) => "\x1b[?67;1$y",
                     ("\x1b[?67;0$y", false) => "\x1b[?67;2$y",
+                    ("\x1b[?9001;0$y", _) if cfg!(windows) => {
+                        if out.win32_input {
+                            "\x1b[?9001;1$y"
+                        } else {
+                            "\x1b[?9001;2$y"
+                        }
+                    }
                     _ => &s,
                 };
                 out.reply.push_str(reply);
@@ -63,7 +79,7 @@ enum PrivateModeSequence {
     },
 }
 impl PrivateModeSequence {
-    fn consume(&mut self, bytes: &[u8], events: &Listener, win32: &mut bool) {
+    fn consume(&mut self, bytes: &[u8], events: &Listener) {
         for &byte in bytes {
             match (&mut *self, byte) {
                 (Self::Idle, _) => break,
@@ -102,7 +118,7 @@ impl PrivateModeSequence {
                             events.0.borrow_mut().backarrow = byte == b'h';
                         }
                         if *win32_input {
-                            *win32 = byte == b'h';
+                            events.0.borrow_mut().set_win32_input(byte == b'h');
                         }
                     }
                     *self = Self::Idle;
@@ -122,7 +138,6 @@ pub struct Screen {
     pub term: Term<Listener>,
     pub events: Listener,
     parser: Processor,
-    pub win32_input: bool,
     private_mode: PrivateModeSequence,
     escape: bool,
     control: Option<u8>,
@@ -186,7 +201,6 @@ impl Screen {
             links: Links::default(),
             events,
             parser: Processor::new(),
-            win32_input: false,
             private_mode: PrivateModeSequence::Idle,
             escape: false,
             control: None,
@@ -222,9 +236,12 @@ impl Screen {
         self.events.0.borrow().backarrow
     }
 
+    pub fn win32_input(&self) -> bool {
+        self.events.0.borrow().win32_input
+    }
+
     fn advance(&mut self, bytes: &[u8]) {
-        self.private_mode
-            .consume(bytes, &self.events, &mut self.win32_input);
+        self.private_mode.consume(bytes, &self.events);
         self.parser.advance(&mut self.term, bytes);
     }
 
@@ -269,8 +286,9 @@ impl Screen {
                     match b {
                         b'[' => self.private_mode = PrivateModeSequence::Csi,
                         b'c' => {
-                            self.events.0.borrow_mut().backarrow = false;
-                            self.win32_input = false;
+                            let mut events = self.events.0.borrow_mut();
+                            events.backarrow = false;
+                            events.set_win32_input(false);
                         }
                         _ => (),
                     }
@@ -304,20 +322,45 @@ fn win32_input_negotiation_is_local_to_each_screen() {
         b"\x1b[?9001",
     ] {
         s.feed(bytes);
-        assert!(!s.win32_input);
+        assert!(!s.win32_input());
     }
     for &byte in b"\x1b[?9001;67;1004h" {
         s.feed(&[byte]);
     }
     s.events.0.borrow_mut().take();
-    assert!(s.win32_input && s.backarrow());
-    assert!(!other.win32_input);
+    assert!(s.win32_input() && s.backarrow());
+    assert!(!other.win32_input());
     s.feed(b"\x1b[?9001l");
-    assert!(!s.win32_input && s.backarrow());
+    assert!(!s.win32_input() && s.backarrow());
     s.feed(b"\x1b[?9001h");
-    assert!(s.win32_input);
+    assert!(s.win32_input());
     s.feed(b"\x1bc");
-    assert!(!s.win32_input);
+    assert!(!s.win32_input());
+}
+
+#[test]
+fn win32_mode_reports_and_reset_survive_chunk_boundaries() {
+    let mut s = Screen::new(Size(80, 10), 0, String::new());
+    let data = b"\x1b[?9001$p\x1b[?9001h\x1b[?9001$p\x1b[?9001l\x1b[?9001h";
+    for split in 0..=data.len() {
+        s.feed(&data[..split]);
+        s.feed(&data[split..]);
+        let events = s.events.0.borrow_mut().take();
+        assert_eq!(
+            events.reply,
+            if cfg!(windows) {
+                "\x1b[?9001;2$y\x1b[?9001;1$y"
+            } else {
+                "\x1b[?9001;0$y\x1b[?9001;0$y"
+            }
+        );
+        assert!(events.win32_input_ended && s.win32_input());
+        s.feed(b"\x1b[?9001h");
+        assert!(!s.events.0.borrow_mut().take().win32_input_ended);
+        s.feed(b"\x1bc");
+        assert!(s.events.0.borrow_mut().take().win32_input_ended);
+        assert!(!s.win32_input());
+    }
 }
 
 #[test]

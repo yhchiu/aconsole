@@ -228,6 +228,8 @@ pub fn encode_key(
     out
 }
 
+pub mod win32;
+
 // ConPTY reconstructs a bare LF as Ctrl+Enter. Send the J key explicitly,
 // keeping LF as its character for programs that read VT input.
 pub fn conpty_key(data: String, mods: Mods) -> String {
@@ -253,7 +255,12 @@ pub fn conpty_key(data: String, mods: Mods) -> String {
             }
             let vk = key as u8;
             let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) };
-            (vk, scan, *ch, ALT | (SHIFT * u8::from(key & 0x100 != 0)))
+            (
+                vk,
+                scan as u16,
+                *ch,
+                ALT | (SHIFT * u8::from(key & 0x100 != 0)),
+            )
         }
         // ConPTY also starts treating CSI ... R as a cursor position reply.
         [27, b'[', b'1', b';', b'2'..=b'8', b'R'] => {
@@ -264,8 +271,15 @@ pub fn conpty_key(data: String, mods: Mods) -> String {
         }
         _ => return data,
     };
-    // Vk;Sc;Uc;Kd;Cs;Rc. Queue press and release together for each key-down.
-    format!("\x1b[{vk};{scan};{ch};1;{flags};1_\x1b[{vk};{scan};{ch};0;{flags};1_")
+    let key = win32::Key {
+        vk: vk.into(),
+        scan,
+        flags: flags.into(),
+    };
+    let mut output = String::with_capacity(48);
+    key.write(&mut output, true, ch.into(), 1);
+    key.write(&mut output, false, ch.into(), 1);
+    output
 }
 
 #[test]
