@@ -315,3 +315,19 @@ before、open、after 依序列出私有合計中位、合計峰值、Swap 峰�
 ~~~sh
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/linux_desktop.py x11 settings-idle
 ~~~
+
+## 離線重播 Codex 選取操作
+
+這項測試會覆寫剪貼簿、送鍵、移動滑鼠，並從回送位址送出 5,000 行合成對話。請使用獨立的拋棄式桌面與 Codex CLI 0.178.0，無須登入。下列指令都在 `tools/vm` 執行。Linux 需有 Xvfb、Xlib、xdotool 與 xclip。
+
+```sh
+xvfb-run -a -s '-screen 0 1920x1200x24 -nolisten tcp' python3 -B -m replay --app ../../target/release/aconsole --repeat 5
+```
+
+在已授權的 KVM 主機準備本版的 `tools/vm` 目錄、release 執行檔及微軟 Windows Terminal 1.25.3551.0 x64 可攜版 ZIP。沿用本指南的唯讀 Windows 基底與工具快取，`LAB` 指向該主機儲存庫外的設定檔絕對路徑，設定 `exclusive = true`。程式會核對 ZIP 雜湊、取得鎖並建立獨立寫入層。若有競爭負載、樣本不完整或測試中斷，整輪作廢。
+
+```sh
+python3 -B -m replay.windows --config "$LAB" --app "$EXE" --wt "$ZIP" --order a7,w7,w5,a5,ab,wb
+```
+
+`a` 與 `w` 分別代表 aconsole 與 Windows Terminal，`5`、`7` 及 `b` 分別代表 Windows PowerShell、PowerShell 7 與 Git Bash。第二輪反向執行。加 `--auto` 測放開自動複製，手動模式可用 `--distance` 改變越界像素。Windows 的 `--quick` 只供診斷。以 `replay.fixture.summary` 求各組樣本數、中位數及最近秩 P95。時間以毫秒計，讀回成本已含在複製時間中。每筆 EdgeRows 減 30 再除以換算成秒的 Hold 得到每秒新增行數。Linux 包含外部指令延遲，限同平台比較。

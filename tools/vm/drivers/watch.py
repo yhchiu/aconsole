@@ -30,7 +30,23 @@ def read():
         return ""
 
 
-def measure_session(proc, pointer=True):
+def measure_session(proc, pointer=True, between=False):
+    # In a long replay only wake the RDP client between cases. Its pointer
+    # must never overwrite a guest-side drag coordinate.
+    if between:
+        index = 0
+        while proc.poll() is None:
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                if Path(f"between{index}").exists():
+                    subprocess.run(
+                        ["xdotool", "mousemove", str(1570 + index), "905"],
+                        check=True, timeout=5,
+                    )
+                    index += 1
+        Path("viewer-exit").write_text(str(proc.returncode))
+        return
     # Guest-side injected keys are invisible to the RDP client. Keep the
     # pointer in the unused margin of the 1600x1200 measurement desktop.
     if not pointer:
@@ -107,7 +123,7 @@ def phase(i, size, password):
                 target=disconnect, args=(proc.stdout,), daemon=True
             )
             observer.start()
-            measure_session(proc, sys.argv[4] == "move")
+            measure_session(proc, sys.argv[4] == "move", sys.argv[4] == "between")
             observer.join(2)
             return
         marker = sys.argv[2] + i

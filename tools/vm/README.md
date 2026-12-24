@@ -315,3 +315,19 @@ The full idle and echo run for one release terminal before and after opening set
 ~~~sh
 xvfb-run -a -s "-screen 0 1920x1200x24" python3 -B tools/vm/linux_desktop.py x11 settings-idle
 ~~~
+
+## Offline Codex selection replay
+
+Use a disposable, isolated desktop. This test replaces the clipboard, injects input and serves a synthetic 5,000-line answer on loopback. It needs no account. Run from `tools/vm` with Codex CLI 0.178.0. On Linux use Xvfb, Xlib, xdotool and xclip.
+
+```sh
+xvfb-run -a -s '-screen 0 1920x1200x24 -nolisten tcp' python3 -B -m replay --app ../../target/release/aconsole --repeat 5
+```
+
+On the authorized KVM host, stage a copy of the checkout's `tools/vm` tree, the release executable and Microsoft's Windows Terminal 1.25.3551.0 x64 portable ZIP. Use the prepared Windows base and tool cache from this guide. Set `LAB` to the absolute path of the external config on that host with `exclusive = true`. The driver checks the ZIP digest, uses the lock and a fresh overlay, then discards the run on competing load or incomplete samples.
+
+```sh
+python3 -B -m replay.windows --config "$LAB" --app "$EXE" --wt "$ZIP" --order a7,w7,w5,a5,ab,wb
+```
+
+Use `a` for aconsole, `w` for Windows Terminal and `5`, `7` or `b` for Windows PowerShell, PowerShell 7 or Git Bash. Reverse the order on the second pass. Add `--auto` for copy on release, or vary `--distance` in pixels for manual edge scrolling. Windows `--quick` is diagnostic only. Read each sample group with `replay.fixture.summary` (count, median, nearest-rank P95). Times are milliseconds. Read cost is included in the copy time. For each drag subtract 30 from EdgeRows and divide by Hold in seconds. Linux includes external command latency. Compare only on the same platform. A failed or incomplete run has no usable samples.
