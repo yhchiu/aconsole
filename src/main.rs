@@ -214,6 +214,8 @@ struct App {
     report: Option<(MouseButton, u8, bool)>,
     menu: Option<Menu>,
     pointer: (u32, u32),
+    // Hit testing clamps to the window, but captured drags can go above it.
+    above_window: u32,
     mods: Mods,
     preedit: String,
     base: f32,
@@ -457,6 +459,7 @@ impl App {
         }
     }
     fn move_pointer(&mut self, position: (u32, u32)) {
+        self.above_window = 0;
         let previous = std::mem::replace(&mut self.pointer, position);
         if self.selecting.is_some() && !self.dirty && previous != position {
             // These overlays can change even when the selection stays put.
@@ -847,7 +850,8 @@ impl App {
                 &event.logical_key,
             ),
             WindowEvent::CursorMoved { position, .. } => {
-                self.move_pointer((position.x as u32, position.y as u32))
+                self.move_pointer((position.x as u32, position.y as u32));
+                self.above_window = (-position.y) as u32;
             }
             WindowEvent::CursorLeft { .. } => {
                 self.frame.pointer_inside = false;
@@ -2017,6 +2021,7 @@ impl App {
             report: None,
             menu: None,
             pointer: (0, 0),
+            above_window: 0,
             mods: Mods::empty(),
             preedit: String::new(),
             base: c.font.size,

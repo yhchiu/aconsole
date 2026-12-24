@@ -24,7 +24,7 @@
 每一項獨立提交，隨附相關測試及[驗證紀錄](verification.md)。先完成該項檢查再開始下一項。調查若找不到可重現且可歸因的成本，記錄證據、保留未解項目，略過對應的推測性修改，繼續其他獨立項目。
 
 - [x] [01　保留可重跑的 Codex 操作與資料核對](issues/01-replay.md)
-- [ ] [02　讓拖曳越界時能快速跨頁、慢速微調](issues/02-drag.md)
+- [x] [02　讓拖曳越界時能快速跨頁、慢速微調](issues/02-drag.md)
 - [ ] [03　量出長段複製耗時在哪個步驟](issues/03-copy-measurement.md)
 - [ ] [04　降低已確認的大量複製成本](issues/04-copy.md)
 - [ ] [05　分開量測終端回顯、Codex 編輯與桌面讀回](issues/05-input-measurement.md)

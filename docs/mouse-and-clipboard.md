@@ -13,7 +13,7 @@ English | [繁體中文](mouse-and-clipboard.zh-TW.md)
 | Ctrl+Shift+A | Selects the whole tab, including its history |
 | Esc | Clears the selection |
 
-Dragging past the top or bottom edge scrolls automatically. Dragging back to where you pressed clears the selection. To change where double-click splits words, use **Settings → Mouse → Word delimiters**.
+Drag just past the top or bottom edge to scroll one row at a time. Move farther out to scroll faster, up to five rows at a time. Move back inside or release the button to stop scrolling. Dragging back to where you pressed clears the selection. To change where double-click splits words, use **Settings → Mouse → Word delimiters**.
 
 After dragging, you can still hold Shift and click to extend the selection. A plain left click in the terminal, typing or pasting clears the highlight and leaves the clipboard intact. This also works when tmux handles the click.
 

@@ -466,6 +466,23 @@ fn whole() {
     }
 }
 use alacritty_terminal::grid::{Dimensions, Scroll};
+
+// Keep the first three quarters of a row precise. Bound the work per
+// wakeup even when the mouse is captured far outside the window.
+fn drag_step(y: i64, top: u32, rows: usize, height: u32) -> i32 {
+    let top = i64::from(top);
+    let height = i64::from(height.max(1));
+    let bottom = top + rows as i64 * height - 1;
+    let (sign, distance) = if y <= top {
+        (1, top - y)
+    } else if y >= bottom {
+        (-1, y - bottom)
+    } else {
+        return 0;
+    };
+    sign * (1 + (4 * distance / (3 * height)).min(4) as i32)
+}
+
 impl App {
     pub fn scroll(&mut self, n: i32) {
         self.tab().screen.term.scroll_display(Scroll::Delta(n));
@@ -482,20 +499,29 @@ impl App {
         if matches!(self.selecting, Some(Drag::Linear { .. })) && selection.is_empty() {
             return;
         }
-        let y = self.margins().1;
-        let dir = if self.pointer.1 <= y {
-            1
-        } else if self.pointer.1 + 1 >= y + self.size.1 as u32 * self.cell.1 {
-            -1
-        } else {
+        let y = i64::from(self.pointer.1) - i64::from(self.above_window);
+        let step = drag_step(y, self.margins().1, self.size.1, self.cell.1);
+        if step == 0 {
             return;
-        };
-        if Instant::now() >= self.scroll_time {
-            self.scroll(dir);
-            self.extend();
-            self.scroll_time = Instant::now() + Duration::from_millis(45)
         }
-        *next = Some(self.scroll_time);
+        let grid = self.active().screen.term.grid();
+        let available = if step > 0 {
+            grid.history_size() - grid.display_offset()
+        } else {
+            grid.display_offset()
+        };
+        if available == 0 {
+            return;
+        }
+        if Instant::now() >= self.scroll_time {
+            self.scroll(step);
+            self.extend();
+            self.scroll_time = Instant::now() + Duration::from_millis(45);
+            if available <= step.unsigned_abs() as usize || self.selecting.is_none() {
+                return;
+            }
+        }
+        *next = Some(next.map_or(self.scroll_time, |due| due.min(self.scroll_time)));
     }
     pub fn track(&self) -> Option<bar::Rect> {
         let mode = &self.c.scrolling.show_scrollbar;
@@ -784,4 +810,67 @@ fn expanding_keeps_word_line_and_block_boundaries() {
             Some(SelectionRange::new(start, end, true))
         );
     }
+}
+
+#[test]
+fn edge_distance_is_symmetric_and_relative_to_cell_height() {
+    for h in [12, 22, 32, 48] {
+        let bottom = 16 + 40 * h - 1;
+        for (d, speed) in [
+            (0, 1),
+            (1, 1),
+            (h / 2, 1),
+            (h, 2),
+            (2 * h, 3),
+            (3 * h, 5),
+            (u32::MAX as i64, 5),
+        ] {
+            assert_eq!(drag_step(16 - d, 16, 40, h as u32), speed);
+            assert_eq!(drag_step(bottom + d, 16, 40, h as u32), -speed);
+        }
+        assert_eq!(drag_step(17, 16, 40, h as u32), 0);
+        assert_eq!(drag_step(bottom - 1, 16, 40, h as u32), 0);
+    }
+    assert_eq!(drag_step(-24, 16, 40, 22), 3);
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn delayed_drag_wakes_once_and_stops_at_both_limits_or_on_cancel() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.tab().screen.feed(&[b'\n'; 31]); // Eight lines of history.
+    let (x, y, _, _) = app.margins();
+    let (w, h) = app.cell;
+    app.pointer = (x + 5 * w, y + 4 * h);
+    app.select();
+    app.move_pointer((x, 0));
+    app.above_window = 400;
+    let tick = |app: &mut App| {
+        app.scroll_time = Instant::now() - Duration::from_secs(1);
+        let mut next = None;
+        app.scroll_tick(&mut next);
+        (
+            app.active().screen.term.grid().display_offset(),
+            next.is_some(),
+        )
+    };
+    assert_eq!(tick(&mut app), (5, true));
+    assert_eq!(range(&app.active().screen).unwrap().start.line, Line(-5));
+    let earlier = Instant::now();
+    let mut next = Some(earlier);
+    app.scroll_tick(&mut next);
+    assert_eq!(next, Some(earlier));
+    assert_eq!(tick(&mut app), (8, false));
+    app.dirty = false;
+    assert_eq!(tick(&mut app), (8, false));
+    assert!(!app.dirty);
+    app.move_pointer((x, y + h));
+    assert_eq!(tick(&mut app), (8, false));
+    app.move_pointer((x, y + 28 * h));
+    assert_eq!(tick(&mut app), (3, true));
+    assert_eq!(tick(&mut app), (0, false));
+    app.move_pointer((x, y));
+    app.focus_changed(false);
+    assert_eq!(tick(&mut app), (0, false));
 }
