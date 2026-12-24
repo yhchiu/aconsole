@@ -6,6 +6,8 @@ mod benchmark;
 mod cli;
 mod clipboard;
 mod copy;
+#[cfg(any(test, feature = "perf-probes"))]
+mod copy_probe;
 #[cfg(feature = "perf-probes")]
 mod cost;
 mod diagnostics;
@@ -187,6 +189,8 @@ struct App {
     stats: diagnostics::Report,
     #[cfg(feature = "perf-probes")]
     cost: Option<cost::Cost>,
+    #[cfg(any(test, feature = "perf-probes"))]
+    copy_probe: Option<copy_probe::Probe>,
     watch: Option<reload::Watch>,
     hover: Option<String>,
     hover_hit: Option<bar::Hit>,
@@ -1372,6 +1376,10 @@ impl App {
         }
     }
     fn submitted(&mut self) {
+        #[cfg(any(test, feature = "perf-probes"))]
+        if let Some(p) = &mut self.copy_probe {
+            p.submitted();
+        }
         #[cfg(feature = "perf-probes")]
         if let Some(c) = &mut self.cost {
             c.submitted();
@@ -1763,6 +1771,10 @@ impl ApplicationHandler<()> for App {
         {
             seq.received = Some(Instant::now());
         }
+        #[cfg(any(test, feature = "perf-probes"))]
+        if let Some(p) = &mut self.copy_probe {
+            p.event = Some(Instant::now());
+        }
         self.dispatch(e);
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -1981,6 +1993,8 @@ impl App {
             stats: Default::default(),
             #[cfg(feature = "perf-probes")]
             cost: cost::Cost::new(),
+            #[cfg(any(test, feature = "perf-probes"))]
+            copy_probe: copy_probe::Probe::new(),
             watch: None,
             hover: None,
             hover_hit: None,

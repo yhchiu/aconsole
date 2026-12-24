@@ -75,6 +75,13 @@ impl App {
         self.dirty = true
     }
     pub fn copy_action(&mut self, key: &str) {
+        self.copy_using(key, |app, data| app.write(data).is_ok());
+    }
+    pub(super) fn copy_using(
+        &mut self,
+        key: &str,
+        write: impl FnOnce(&mut Self, copy::Output) -> bool,
+    ) {
         let fmt = match key {
             "copy_plain" => "plain",
             "copy_html" => "html",
@@ -83,7 +90,13 @@ impl App {
         }
         .to_owned();
         let colors = self.c.colors;
+        #[cfg(any(test, feature = "perf-probes"))]
+        let started = self.copy_probe.as_ref().map(|_| Instant::now());
         let out = copy::capture(&mut self.tab().screen, key, &fmt, colors);
+        #[cfg(any(test, feature = "perf-probes"))]
+        if let (Some(p), Some(start)) = (&mut self.copy_probe, started) {
+            p.captured(start, out.as_ref().ok());
+        }
         let l = self.lang;
         let (msg, tone) = match out {
             Err(copy::Failure::Empty) => (l.tr("Nothing to copy", "沒有可複製文字"), Tone::Error),
@@ -102,7 +115,12 @@ impl App {
                         data.text.len() + data.html.as_ref().map_or(0, String::len),
                     );
                 }
-                if self.write(data).is_err() {
+                let written = write(self, data);
+                #[cfg(any(test, feature = "perf-probes"))]
+                if let Some(p) = &mut self.copy_probe {
+                    p.written(written);
+                }
+                if !written {
                     (
                         l.tr("Clipboard write failed", "剪貼簿寫入失敗"),
                         Tone::Error,

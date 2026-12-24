@@ -25,7 +25,7 @@
 
 - [x] [01　保留可重跑的 Codex 操作與資料核對](issues/01-replay.md)
 - [x] [02　讓拖曳越界時能快速跨頁、慢速微調](issues/02-drag.md)
-- [ ] [03　量出長段複製耗時在哪個步驟](issues/03-copy-measurement.md)
+- [x] [03　量出長段複製耗時在哪個步驟](issues/03-copy-measurement.md)
 - [ ] [04　降低已確認的大量複製成本](issues/04-copy.md)
 - [ ] [05　分開量測終端回顯、Codex 編輯與桌面讀回](issues/05-input-measurement.md)
 - [ ] [06　改善已定位的前景輸入延遲](issues/06-input.md)

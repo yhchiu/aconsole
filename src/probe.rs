@@ -146,10 +146,6 @@ impl ApplicationHandler for Footprint {
             dpi: 1.,
             fonts: &mut fonts,
             font: &c.font,
-            lang: Lang::new(
-                &c.ui.language,
-                &sys_locale::get_locale().unwrap_or_default(),
-            ),
         }
         .text(0, 0, "0123456789 ABCDEF 中", [255; 3]);
         g.render().unwrap();
