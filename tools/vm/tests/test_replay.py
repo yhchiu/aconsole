@@ -60,3 +60,14 @@ class Replay(TestCase):
                     [lines[0][:-2]]+lines[1:]):
             with self.assertRaises(LabError):
                 results(bad, ["a7"], True, True)
+
+    def test_editing_requires_each_character_and_each_pixel_transition(self):
+        counts = {"Type": 48, "TypeRead": 48, "Paste": 10, "Newline": 10,
+                  "Delete": 10, "Clear": 10, "EditRead": 40}
+        lines = [f"metric ab {key} " + ",".join(["1.5"] * count)
+                 for key, count in counts.items()] + ["ok ab", "done"]
+        self.assertEqual(len(results(lines, ["ab"], False, False, True)), 1)
+        for bad in (lines[1:], lines[:3]+lines[4:], [lines[0]+",1"]+lines[1:],
+                    [lines[0][:-4]]+lines[1:]):
+            with self.assertRaises(LabError):
+                results(bad, ["ab"], False, False, True)

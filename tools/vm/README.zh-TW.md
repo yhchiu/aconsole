@@ -333,3 +333,5 @@ python3 -B -m replay.windows --config "$LAB" --app "$EXE" --wt "$ZIP" --order a7
 `a` 與 `w` 分別代表 aconsole 與 Windows Terminal，`5`、`7` 及 `b` 分別代表 Windows PowerShell、PowerShell 7 與 Git Bash。第二輪反向執行。加 `--auto` 測放開自動複製，手動模式可用 `--distance` 改變越界像素。Windows 的 `--quick` 只供診斷。以 `replay.fixture.summary` 求各組樣本數、中位數及最近秩 P95。時間以毫秒計，讀回成本已含在複製時間中。每筆 EdgeRows 減 30 再除以換算成秒的 Hold 得到每秒新增行數。Linux 包含外部指令延遲，限同平台比較。
 
 在儲存庫根目錄執行 `cargo test --locked --release --bin aconsole encode_numbered_rows -- --ignored --nocapture` 可單測編碼，逐次在計時後核對完整文字，列出行數、位元組、中位數及 P95 微秒數。桌面分段診斷使用 `perf-probes` 建置，只為受測程序設定 `ACONSOLE_COPY_TRACE=1` 並導出標準輸出。每筆 `copy_time` 依序記錄事件派送至擷取、擷取與編碼、剪貼簿寫入、寫完至下一次畫面提交的微秒數，接著為內容位元組、合計輸出緩衝容量、嘗試寫入次數和成功旗標（0 或 1）。操作重疊的樣本作廢。容量不含作業系統剪貼簿和配置器額外用量。正式驗收另以一般 release 重跑。
+
+Windows 指令加 `--edit` 可測 48 個單鍵、74 個中英字元貼上、Ctrl+J、Backspace 及 Ctrl+U。客體先用錯誤字串測試草稿判讀，再核對每次起始與目標像素及最後複製出的完整內容。TypeRead 與 EditRead 另量起始像素讀回。這裡量到客體桌面，專案 timing 診斷則追蹤帶編號的 PTY 回覆到畫面提交為止。

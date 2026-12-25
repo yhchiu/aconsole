@@ -19,6 +19,13 @@ try {
     }
     Note 'stage desktop'
     Add-Type -Path D:\perf.cs
+    $typing=Test-Path D:\edit
+    if($typing){
+        $line='a'+('x'*48)
+        foreach($bad in @(('a'+$line),($line+'x'),$line.Substring(1),($line+"`n"+$line))){
+            if([ScreenBench]::DraftLine($bad,$line)){throw 'text'}
+        }
+    }
     [void][ScreenBench]::SetCaretBlinkTime([uint32]::MaxValue)
     $base=(New-Item -ItemType Directory "$HOME\TerminalLab").FullName
     Set-Location $base
@@ -142,13 +149,21 @@ copy_tab="Ctrl+Shift+D"
             $test.auto=$auto
             $test.loops=10
             if ($quick){$test.loops=2}
-            if (!$auto){$test.All()}
+            if (!$auto -and !$typing){$test.All()}
             Note "calib $pair $($test.log)"
             $tasks=@("Highlight","Short","Edge","Jump","Range")
             if($auto){$tasks=@("Short","Jump")}
+            if($typing){$tasks=@("Typing","Edit")}
             foreach ($op in $tasks){
                 try{
                     switch ($op) {
+                        "Typing" {$test.Typing()}
+                        "Edit" {
+                            $test.Down()
+                            Start-Sleep -Seconds 2
+                            [Windows.Forms.Clipboard]::SetText($test.Draft)
+                            $test.Editing()
+                        }
                         "Highlight" {$test.Highlight()}
                         "Edge" {$test.Drag($op, $(if ($quick){1}else{5}))}
                         "Range" {$test.Drag($op, $(if ($quick){1}else{6}))}

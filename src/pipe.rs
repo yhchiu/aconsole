@@ -20,6 +20,9 @@ struct State {
     closed: bool,
     pushed: Option<Instant>,
     written: Option<Instant>,
+    // While tracing one key, retain the end of its first nonempty packet.
+    // A subsequent key release must not overwrite either timestamp.
+    input_end: Option<usize>,
 }
 #[derive(Default)]
 pub struct Pipe {
@@ -32,6 +35,14 @@ impl Pipe {
         Self {
             tracing,
             ..Self::default()
+        }
+    }
+    pub fn trace_next_input(&self) {
+        if self.tracing {
+            let mut s = self.state.lock().unwrap();
+            s.pushed = None;
+            s.written = None;
+            s.input_end = Some(0);
         }
     }
     pub fn timestamps(&self) -> (Option<Instant>, Option<Instant>) {
@@ -65,8 +76,11 @@ impl Pipe {
             return true;
         }
         s.data.extend(data);
-        if self.tracing {
+        if self.tracing && (s.input_end.is_none() || s.pushed.is_none()) {
             s.pushed = Some(Instant::now());
+            if s.input_end.is_some() {
+                s.input_end = Some(s.data.len());
+            }
         }
         s.high = s.high.max(s.data.len() + s.reserved);
         self.ready.notify_all();
@@ -75,6 +89,9 @@ impl Pipe {
     // A drained chunk remains in the byte budget until the terminal has
     // consumed it. The producer can fill only the other part of the pipe.
     pub fn consume(&self, max: usize, accept: impl FnOnce(&[u8])) -> bool {
+        self.consume_timed(max, |bytes, _| accept(bytes))
+    }
+    pub fn consume_timed(&self, max: usize, accept: impl FnOnce(&[u8], Option<Instant>)) -> bool {
         let mut state = self.state.lock().unwrap();
         let n = max.min(state.data.len());
         if n == 0 {
@@ -82,8 +99,11 @@ impl Pipe {
         }
         state.reserved = n;
         let bytes: Vec<_> = state.data.drain(..n).collect();
+        // Take the read timestamp under the same lock as the bytes. More
+        // output can arrive while the terminal parses this chunk.
+        let pushed = state.pushed;
         drop(state);
-        accept(&bytes);
+        accept(&bytes, pushed);
         drop(bytes);
         self.state.lock().unwrap().reserved = 0;
         self.ready.notify_all();
@@ -121,12 +141,24 @@ impl Pipe {
         }
         let n = 16384.min(s.data.len());
         s.reserved = n;
+        let mark = if self.tracing {
+            match s.input_end {
+                None => s.pushed,
+                Some(0) => None,
+                Some(end) => {
+                    s.input_end = Some(end.saturating_sub(n));
+                    s.pushed.filter(|_| end <= n)
+                }
+            }
+        } else {
+            None
+        };
         let bytes: Vec<_> = s.data.drain(..n).collect();
         drop(s);
         let result = w.write_all(&bytes);
         let mut state = self.state.lock().unwrap();
         state.reserved = 0;
-        if self.tracing && result.is_ok() {
+        if mark.is_some() && mark == state.pushed && result.is_ok() {
             state.written = Some(Instant::now());
         }
         result.map(|_| true)
@@ -225,4 +257,42 @@ fn timing_is_opt_in_and_marks_both_sides_of_a_write() {
         assert_eq!(written.is_some(), enabled);
         assert!(written >= pushed);
     }
+}
+
+#[test]
+fn tracing_pins_the_press_even_across_a_split_write_and_release() {
+    let pipe = Pipe::new(true);
+    let mut sink = Vec::new();
+    assert!(pipe.push(&[0; 16383]));
+    pipe.trace_next_input();
+    assert!(pipe.push(b""));
+    assert_eq!(pipe.timestamps(), (None, None));
+    assert!(pipe.push_keys(b"press", 10));
+    let press = pipe.timestamps().0.unwrap();
+    assert!(pipe.write(&mut sink).unwrap());
+    assert_eq!(pipe.timestamps(), (Some(press), None));
+    assert!(pipe.push_keys(b"release", 0));
+    assert!(pipe.write(&mut sink).unwrap());
+    let stamps = pipe.timestamps();
+    assert_eq!(stamps.0, Some(press));
+    assert!(stamps.1 >= stamps.0);
+    assert!(pipe.push(b"reply"));
+    assert!(pipe.write(&mut sink).unwrap());
+    assert_eq!(pipe.timestamps(), stamps);
+    assert!(sink.ends_with(b"pressreleasereply"));
+    pipe.trace_next_input();
+    assert_eq!(pipe.timestamps(), (None, None));
+}
+
+#[test]
+fn a_new_read_during_parsing_cannot_relabel_the_previous_reply() {
+    let pipe = Pipe::new(true);
+    assert!(pipe.push(b"marker"));
+    let stamp = pipe.timestamps().0.unwrap();
+    assert!(pipe.consume_timed(64, |bytes, received| {
+        assert!(pipe.push(b"other"));
+        assert_eq!(bytes, b"marker");
+        assert_eq!(received, Some(stamp));
+    }));
+    assert_eq!(pipe.take(64), b"other");
 }

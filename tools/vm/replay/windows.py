@@ -42,6 +42,8 @@ def disk(run, args):
     (data / "distance.txt").write_text(str(args.distance))
     if args.auto:
         (data / "autocopy").touch()
+    if args.edit:
+        (data / "edit").touch()
     if args.quick:
         (data / "short").touch()
     lines = [row(i) for i in range(5000)]
@@ -54,7 +56,7 @@ def disk(run, args):
     return iso
 
 
-def results(lines, order, auto, quick):
+def results(lines, order, auto, quick, edit=False):
     """Reject partial runs including missing or duplicate samples."""
     expected = {"Short": 10, "Jump": 10}
     if auto:
@@ -69,6 +71,10 @@ def results(lines, order, auto, quick):
             expected[k + "Rows"] = expected.get(k, 10)
     if quick:
         expected = {k: 2 if n == 10 else 1 for k, n in expected.items()}
+    if edit:
+        loops = 2 if quick else 10
+        expected = dict(Type=48, TypeRead=48, Paste=loops, Newline=loops,
+                        Delete=loops, Clear=loops, EditRead=4*loops)
     data = {}
     groups = []
     for line in lines:
@@ -128,7 +134,9 @@ def main():
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--wt", type=Path, required=True)
     parser.add_argument("--order", default="a7,w7,w5,a5,ab,wb")
-    parser.add_argument("--auto", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--auto", action="store_true")
+    mode.add_argument("--edit", action="store_true")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--distance", type=int, default=40)
     args = parser.parse_args()
@@ -147,7 +155,7 @@ def main():
         try:
             lines = observe(run, config["windows"], disk(run, args))
             order = args.order.split(",")
-            groups = results(lines, order, args.auto, args.quick)
+            groups = results(lines, order, args.auto, args.quick, args.edit)
         finally:
             run.cleanup()
     for pair, values in zip(order, groups, strict=True):

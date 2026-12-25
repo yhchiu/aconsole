@@ -907,6 +907,11 @@ impl App {
     }
     fn start_timing(&mut self, menu: bool) {
         if let Some(seq) = &mut self.sequence {
+            if seq.trace.is_some()
+                && let Some(io) = &self.tabs[self.index].io
+            {
+                io.input.trace_next_input();
+            }
             seq.begin(self.tabs[self.index].id, menu);
         } else {
             self.timing = Some((Instant::now(), menu));
@@ -1105,13 +1110,14 @@ impl App {
                 t.paste = None
             }
             let max = if i == self.index { 32768 } else { 8192 };
-            if io.output.consume(max, |bytes| {
+            if io.output.consume_timed(max, |bytes, read| {
                 let trace = self
                     .sequence
                     .as_mut()
                     .and_then(|s| s.trace.as_mut())
                     .filter(|_| i == self.index);
                 if let Some(trace) = trace {
+                    trace.read = read;
                     trace.consuming = Some(Instant::now());
                     t.screen.feed(bytes);
                     trace.parsed = Some(Instant::now());

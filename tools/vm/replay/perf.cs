@@ -268,7 +268,7 @@ public class ScreenBench : IDisposable {
     }
     const int CtrlA = 1, Both = 2, MouseUp = 3, Copy = 0;
     // Start after modifier setup. Stop when the new UTF-16 payload is in the guest.
-    double grab(int action, bool full, string label, int i) {
+    string grab(int action, bool full, string label, int i) {
         check();
         if (action != MouseUp) {
             press(17, true);
@@ -312,7 +312,7 @@ public class ScreenBench : IDisposable {
             Add(label, ms);
             Add(label + "Read", readMs);
         }
-        return ms;
+        return s;
     }
     public void All() {
         phase = "all";
@@ -436,6 +436,192 @@ public class ScreenBench : IDisposable {
         }
         Down();
     }
+    static int signature(int[] p, int x, int y, int w, int h) {
+        int code = 17;
+        for (int j = 0; j < h; j++)
+            for (int i = 0; i < w; i++)
+                code = unchecked(code * 31 + (light(p[(y + j) * W + x + i]) ? 1 : 0));
+        return code;
+    }
+
+    int read(int x, int y, int w, int h) {
+        capture(x, y, w, h);
+        Marshal.Copy(bits, buffer, 0, W * h);
+        return signature(buffer, 0, 0, w, h);
+    }
+    const int N = 48;
+    double until(Stopwatch t, int x, int y, int w, int h, int expected) {
+        while (t.ElapsedMilliseconds < 1400) {
+            check();
+            if (read(x, y, w, h) == expected)
+                return t.Elapsed.TotalMilliseconds;
+            Thread.Sleep(1);
+        }
+        throw new Exception("timeout");
+    }
+    public static bool DraftLine(string text, string expected) {
+        int matches = 0;
+        foreach (string line in text.Split('\n')) {
+            string t = line.Trim(' ', '\r');
+            if (t == expected || t.EndsWith(" " + expected, StringComparison.Ordinal))
+                matches++;
+        }
+        return matches == 1;
+    }
+    public void Typing() {
+        Down();
+        check();
+        move(800, 404);
+        key(65);
+        Thread.Sleep(600);
+        int[] p0 = pixels();
+        for (int i = 0; i < N; i++) {
+            key(88);
+            Thread.Sleep(35);
+        }
+        Thread.Sleep(650);
+        int[] p1 = pixels();
+        int best = 0, x0 = 0, x1 = 0, y0 = 0;
+        for (int y = 730; y < H - 10; y++) {
+            int a = W, b = 0, n = 0;
+            for (int x = 12; x < 805; x++)
+                if (light(p0[y * W + x]) != light(p1[y * W + x])) {
+                    n++;
+                    a = Math.Min(a, x);
+                    b = x;
+                }
+            if (n > best) {
+                best = n;
+                x0 = a;
+                x1 = b;
+                y0 = y;
+            }
+        }
+        int pitch = (int)Math.Round((x1 - x0 + 1.0) / (N + 1));
+        log = "typing " + x0 + " " + x1 + " " + y0 + " " + pitch + " " + best;
+        if (pitch < 8 || pitch > 14 || best < 60)
+            throw new Exception("width");
+        int w = pitch - 3, h = 18;
+        x0 += 2;
+        y0 -= 9;
+        int[] goal = new int[N];
+        for (int i = 0; i < N; i++)
+            goal[i] = signature(p1, x0 + i * pitch, y0, w, h);
+        for (int i = 0; i < N; i++) {
+            key(8);
+            Thread.Sleep(8);
+        }
+        Thread.Sleep(600);
+        // The first x must be gone before timing. Never erase timed input to recover a bad sample.
+        if (read(x0, y0, w, h) == goal[0])
+            throw new Exception("erase");
+        for (int i = 0; i < N; i++) {
+            int x = x0 + pitch * i;
+            check();
+            Stopwatch readClock = Stopwatch.StartNew();
+            int before = read(x, y0, w, h);
+            Add("TypeRead", readClock.Elapsed.TotalMilliseconds);
+            if (before == goal[i])
+                throw new Exception("prematch-" + i);
+            Thread.Sleep(1 + ((i * 17) % 31));
+            Stopwatch t = Stopwatch.StartNew();
+            key(88);
+            Add("Type", until(t, x, y0, w, h, goal[i]));
+            Thread.Sleep(40);
+        }
+        chord(65);
+        Thread.Sleep(240);
+        string actual = grab(Copy, true, "Verify", -1);
+        if (!DraftLine(actual, "a" + new string('x', N)))
+            throw new Exception("text");
+        Down();
+        chord(85, true, false);
+        Thread.Sleep(650);
+        log = "48 keys";
+    }
+    public string Draft = new String('a', 36) + "\u4e2d\u6587" + new String('z', 36);
+    int draftY;
+    int draft() {
+        return read(42, draftY, 795, 70);
+    }
+    public void Editing() {
+        phase = "paste";
+        check();
+        move(875, 505);
+        Thread.Sleep(300);
+        draftY = Y + 34 * 22;
+        key(81);
+        Thread.Sleep(415);
+        chord(74, true, false);
+        Thread.Sleep(360);
+        key(8);
+        Thread.Sleep(420);
+        key(8);
+        Thread.Sleep(640);
+        int empty = draft();
+        chord(86);
+        Thread.Sleep(630);
+        int filled = draft();
+        if (filled == empty)
+            throw new Exception("same");
+        int one = draft();
+        chord(74, true, false);
+        Thread.Sleep(520);
+        int two = draft();
+        if (two == one)
+            throw new Exception("same-2");
+        key(8);
+        Thread.Sleep(480);
+        if (one != draft() || draft() != filled)
+            throw new Exception("erase-2");
+        chord(85, true, false);
+        Thread.Sleep(550);
+        if (draft() != empty)
+            throw new Exception("erase-1");
+        for (int j = 0; j < loops; j++) {
+            for (int k = 0; k < 4; k++) {
+                check();
+                Stopwatch readClock = Stopwatch.StartNew();
+                int before = draft();
+                Add("EditRead", readClock.Elapsed.TotalMilliseconds);
+                if (before != (k == 0 ? empty : k == 1 ? one : k == 2 ? two : filled))
+                    throw new Exception("prematch-" + k);
+                Thread.Sleep(1 + (((j + 7 * k) * 17) % 31));
+                if (k != 2)
+                    press(17, true);
+                if (k == 0)
+                    press(16, true);
+                Thread.Sleep(13);
+                Stopwatch t = Stopwatch.StartNew();
+                if (k == 0)
+                    key(86);
+                else if (k == 1)
+                    key(74);
+                else if (k == 2)
+                    key(8);
+                else
+                    key(85);
+                Thread.Sleep(8);
+                if (k == 0)
+                    press(16, false);
+                if (k != 2)
+                    press(17, false);
+                if (k == 0 || k == 3)
+                    Add(k == 0 ? "Paste" : "Clear", until(t, 42, draftY, 795, 70, k == 0 ? filled : empty));
+                else
+                    Add(k == 1 ? "Newline" : "Delete", until(t, 42, draftY, 795, 70, k == 1 ? two : one));
+                Thread.Sleep(90);
+            }
+        }
+        chord(86);
+        Thread.Sleep(560);
+        chord(65);
+        Thread.Sleep(230);
+        string sample = grab(Copy, true, "Verify", -1);
+        if (!DraftLine(sample, Draft))
+            throw new Exception("text");
+        log = "draft ok";
+    }
 }
 public class Offline {
     System.Net.Sockets.TcpListener l;
@@ -488,8 +674,7 @@ public class Offline {
                 }
                 byte[] h = System.Text.Encoding.ASCII.GetBytes(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: " +
-                    "close\r\nContent-Length: " +
-                    body.Length + "\r\n\r\n");
+                    "close\r\nContent-Length: " + body.Length + "\r\n\r\n");
                 Interlocked.Increment(ref hits);
                 s.Write(h, 0, h.Length);
                 s.Write(body, 0, body.Length);

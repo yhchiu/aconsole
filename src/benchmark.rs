@@ -84,6 +84,7 @@ pub struct Trace {
     start: Option<Instant>,
     menu: bool,
     pub dispatch: Option<Instant>,
+    pub read: Option<Instant>,
     pub consuming: Option<Instant>,
     pub parsed: Option<Instant>,
     pub requested: Option<Instant>,
@@ -110,13 +111,12 @@ impl Trace {
         use std::fmt::Write;
         let mut result = String::new();
         let (queued, written) = io.input.timestamps();
-        let read = io.output.timestamps().0;
         let start = self.start.unwrap();
         for stamp in [
             self.dispatch,
             queued,
             written,
-            read,
+            self.read,
             self.consuming,
             self.parsed,
             self.requested,

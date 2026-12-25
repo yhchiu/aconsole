@@ -27,7 +27,7 @@
 - [x] [02　讓拖曳越界時能快速跨頁、慢速微調](issues/02-drag.md)
 - [x] [03　量出長段複製耗時在哪個步驟](issues/03-copy-measurement.md)
 - [x] [04　降低已確認的大量複製成本](issues/04-copy.md)
-- [ ] [05　分開量測終端回顯、Codex 編輯與桌面讀回](issues/05-input-measurement.md)
+- [x] [05　分開量測終端回顯、Codex 編輯與桌面讀回](issues/05-input-measurement.md)
 - [ ] [06　改善已定位的前景輸入延遲](issues/06-input.md)
 - [ ] [07　保留快速滾輪的移動距離](issues/07-wheel.md)
 - [ ] [08　核對持續輸出中的選取起點與放開結果](issues/08-stream-selection.md)
