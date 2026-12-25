@@ -31,6 +31,7 @@ impl Budget {
         let base = grid.columns() * size_of::<Cell>() + 64;
         let cap = lines.min(limit / base);
         self.cap = cap;
+        let shrinking = grid.history_size() > cap;
         grid.update_history(cap);
         let n = grid.history_size();
         // The grid rotates row allocations in place. Compare the oldest allocation
@@ -66,6 +67,9 @@ impl Budget {
         while self.used > limit {
             self.pop();
         }
+        if shrinking {
+            s.discard_evicted_selection();
+        }
         self.apply(s);
         self.high = self.high.max(self.used);
     }
@@ -81,7 +85,9 @@ impl Budget {
             grid.update_history(self.rows.len());
             grid.truncate();
             grid.update_history(self.cap);
-            s.term.selection = None;
+            if s.term.selection.is_some() {
+                s.discard_evicted_selection();
+            }
         }
     }
     pub fn clear(&mut self, s: &mut Screen) {

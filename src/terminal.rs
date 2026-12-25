@@ -2,6 +2,7 @@ use crate::Size;
 use alacritty_terminal::{
     Term,
     event::{Event, EventListener},
+    grid::Dimensions,
     index::Point,
     term::{Config, Osc52, cell::Flags},
     vte::ansi::Processor,
@@ -165,10 +166,7 @@ impl Screen {
     // alacritty exposes only the active grid. Move the alternate viewport aside
     // so swap_alt cannot clear it when returning from a primary-history read.
     pub fn with_primary<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        use alacritty_terminal::{
-            grid::{Dimensions, Grid},
-            term::TermMode,
-        };
+        use alacritty_terminal::{grid::Grid, term::TermMode};
         if !self.term.mode().contains(TermMode::ALT_SCREEN) {
             return f(self);
         }
@@ -304,9 +302,20 @@ impl Screen {
         self.advance(&bytes[start..]);
         self.control_high = self.control_high.max(self.data.len());
         self.parser.stop_sync(&mut self.term);
-        if self.term.selection.is_none() {
-            self.selected_all = false
+        self.discard_evicted_selection();
+    }
+
+    // Alacritty rotates both endpoints with the output, but to_range clamps
+    // a partially evicted selection to the oldest remaining row. Discard it
+    // before a drag or a copy can mistake that row for the original text.
+    pub(crate) fn discard_evicted_selection(&mut self) {
+        if let Some(selection) = &self.term.selection {
+            if !selection.intersects_range(..self.term.topmost_line()) {
+                return;
+            }
+            self.term.selection = None;
         }
+        self.selected_all = false;
     }
 }
 #[test]

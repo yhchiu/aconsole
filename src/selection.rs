@@ -440,6 +440,124 @@ fn linear_anchor_follows_output_and_cannot_reappear_after_cancellation() {
 }
 
 #[test]
+fn output_between_press_motion_and_release_preserves_the_selected_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.c.clipboard.copy_on_select = false;
+    let (x, y, _, _) = app.margins();
+    let (w, h) = app.cell;
+    let at = |col, row| (x + col * w + 1, y + row * h + 1);
+    let rows: Vec<_> = (0..28).map(|i| format!("{i:02}中")).collect();
+    let colors = app.c.colors;
+    for reverse in [false, true] {
+        app.tab().screen = Screen::new(Size(80, 24), 4, String::new());
+        app.tab().screen.feed(rows[..24].join("\r\n").as_bytes());
+        app.mods = Mods::empty();
+        app.pointer = if reverse { at(3, 10) } else { at(0, 6) };
+        app.select();
+        app.tab().screen.feed("\r\n24中\r\n25中".as_bytes());
+        app.move_pointer(if reverse { at(0, 4) } else { at(4, 8) });
+        app.tab().screen.feed("\r\n26中".as_bytes());
+        let expected = SelectionRange::new(
+            Point::new(Line(3), Column(0)),
+            Point::new(Line(7), Column(3)),
+            false,
+        );
+        assert_eq!(range(&app.active().screen), Some(expected));
+        app.click(MouseButton::Left, false);
+        assert_eq!(range(&app.active().screen), Some(expected));
+        let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+        assert_eq!(out.text, rows[6..=10].join("\n"));
+
+        app.mods = Mods::SHIFT;
+        app.pointer = at(4, 9);
+        app.select();
+        app.tab().screen.feed("\r\n27中".as_bytes());
+        app.click(MouseButton::Left, false);
+        let out = copy::capture(&mut app.tab().screen, "copy", "plain", colors).unwrap();
+        assert_eq!(out.text, rows[6..=12].join("\n"));
+    }
+}
+
+#[test]
+fn an_evicted_drag_cannot_select_the_replacement_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    app.c.clipboard.copy_on_select = false;
+    let (x, y, _, _) = app.margins();
+    let (w, h) = app.cell;
+    app.tab().screen = Screen::new(Size(80, 24), 2, String::new());
+    for i in 0..24 {
+        app.tab().screen.feed(format!("{i:02}\r\n").as_bytes());
+    }
+    app.pointer = (x, y + 1);
+    app.select();
+    app.move_pointer((x + 2 * w, y + 5 * h));
+    app.tab().screen.feed(b"24\r\n25\r\n");
+    assert_eq!(range(&app.active().screen).unwrap().start.line, Line(-2));
+    app.tab().screen.feed(b"26\r\n");
+    assert!(range(&app.active().screen).is_none());
+    app.move_pointer((x + 2 * w, y + 7 * h));
+    app.click(MouseButton::Left, false);
+    assert!(app.selecting.is_none() && range(&app.active().screen).is_none());
+}
+
+#[test]
+fn shrinking_history_invalidates_only_selections_that_lost_text() {
+    let mut screen = Screen::new(Size(10, 2), 4, String::new());
+    screen.feed(b"00\r\n01\r\n02\r\n03\r\n04");
+    let mut budget = Budget::default();
+    let p = |row| Point::new(Line(row), Column(0));
+    let mut sel = Selection::new(SelectionType::Simple, p(0), Side::Right);
+    sel.update(p(-2), Side::Left);
+    screen.term.selection = Some(sel);
+    budget.sync(&mut screen, 1, MIB, 2);
+    assert_eq!(range(&screen).unwrap().start, p(-2));
+    budget.sync(&mut screen, 2, MIB, 1);
+    assert!(range(&screen).is_none());
+}
+
+#[test]
+fn shared_scrollback_eviction_keeps_a_drag_until_its_first_row_is_lost() {
+    let mut screen = Screen::new(Size(10, 2), 4, String::new());
+    screen.feed(b"00\r\n01\r\n02\r\n03\r\n04");
+    let mut budget = Budget::default();
+    budget.sync(&mut screen, 1, MIB, 4);
+    let row_bytes = budget.used / 3;
+    let p = |row| Point::new(Line(row), Column(0));
+    let mut sel = Selection::new(SelectionType::Simple, p(-2), Side::Left);
+    sel.update(p(0), Side::Right);
+    screen.term.selection = Some(sel);
+    history::shared(vec![(&mut budget, &mut screen)], 2 * row_bytes);
+    assert_eq!(range(&screen).unwrap().start, p(-2));
+    history::shared(vec![(&mut budget, &mut screen)], row_bytes);
+    assert!(range(&screen).is_none());
+}
+
+#[test]
+fn switching_tabs_stops_drag_scroll_before_mouse_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("config.toml"), "exit 0");
+    let mut other = App::fixture(dir.path().join("other.toml"), "exit 0");
+    app.tabs.push(other.tabs.pop().unwrap());
+    app.tab().screen.feed(&[b'\n'; 40]);
+    let (x, y, _, _) = app.margins();
+    app.pointer = (x, y + app.cell.1 * 4);
+    app.select();
+    app.move_pointer((x, y));
+    app.activate(1);
+    let mut next = None;
+    app.scroll_tick(&mut next);
+    app.click(MouseButton::Left, false);
+    assert!(next.is_none() && app.selecting.is_none());
+    assert!(range(&app.active().screen).is_none());
+    app.activate(0);
+    app.scroll_tick(&mut next);
+    assert!(next.is_none());
+    assert_eq!(app.active().screen.term.grid().display_offset(), 0);
+}
+
+#[test]
 fn wide_selection_edges_can_span_scrollback_and_the_last_column() {
     let mut s = Screen::new(Size(4, 2), 10, String::new());
     s.feed("ab中\r\n文cd\r\n".as_bytes());
