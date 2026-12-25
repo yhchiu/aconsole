@@ -661,7 +661,9 @@ impl App {
         }
     }
     fn act(&mut self, key: &str) {
-        self.dirty = true;
+        // Starting the asynchronous clipboard read changes no visible state.
+        // A dialog, error, cleared selection or PTY echo requests its own frame.
+        self.dirty |= key != "paste";
         if let Some(run) = &mut self.soak {
             run.unexpected |= matches!(key, "paste" | "search" | "diagnostics");
         }
@@ -3111,6 +3113,44 @@ mod input_tests {
         request(&mut app).send(Ok("old".into())).unwrap();
         app.receive();
         assert!(app.read.is_none() && app.active().paste.is_none());
+    }
+
+    #[test]
+    fn paste_waits_for_a_visible_change_and_keeps_existing_redraws() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.tab().screen.feed(b"sample\x1b[?2004h");
+        let request = |app: &mut App, text: &str| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.read = Some((app.active().id, rx));
+            app.dirty = false;
+            app.act("paste"); // A second request while the clipboard is busy.
+            assert!(!app.dirty);
+            tx.send(Ok(text.into())).unwrap();
+            app.receive();
+        };
+        app.dirty = false;
+        app.act("paste");
+        assert!(app.read.is_some() && !app.dirty);
+        app.dirty = true;
+        app.act("paste");
+        assert!(app.dirty);
+        app.cancel_input();
+        request(&mut app, "中文");
+        assert!(!app.dirty);
+        request(&mut app, "no\n");
+        assert!(app.dirty && app.dialog.is_some());
+        app.dialog_key("escape", "");
+        request(&mut app, "yes\n");
+        assert!(app.dirty && app.dialog.is_some());
+        app.dialog_key("tab", "");
+        app.dialog_key("enter", "");
+        request(&mut app, "\x1b");
+        assert!(app.dirty && app.dialog.is_none());
+        received(
+            &dir,
+            "\x1b[200~中文\x1b[201~\x1b[200~yes\n\x1b[201~".as_bytes(),
+        );
     }
 
     #[test]

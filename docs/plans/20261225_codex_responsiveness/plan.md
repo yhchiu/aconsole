@@ -28,7 +28,7 @@
 - [x] [03　量出長段複製耗時在哪個步驟](issues/03-copy-measurement.md)
 - [x] [04　降低已確認的大量複製成本](issues/04-copy.md)
 - [x] [05　分開量測終端回顯、Codex 編輯與桌面讀回](issues/05-input-measurement.md)
-- [ ] [06　改善已定位的前景輸入延遲](issues/06-input.md)
+- [x] [06　改善已定位的前景輸入延遲](issues/06-input.md)
 - [ ] [07　保留快速滾輪的移動距離](issues/07-wheel.md)
 - [ ] [08　核對持續輸出中的選取起點與放開結果](issues/08-stream-selection.md)
 - [ ] 完成[跨平台里程碑驗收](verification.md#里程碑驗收)，提交兩版基準、六組比較結果、已知失敗與未測項目。回填原有的[拖曳](../20261224_codex_terminal_comparison/issues/02-drag-scroll.md)及[滾輪](../20261224_codex_terminal_comparison/issues/01-wheel-distance.md)追蹤單。
