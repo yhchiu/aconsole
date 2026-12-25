@@ -41,6 +41,8 @@ The pointer over terminal text is an arrow by default. To use an I-beam, change 
 
 ## tmux and remote sessions
 
+Hold **Shift** and scroll to read local history. One wheel notch moves `scrolling.wheel_lines` rows (three by default). Fast wheel movements retain their distance. Small movements accumulate, and a pixel scroll of one cell height moves one row. With mouse reporting enabled, scrolling without Shift sends one report per notch to the program.
+
 When a program such as tmux or vim turns on mouse reporting, mouse actions go to that program.
 
 - **Select locally**: hold Shift and drag. This works regardless of tmux's mouse mode.

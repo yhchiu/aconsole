@@ -45,6 +45,7 @@ mod menu;
 use menu::Menu;
 use winit::event::MouseButton;
 mod input;
+mod wheel;
 use winit::{dpi::PhysicalPosition, event::Ime, keyboard::ModifiersState as Mods};
 mod draw;
 use aconsole::{
@@ -220,6 +221,7 @@ struct App {
     pointer: (u32, u32),
     // Hit testing clamps to the window, but captured drags can go above it.
     above_window: u32,
+    wheel: wheel::Wheel,
     mods: Mods,
     preedit: String,
     base: f32,
@@ -299,6 +301,7 @@ impl App {
         );
     }
     fn cancel_input(&mut self) {
+        self.wheel = wheel::Wheel::default();
         #[cfg(any(windows, test))]
         self.release_keys();
         self.release_mouse();
@@ -537,43 +540,6 @@ impl App {
             }
         } else if m.contains(TermMode::MOUSE_MOTION) && !self.mods.shift_key() {
             self.mouse(35, false, m.contains(TermMode::SGR_MOUSE));
-        }
-    }
-    fn wheel(&mut self, y: f32) {
-        if self.dialog.is_some() {
-            return;
-        }
-        if self.list.is_some() {
-            if y != 0. {
-                self.step_list(if y > 0. { -1 } else { 1 });
-            }
-            return;
-        }
-        if self.menu.is_none() && self.bar().area.contains(self.pointer) {
-            self.scroll_tabs(if y > 0. { -1 } else { 1 });
-            return;
-        }
-        if self.menu.is_some() {
-            self.navigate(if y > 0. { "up" } else { "down" });
-            return;
-        }
-        let mode = *self.active().screen.term.mode();
-        if y == 0. {
-            return;
-        }
-        if input::zoom(mode, self.mods) {
-            self.act(if y > 0. { "zoom_in" } else { "zoom_out" });
-            return;
-        }
-        if mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift_key() {
-            self.mouse(
-                if y > 0. { 64 } else { 65 },
-                false,
-                mode.contains(TermMode::SGR_MOUSE),
-            );
-        } else {
-            let n = self.c.scrolling.wheel_lines;
-            self.scroll(if y > 0. { n } else { -n })
         }
     }
     fn press(&mut self, b: MouseButton) {
@@ -871,10 +837,7 @@ impl App {
             }
             WindowEvent::Focused(f) => self.focus_changed(f),
             WindowEvent::ThemeChanged(theme) => appearance::report(Some(theme)),
-            WindowEvent::MouseWheel { delta, .. } => self.wheel(match delta {
-                winit::event::MouseScrollDelta::LineDelta(_, y) => y,
-                winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
-            }),
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
             WindowEvent::CloseRequested => {
                 if self.dialog.take().is_none() {
                     self.close(true)
@@ -2044,6 +2007,7 @@ impl App {
             menu: None,
             pointer: (0, 0),
             above_window: 0,
+            wheel: wheel::Wheel::default(),
             mods: Mods::empty(),
             preedit: String::new(),
             base: c.font.size,
@@ -2804,9 +2768,29 @@ mod input_tests {
         app.pointer.0 += app.cell.0;
         app.motion();
         app.click(MouseButton::Left, false);
-        app.wheel(1.);
+        app.wheel(winit::event::MouseScrollDelta::LineDelta(0., 1.));
         app.send("!");
         received(&dir, b"\x1b[<0;1;1M\x1b[<32;2;1M\x1b[<0;2;1m\x1b[<64;2;1M!");
+    }
+
+    #[test]
+    fn wheel_reports_each_detent_but_shift_scrolls_only_local_history() {
+        use winit::event::MouseScrollDelta::LineDelta;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        let (x, y, _, _) = app.margins();
+        app.pointer = (x + 1, y + 1);
+        app.tab().screen.feed(&[b'\n'; 64]);
+        app.tab().screen.feed(b"\x1b[?1000h\x1b[?1006h");
+        app.wheel(LineDelta(0., 2.75));
+        app.mods = Mods::SHIFT;
+        app.wheel(LineDelta(0., 3.));
+        assert_eq!(app.active().screen.term.grid().display_offset(), 9);
+        app.mods = Mods::empty();
+        app.wheel(LineDelta(0., 0.25));
+        app.wheel(LineDelta(0., -1.25));
+        app.send("!");
+        received(&dir, b"\x1b[<64;1;1M\x1b[<64;1;1M\x1b[<65;1;1M!");
     }
 
     #[test]
