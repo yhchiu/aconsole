@@ -23,6 +23,7 @@ pub struct Encoder<'a> {
     out: Output,
     fmt: &'a str,
     last: Option<Style>,
+    has_cells: bool,
     limit: usize,
 }
 impl<'a> Encoder<'a> {
@@ -35,6 +36,7 @@ impl<'a> Encoder<'a> {
                 html: (fmt == "html").then(|| "<pre>".into()),
             },
             last: None,
+            has_cells: false,
             limit: LIMIT,
         }
     }
@@ -87,6 +89,7 @@ impl<'a> Encoder<'a> {
         self.check()
     }
     pub fn add(&mut self, s: &Screen, r: SelectionRange, trim: bool) -> Result<(), Failure> {
+        let styled = self.out.html.is_some() || self.fmt == "ansi";
         let g = s.term.grid();
         let last = g.last_column();
         let mut end = r.end.line.0;
@@ -119,8 +122,18 @@ impl<'a> Encoder<'a> {
                 {
                     continue;
                 }
-                self.style(cell);
-                self.push(cell.c)?;
+                // Plain copies need neither a palette lookup nor HTML escaping.
+                // Separators alone do not make a blank selection nonempty.
+                self.has_cells = true;
+                if styled {
+                    self.style(cell);
+                    self.push(cell.c)?;
+                } else {
+                    self.out.text.push(cell.c);
+                    if self.out.text.len() > self.limit {
+                        return Err(Failure::Limit);
+                    }
+                }
                 for &ch in cell.zerowidth().unwrap_or_default() {
                     self.push(ch)?
                 }
@@ -132,7 +145,7 @@ impl<'a> Encoder<'a> {
         Ok(())
     }
     pub fn finish(mut self) -> Result<Output, Failure> {
-        if self.last.is_none() {
+        if !self.has_cells {
             return Err(Failure::Empty);
         }
         if let Some(h) = &mut self.out.html {
@@ -267,4 +280,65 @@ fn alternate_selection() {
         "alt"
     );
     assert!(selection::range(&s).is_some());
+}
+
+#[test]
+fn plain_and_styled_copies_agree_on_wraps_blank_lines_and_block_edges() {
+    let mut s = Screen::new(Size(6, 6), 10, String::new());
+    s.feed("\x1b[38;2;1;2;3;48;2;4;5;6;1;4mabcde中e\u{301}<&\r\n\r\nZ".as_bytes());
+    let colors = Config::safe().colors;
+    for (block, text) in [
+        (false, "abcde中e\u{301}<&\n\nZ"),
+        (true, "abcde\n中e\u{301}<&\n\nZ"),
+    ] {
+        let r = SelectionRange::new(
+            Point::new(Line(0), Column(0)),
+            Point::new(Line(3), Column(5)),
+            block,
+        );
+        let encode = |fmt| {
+            let mut e = Encoder::new(fmt, colors);
+            e.add(&s, r, false).unwrap();
+            e.finish().unwrap()
+        };
+        let plain = encode("plain");
+        assert_eq!(plain.text, text);
+        assert!(plain.html.is_none());
+        assert_eq!(
+            encode("ansi").text,
+            format!("\x1b[0;38;2;1;2;3;48;2;4;5;6;1;4m{text}\x1b[0m")
+        );
+        let html = encode("html");
+        assert_eq!(html.text, text);
+        let escaped = text.replace("<&", "&lt;&amp;");
+        assert_eq!(
+            html.html.unwrap(),
+            format!(
+                "<pre><span style=\"color:#010203;background:#040506;font-weight:bold;text-decoration:underline;\">{escaped}</span></pre>"
+            )
+        );
+    }
+}
+
+#[test]
+fn plain_limit_counts_utf8_bytes_and_ignores_separator_only_output() {
+    let mut s = Screen::new(Size(4, 3), 0, String::new());
+    let colors = Config::safe().colors;
+    let r = selection::screen_range(&s);
+    let mut blank = Encoder::new("plain", colors);
+    blank.add(&s, r, false).unwrap();
+    assert!(matches!(blank.finish(), Err(Failure::Empty)));
+    s.feed("中e\u{301}".as_bytes());
+    for extra in [0, 1] {
+        let mut e = Encoder::new("plain", colors);
+        e.out.text = "a".repeat(LIMIT - "中e\u{301}".len() + extra);
+        let out = e.add(&s, r, true).and_then(|_| e.finish());
+        if extra == 0 {
+            let text = out.unwrap().text;
+            assert_eq!(text.len(), LIMIT);
+            assert!(text.ends_with("中e\u{301}"));
+        } else {
+            assert!(matches!(out, Err(Failure::Limit)));
+        }
+    }
 }
