@@ -248,6 +248,7 @@ struct App {
     path: PathBuf,
     notice: String,
     tone: Tone,
+    snippet_start: usize,
     sync_input: SyncInput,
     tabs: Vec<Tab>,
     index: usize,
@@ -337,7 +338,9 @@ impl App {
         self.hover = None;
         self.read = None;
         if let Some(t) = self.tabs.get_mut(self.index)
-            && t.paste.as_ref().is_some_and(|p| !p.started())
+            && t.paste
+                .as_ref()
+                .is_some_and(|p| !p.is_snippet() && !p.started())
         {
             t.paste = None;
         }
@@ -414,6 +417,21 @@ impl App {
         }
         for &id in ended {
             self.sync_input.forget(id);
+        }
+        let interrupted: Vec<_> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| ended.contains(&t.id))
+            .filter_map(|(i, t)| {
+                t.paste
+                    .as_ref()
+                    .filter(|p| p.is_snippet())
+                    .map(|p| (i + 1, p.started()))
+            })
+            .collect();
+        if !interrupted.is_empty() {
+            self.snippet_interrupted(&interrupted)
         }
         self.tabs.retain(|t| !ended.contains(&t.id));
         self.index = self
@@ -1114,14 +1132,20 @@ impl App {
     fn pump(&mut self) {
         self.tick += 1;
         let h = &self.c.scrollback;
+        let mut has_sequences = false;
+        let mut stopped = Vec::new();
         let mut ended = Vec::new();
         let mut remote = None;
         let mut active_finished = false;
         let available = self.display_available();
         for (i, t) in self.tabs.iter_mut().enumerate() {
             let Some(io) = &t.io else { continue };
-            if t.paste.as_mut().is_some_and(|p| p.pump(&io.input)) {
-                t.paste = None
+            if let Some(p) = &mut t.paste {
+                if p.is_snippet() {
+                    has_sequences = true
+                } else if p.pump(&io.input) {
+                    t.paste = None
+                }
             }
             let max = if i == self.index { 32768 } else { 8192 };
             if io.output.consume_timed(max, |bytes, read| {
@@ -1201,6 +1225,9 @@ impl App {
                 }
             }
             if let Some(exit) = io.status() {
+                if let Some(p) = t.paste.as_ref().filter(|p| p.is_snippet()) {
+                    stopped.push((i + 1, p.started()));
+                }
                 if t.finish(exit, &self.c.tabs) {
                     ended.push(t.id);
                 } else {
@@ -1220,6 +1247,9 @@ impl App {
                 .collect(),
             h.max_mib_total.saturating_mul(MIB),
         );
+        if has_sequences {
+            self.pump_snippets();
+        }
         if let Some(run) = &mut self.soak {
             run.observe(&self.tabs);
         }
@@ -1230,6 +1260,9 @@ impl App {
         self.remove(&ended);
         if background {
             self.toast(self.lang.tr("Background tab exited", "背景分頁已結束"))
+        }
+        if !stopped.is_empty() {
+            self.snippet_interrupted(&stopped)
         }
         if !self.tabs.is_empty() {
             self.tab().activity = Activity::None
@@ -1992,6 +2025,7 @@ impl App {
         let cell = fonts.metrics(&c.font, 1.);
         Self {
             editor: None,
+            snippet_start: 0,
             sync_input: SyncInput::Off,
             #[cfg(target_os = "linux")]
             wayland: Default::default(),
@@ -2226,6 +2260,80 @@ mod input_tests {
                 return;
             }
             std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn snippet_targets_survive_reorder_but_reject_replacement_and_local_shortcuts() {
+        use aconsole::snippets::sequence::Sequence;
+        let dirs = std::array::from_fn::<_, 3, _>(|_| tempfile::tempdir().unwrap());
+        let mut app = receiver(&dirs[0]);
+        for dir in &dirs[1..] {
+            app.tabs.push(receiver(dir).tabs.pop().unwrap());
+        }
+        app.tabs[1].screen.feed(b"\x1b[?1h\x1b[20h\x1b[?2004h");
+        app.act("sync_all");
+        let all = app.snippet_targets().unwrap();
+        app.tabs.swap(1, 2);
+        assert_eq!(app.snippet_targets().unwrap(), all);
+        app.c.bindings.insert("ctrl+c".into(), "close_tab".into());
+        let s = || Sequence::parse("{Ctrl+C}clear{Enter}{Esc}:wq{Enter}{Up}".into(), true).unwrap();
+        app.send_snippet(&all, s(), true).unwrap();
+        app.send_snippet(
+            &all,
+            Sequence::parse("{Enter}".into(), false).unwrap(),
+            false,
+        )
+        .unwrap();
+        let group = |a: &App, i: usize| SyncInput::Selected([a.tabs[0].id, a.tabs[i].id].into());
+        app.set_sync(group(&app, 1));
+        let old = app.snippet_targets().unwrap();
+        app.set_sync(group(&app, 2));
+        assert!(app.send_snippet(&old, s(), true).is_err());
+        app.activate(1);
+        let local = app.snippet_targets().unwrap();
+        assert_eq!(local.ready.len(), 1);
+        app.send_snippet(&local, Sequence::parse("!".into(), true).unwrap(), true)
+            .unwrap();
+        received(&dirs[0], b"\x03clear\r\x1b:wq\r\x1b[A{Enter}");
+        received(
+            &dirs[1],
+            b"\x03clear\r\n\x1b:wq\r\n\x1bOA\x1b[200~{Enter}\x1b[201~",
+        );
+        received(&dirs[2], b"\x03clear\r\x1b:wq\r\x1b[A{Enter}!");
+    }
+
+    #[test]
+    fn slow_snippet_recipient_does_not_hold_up_fast_peers() {
+        use aconsole::snippets::sequence::Sequence;
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let mut app = receiver(&a);
+        let mut slow = App::fixture(
+            b.path().join("test.toml"),
+            "stty raw -echo; printf '\\033]2;ready\\007'; while [ ! -f resume ]; do sleep 0.01; done; exec cat > bytes",
+        );
+        slow.pump_until(|a| a.active().title == "ready");
+        app.tabs.push(slow.tabs.pop().unwrap());
+        app.act("sync_all");
+        let targets = app.snippet_targets().unwrap();
+        let text = "a".repeat(2 * MIB);
+        let seq =
+            Sequence::parse(format!("{text}{{Ctrl+C}}{}", "{Tab}".repeat(128)), true).unwrap();
+        app.send_snippet(&targets, seq, true).unwrap();
+        app.activate(1);
+        app.activate(0);
+        app.pump_until(|a| a.active().paste.is_none());
+        let next = app.snippet_targets().unwrap();
+        assert_eq!((next.ready.len(), next.skipped.len()), (1, 1));
+        app.send("!");
+        std::fs::write(b.path().join("resume"), []).unwrap();
+        app.pump_until(|a| a.tabs[1].paste.is_none());
+        let expected = format!("{text}\x03{}", "\t".repeat(128));
+        received(&a, format!("{expected}!").as_bytes());
+        received(&b, expected.as_bytes());
+        for t in &app.tabs {
+            assert!(t.io.as_ref().unwrap().input.stats().1 <= MIB);
         }
     }
 
