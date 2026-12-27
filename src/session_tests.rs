@@ -28,8 +28,9 @@ foreach ($name in 'first','second','m','shift','h','i','z','slash','escape','ent
         app.mods = Mods::empty();
         app.mods.set(Mods::CONTROL, e.key.flags & 8 != 0);
         app.mods.set(Mods::SHIFT, e.key.flags & 16 != 0);
-        app.win32_event(e, "");
-        app.win32_event(Event { down: false, ..e }, "");
+        let logical = Key::Unidentified(winit::keyboard::NativeKey::Unidentified);
+        app.win32_event(e, "", &logical);
+        app.win32_event(Event { down: false, ..e }, "", &logical);
     };
     for key in [
         press(KeyJ, 74, 36, 8),

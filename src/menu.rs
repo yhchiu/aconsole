@@ -43,7 +43,8 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         1 | 9 => "copy formats paste - select_all search - copy_screen copy_tab - clear_scrollback",
         10 => "copy_plain copy_ansi copy_html",
         8 => "new_tab rename_tab set_tab_color - copy_screen copy_tab - close_tab close_other_tabs",
-        3 => "previous_tab next_tab tab_list - rename_tab set_tab_color - close_other_tabs",
+        3 => "previous_tab next_tab tab_list sync_input - rename_tab set_tab_color - close_other_tabs",
+        12 => "sync_off sync_all sync_selected",
         6 => {
             return c
                 .profiles
@@ -55,7 +56,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         4 => "settings show_config_path - toggle_passthrough",
         5 => "diagnostics - about",
         PANEL => {
-            "new_tab profiles menu_tabs close_tab - copy paste search menu_edit - zoom fullscreen \
+            "new_tab profiles menu_tabs close_tab sync_input - copy paste search menu_edit - zoom fullscreen \
              - settings show_config_path toggle_passthrough - diagnostics about"
         }
         _ => "",
@@ -70,6 +71,7 @@ fn submenu(k: &str) -> Option<usize> {
         "formats" => 10,
         "menu_edit" => 1,
         "menu_tabs" => 3,
+        "sync_input" => 12,
         _ => return None,
     })
 }
@@ -86,6 +88,20 @@ impl App {
     fn sep_height(&self) -> u32 {
         self.px(9.)
     }
+    fn menu_label(&self, k: &str) -> String {
+        let label = self.c.label(k, self.lang);
+        if k == "sync_input" && self.sync_input != SyncInput::Off {
+            let count = self.sync_count();
+            if self.sync_input.member(self.active()) {
+                format!("{label} ({count})")
+            } else {
+                let paused = self.lang.tr("paused", "暫停");
+                format!("{label} ({count} · {paused})")
+            }
+        } else {
+            label
+        }
+    }
     fn level_width(&self, l: &Level) -> u32 {
         let cw = self.cell.0;
         let widest = l
@@ -97,7 +113,7 @@ impl App {
                     k if submenu(k).is_some() => 3,
                     k => cells(&self.c.shortcut_label(k, self.active().pass)) + 3,
                 };
-                cells(&self.c.label(k, self.lang)) + extra + 5
+                cells(&self.menu_label(k)) + extra + 5
             })
             .max()
             .unwrap_or(0);
@@ -186,6 +202,9 @@ impl App {
                 .window
                 .as_ref()
                 .is_some_and(|w| w.fullscreen().is_some()),
+            "sync_off" => self.sync_input == SyncInput::Off,
+            "sync_all" => self.sync_input == SyncInput::All,
+            "sync_selected" => matches!(self.sync_input, SyncInput::Selected(_)),
             "diagnostics" => self.stats.next.is_some(),
             "toggle_passthrough" => self.active().pass,
             _ => false,
@@ -579,13 +598,7 @@ impl App {
                 if self.checked(k) {
                     c.check(rx + cw * 3 / 4, ry + rh / 2 - cw / 2, cw, th.accent)
                 }
-                c.label(
-                    rx + 2 * cw + cw / 4,
-                    ry,
-                    rh,
-                    &self.c.label(k, self.lang),
-                    color,
-                );
+                c.label(rx + 2 * cw + cw / 4, ry, rh, &self.menu_label(k), color);
                 if k == "zoom" {
                     let pct = (self.c.font.size / self.base * 100.).round() as u32;
                     for (r, a) in self.zoom_zones(Rect(rx, ry, rw, rh)) {
@@ -650,7 +663,7 @@ fn edits() {
 fn edit_actions() {
     let c = Config::safe();
     assert_eq!(entries(1, &c), entries(9, &c));
-    for i in (0..=10).chain([PANEL]) {
+    for i in 0..=12 {
         for k in entries(i, &c) {
             if k != "-" {
                 assert!(!c.label(&k, Lang(true)).is_empty(), "{k}")
@@ -676,7 +689,7 @@ fn panel_reaches_everything_in_the_headings() {
         }
     }
     // Separators never start, end or double up in a list.
-    for n in (0..=10).chain([PANEL]) {
+    for n in 0..=12 {
         let e = entries(n, &c);
         assert!(e.first().is_none_or(|k| k != "-") && e.last().is_none_or(|k| k != "-"));
         assert!(e.windows(2).all(|w| w != ["-", "-"]));
@@ -725,5 +738,45 @@ fn shortcuts_and_zoom_stay_readable_on_the_highlighted_row() {
                 .fold(1., f32::max);
             assert!(best >= READABLE, "{} {key} {best}", scheme.id);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn sync_submenu_reflects_scope_and_paused_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    let cmd = app.active().command.clone();
+    app.tabs.push(Tab::spawn(
+        &app.c,
+        app.size,
+        app.wake.clone(),
+        "sh".into(),
+        cmd,
+    ));
+    app.extent = PhysicalSize::new(880, 620);
+    assert!(app.checked("sync_off"));
+    for root in [PANEL, 3] {
+        app.popup(root, 0, 0);
+        let menu = app.menu.as_mut().unwrap();
+        menu.top_mut().at = menu
+            .top()
+            .items
+            .iter()
+            .position(|k| k == "sync_input")
+            .unwrap();
+        app.navigate("right");
+        assert_eq!(
+            app.menu.as_ref().unwrap().top().items,
+            ["sync_off", "sync_all", "sync_selected"]
+        );
+        app.navigate("down");
+        app.navigate("enter");
+        assert!(app.checked("sync_all") && app.menu.is_none());
+        assert_eq!(app.menu_label("sync_input"), "Copy input to (2)");
+        app.set_sync(SyncInput::Selected([app.active().id].into()));
+        app.activate(1 - app.index);
+        assert_eq!(app.menu_label("sync_input"), "Copy input to (1 · paused)");
+        assert!(app.checked("sync_selected"));
     }
 }

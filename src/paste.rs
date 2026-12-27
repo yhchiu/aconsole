@@ -147,6 +147,7 @@ impl App {
             && self.display_available()
             && self.dialog.is_none()
             && self.menu.is_none()
+            && self.list.is_none()
             && self.find.is_none()
             && self
                 .tabs
@@ -219,14 +220,23 @@ impl App {
         if !text.is_empty() {
             self.clear_mouse_selection();
         }
-        let t = self.tab();
-        if let Some(io) = &t.io {
-            let bracket = t.screen.term.mode().contains(TermMode::BRACKETED_PASTE);
-            let mut p = Payload::new(text, bracket).recipient(bracket);
+        let pad = self.sync_input.member(self.active())
+            || self
+                .active()
+                .screen
+                .term
+                .mode()
+                .contains(TermMode::BRACKETED_PASTE);
+        let payload = Payload::new(text, pad);
+        self.deliver_input(|app, i| {
+            let t = &mut app.tabs[i];
+            let Some(io) = &t.io else { return false };
+            let mut p = payload.recipient(t.screen.term.mode().contains(TermMode::BRACKETED_PASTE));
             if !p.pump(&io.input) {
                 t.paste = Some(p)
             }
-        }
+            true
+        });
     }
 }
 #[test]

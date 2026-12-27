@@ -1,6 +1,7 @@
 use super::*;
 use aconsole::config::Tabs;
 use frame::Control;
+pub const SYNC_ORANGE: [u8; 3] = [248, 137, 39];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {
     Tab(usize),
@@ -191,9 +192,14 @@ struct TitleArea {
     x: u32,
     room: u32,
 }
-/// A tooltip for a tab, shown once the pointer has rested on it.
+#[derive(Clone, Copy, PartialEq)]
+enum TipTarget {
+    Tab(u64),
+    Menu,
+}
+/// Shown once the pointer has rested on the tab or menu button.
 pub struct Tip {
-    tab: u64,
+    target: TipTarget,
     due: Instant,
     shown: bool,
 }
@@ -407,13 +413,17 @@ impl App {
         }
     }
     /// The tab under the pointer, unless something else covers the bar.
-    fn tab_hovered(&self) -> Option<usize> {
+    fn tip_target(&self) -> Option<(Hit, TipTarget)> {
         if self.menu.is_some() || self.list.is_some() || self.dialog.is_some() {
             return None;
         }
         match self.hover_hit {
-            Some(Hit::Tab(i) | Hit::TabClose(i)) if self.drag.is_none() => {
-                (i < self.tabs.len()).then_some(i)
+            Some(Hit::Tab(i) | Hit::TabClose(i)) if self.drag.is_none() => self
+                .tabs
+                .get(i)
+                .map(|tab| (Hit::Tab(i), TipTarget::Tab(tab.id))),
+            Some(Hit::Menu) if self.sync_input != SyncInput::Off && self.drag.is_none() => {
+                Some((Hit::Menu, TipTarget::Menu))
             }
             _ => None,
         }
@@ -434,27 +444,31 @@ impl App {
             (Activity::Ended, _) => Some(l.tr("Ended with an error", "因錯誤結束").into()),
         };
         let cut = cells(&title) > self.title_area(i, r, self.tab_close_zone(r, true)).room;
-        if !cut && status.is_none() {
+        let member = self.sync_input.member(&self.tabs[i]);
+        if !cut && status.is_none() && !member {
             return vec![];
         }
         let room = (self.extent.width / self.cell.0).saturating_sub(4);
         let mut lines = banner_lines(&title, room.clamp(1, 72), 4);
+        if member {
+            lines.push(self.sync_status());
+        }
         lines.extend(status);
         lines
     }
     /// Start or stop waiting for a tooltip after the hovered tab changed.
     fn expect_tip(&mut self) {
-        let hovered = self
-            .tab_hovered()
-            .filter(|&i| !self.tip_lines(i).is_empty());
+        let hovered = self.tip_target().filter(|&(hit, _)| match hit {
+            Hit::Tab(i) => !self.tip_lines(i).is_empty(),
+            _ => true,
+        });
         let old = self.tip.take();
-        self.tip = hovered.map(|i| {
-            let tab = self.tabs[i].id;
+        self.tip = hovered.map(|(_, target)| {
             match old {
-                Some(tip) if tip.tab == tab => tip,
+                Some(tip) if tip.target == target => tip,
                 // Once one tooltip is open, its neighbors follow without a delay.
                 old => Tip {
-                    tab,
+                    target,
                     due: Instant::now() + Duration::from_millis(500),
                     shown: old.is_some_and(|t| t.shown),
                 },
@@ -463,9 +477,9 @@ impl App {
     }
     /// Show the tooltip once its delay has passed. Waits for one deadline only.
     pub fn tip_tick(&mut self, next: &mut Option<Instant>) {
-        let hovered = self.tab_hovered().map(|i| self.tabs[i].id);
+        let hovered = self.tip_target().map(|(_, t)| t);
         let Some(tip) = &mut self.tip else { return };
-        if hovered != Some(tip.tab) {
+        if hovered != Some(tip.target) {
             self.dirty |= tip.shown;
             self.tip = None;
         } else if !tip.shown {
@@ -479,16 +493,16 @@ impl App {
     }
     /// The tooltip next to its tab, on the terminal side of the bar.
     pub fn draw_tab_tip(&self, c: &mut Canvas) -> Rect {
-        let shown = self.tip.as_ref().filter(|t| t.shown).map(|t| t.tab);
-        let Some(i) = self
-            .tab_hovered()
-            .filter(|&i| Some(self.tabs[i].id) == shown)
-        else {
+        let shown = self.tip.as_ref().filter(|t| t.shown).map(|t| t.target);
+        let Some((hit, _)) = self.tip_target().filter(|&(_, t)| Some(t) == shown) else {
             return Rect::default();
         };
         let bar = self.bar();
-        let lines = self.tip_lines(i);
-        let slot = bar.slots.iter().find(|(h, _)| *h == Hit::Tab(i));
+        let (lines, status) = match hit {
+            Hit::Tab(i) => (self.tip_lines(i), self.tabs[i].activity != Activity::None),
+            _ => (vec![self.sync_status()], false),
+        };
+        let slot = bar.slots.iter().find(|(h, _)| *h == hit);
         let (Some(&(_, r)), false) = (slot, lines.is_empty()) else {
             return Rect::default();
         };
@@ -507,7 +521,6 @@ impl App {
         let x = x.min(c.width.saturating_sub(w));
         let y = y.min(c.height.saturating_sub(h));
         c.panel([x, y, w, h], self.px(5.), th.raised, th.border, th.dark);
-        let status = self.tabs[i].activity != Activity::None;
         for (n, line) in lines.iter().enumerate() {
             let last = status && n + 1 == lines.len();
             let color = if last { th.muted } else { th.fg };
@@ -601,7 +614,13 @@ impl App {
                         cx,
                         cy,
                         cw * 4 / 3,
-                        if open || hovered { th.fg } else { th.muted },
+                        if self.sync_input != SyncInput::Off {
+                            SYNC_ORANGE
+                        } else if open || hovered {
+                            th.fg
+                        } else {
+                            th.muted
+                        },
                     )
                 }
                 Hit::More => {
@@ -647,6 +666,17 @@ impl App {
                     } else if !bar.vertical {
                         // A short divider between inactive tabs.
                         c.rect(x + w - line, y + h / 4, line, h / 2, th.border)
+                    }
+                    // The outside edge leaves the active seam and all hit boxes intact.
+                    if self.sync_input.member(&self.tabs[i]) {
+                        let d = stripe.min(w).min(h);
+                        let gap = line.min(w / 2).min(h / 2);
+                        match self.c.tabs.position.as_str() {
+                            "left" => c.rect(x, y + gap, d, h - 2 * gap, SYNC_ORANGE),
+                            "right" => c.rect(x + w - d, y + gap, d, h - 2 * gap, SYNC_ORANGE),
+                            "bottom" => c.rect(x + gap, y + h - d, w - 2 * gap, d, SYNC_ORANGE),
+                            _ => c.rect(x + gap, y, w - 2 * gap, d, SYNC_ORANGE),
+                        }
                     }
                     if dragging && r.contains(self.pointer) {
                         if bar.vertical {
@@ -1212,5 +1242,61 @@ fn tooltips_wait_once_and_only_for_tabs_that_hide_something() {
         assert!(app.tip.is_none() && next.is_none());
         app.menu = None;
         app.move_pointer((440, 210));
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn sync_marks_outer_edges_and_menu_without_changing_existing_tab_art_or_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    for _ in 1..3 {
+        let command = app.active().command.clone();
+        app.tabs.push(Tab::spawn(
+            &app.c,
+            app.size,
+            app.wake.clone(),
+            "sh".into(),
+            command,
+        ));
+    }
+    app.tabs[1].activity = Activity::Bell;
+    app.tabs[1].color = 2;
+    app.extent = PhysicalSize::new(880, 420);
+    let mut off = vec![0; 880 * 420 * 4];
+    let mut on = off.clone();
+    for side in ["top", "bottom", "left", "right"] {
+        app.c.tabs.position = side.into();
+        app.act("sync_off");
+        app.paint(&mut off, false);
+        let slots = app.bar().slots;
+        app.set_sync(SyncInput::Selected([app.tabs[0].id, app.tabs[1].id].into()));
+        app.paint(&mut on, false);
+        assert_eq!(app.bar().slots, slots);
+        assert!(app.tip_lines(1).iter().any(|l| l == "Synced tabs · 2"));
+        for (hit, Rect(x, y, w, h)) in slots {
+            let mut orange = 0;
+            for dy in 0..h {
+                for dx in 0..w {
+                    let i = (((y + dy) * 880 + x + dx) * 4) as usize;
+                    let changed = off[i..i + 3] != on[i..i + 3];
+                    let outside = match side {
+                        "top" => dy < 3,
+                        "bottom" => dy + 3 >= h,
+                        "left" => dx < 3,
+                        _ => dx + 3 >= w,
+                    };
+                    if changed {
+                        assert!(hit == Hit::Menu || outside, "{side} {hit:?} {dx} {dy}");
+                        orange += usize::from(on[i..i + 3] == SYNC_ORANGE);
+                    }
+                }
+            }
+            assert_eq!(
+                orange > 0,
+                matches!(hit, Hit::Tab(0 | 1) | Hit::Menu),
+                "{side} {hit:?}"
+            );
+        }
     }
 }
