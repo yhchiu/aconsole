@@ -36,6 +36,7 @@ use recovery::{Fault, Recovery, Signal};
 mod reload;
 mod selection;
 mod settings;
+mod snippet_picker;
 mod soak;
 mod sync_input;
 use sync_input::SyncInput;
@@ -249,6 +250,7 @@ struct App {
     path: PathBuf,
     notice: String,
     tone: Tone,
+    snippet_read: Option<snippet_picker::Read>,
     snippet_start: usize,
     sync_input: SyncInput,
     tabs: Vec<Tab>,
@@ -715,6 +717,7 @@ impl App {
             k if k.starts_with("new_tab_profile.") => {
                 self.new_tab(k.strip_prefix("new_tab_profile."))
             }
+            "snippets" => self.open_snippets(),
             "save_snippet" => self.selection_snippet(),
             "manage_snippets" => self.open_settings(settings::Target::Snippets),
             "settings" => self.open_settings(settings::Target::Current),
@@ -763,13 +766,27 @@ impl App {
                 return false;
             }
         }
+        if repeat
+            && down
+            && self.snippet_picker().is_some()
+            && matches!(
+                key,
+                winit::keyboard::PhysicalKey::Code(
+                    winit::keyboard::KeyCode::Enter
+                        | winit::keyboard::KeyCode::NumpadEnter
+                        | winit::keyboard::KeyCode::Escape
+                )
+            )
+        {
+            return false;
+        }
         if repeat && down && !self.active().pass {
             let name = input::name(key);
             if self
                 .c
                 .bindings
                 .get(&input::chord(&name, self.mods))
-                .is_some_and(|a| a == "paste")
+                .is_some_and(|a| matches!(a.as_str(), "paste" | "snippets" | "save_snippet"))
                 || self.c.clipboard.ctrl_copy_paste()
                     && input::ctrl_copy_paste(&name, self.mods) == Some("paste")
             {
@@ -1811,6 +1828,7 @@ impl ApplicationHandler<()> for App {
             #[cfg(feature = "perf-probes")]
             self.observe_cost();
             self.receive();
+            self.receive_snippets();
             if self.find.as_ref().is_some_and(find::Find::pending) {
                 self.find_more()
             }
@@ -2030,6 +2048,7 @@ impl App {
         Self {
             editor: None,
             transfer: None,
+            snippet_read: None,
             snippet_start: 0,
             sync_input: SyncInput::Off,
             #[cfg(target_os = "linux")]

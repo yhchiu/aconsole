@@ -132,7 +132,7 @@ impl Preview {
         (cut, self.total - n)
     }
 }
-fn validate(s: &str, c: &config::Clipboard, l: Lang) -> Result<bool, &'static str> {
+pub fn validate(s: &str, c: &config::Clipboard, l: Lang) -> Result<bool, &'static str> {
     if s.len() > copy::LIMIT {
         return Err(l.tr("Paste exceeds 8 MiB", "貼上超過 8 MiB"));
     }

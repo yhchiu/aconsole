@@ -40,7 +40,7 @@ impl Menu {
 fn entries(n: usize, c: &Config) -> Vec<String> {
     match n {
         0 => "new_tab profiles - close_tab",
-        1 | 9 => "copy formats paste - select_all search - copy_screen copy_tab - clear_scrollback",
+        1 | 9 => "copy formats paste snippets save_snippet - select_all search - copy_screen copy_tab - clear_scrollback",
         10 => "copy_plain copy_ansi copy_html",
         8 => "new_tab rename_tab set_tab_color - copy_screen copy_tab - close_tab close_other_tabs",
         3 => "previous_tab next_tab tab_list sync_input - rename_tab set_tab_color - close_other_tabs",
@@ -56,7 +56,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         4 => "settings show_config_path - toggle_passthrough",
         5 => "diagnostics - about",
         PANEL => {
-            "new_tab profiles menu_tabs close_tab sync_input - copy paste search menu_edit - zoom fullscreen \
+            "new_tab profiles menu_tabs close_tab sync_input - copy paste search snippets menu_edit - zoom fullscreen \
              - settings show_config_path toggle_passthrough - diagnostics about"
         }
         _ => "",

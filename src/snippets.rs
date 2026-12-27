@@ -141,6 +141,24 @@ impl Library {
     pub fn items(&self) -> &[Entry] {
         &self.catalog.items
     }
+    pub fn preview(&self, at: usize) -> Result<String, Error> {
+        let item = self.items().get(at).ok_or(Error::Changed)?;
+        let path = body_path(&self.dir, item);
+        if !fs::symlink_metadata(&path)?.is_file() {
+            return Err(Error::Invalid);
+        }
+        let mut data = Vec::new();
+        fs::File::open(path)?.take(512).read_to_end(&mut data)?;
+        Ok(String::from_utf8_lossy(&data)
+            .chars()
+            .map(|c| match c {
+                '\r' | '\n' => '↵',
+                '\t' => '→',
+                c if c.is_control() => '�',
+                _ => c,
+            })
+            .collect())
+    }
     pub fn body(&self, at: usize) -> Result<String, Error> {
         let item = self.items().get(at).ok_or(Error::Changed)?;
         read(&body_path(&self.dir, item), BODY_LIMIT)

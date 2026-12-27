@@ -102,8 +102,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
-mod targets {
+pub mod targets {
     use super::*;
     use aconsole::snippets::sequence::Sequence;
     use std::collections::BTreeSet;

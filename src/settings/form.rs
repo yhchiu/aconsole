@@ -128,7 +128,7 @@ const KEY_GROUPS: &[(&str, &str, &str)] = &[
     (
         "Copy and paste",
         "複製與貼上",
-        "copy copy_plain copy_ansi copy_html select_all copy_screen copy_tab paste",
+        "copy copy_plain copy_ansi copy_html select_all copy_screen copy_tab paste snippets save_snippet",
     ),
     (
         "Find and scroll",
