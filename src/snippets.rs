@@ -1,4 +1,5 @@
 //! A small ordered catalog per configuration. Read bodies only on demand.
+pub mod sequence;
 use crate::{draft::writer_lock, lang::Lang, terminal::MIB};
 use serde::{Deserialize, Serialize};
 use std::{
