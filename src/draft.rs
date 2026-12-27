@@ -37,7 +37,7 @@ fn read(file: &Path) -> io::Result<Option<String>> {
 
 // The config inode changes on every successful replacement. Lock a stable
 // object instead. Never unlink the Windows sidecar while waiters may exist.
-fn writer_lock(parent: &Path) -> io::Result<fs::File> {
+pub(crate) fn writer_lock(parent: &Path) -> io::Result<fs::File> {
     #[cfg(unix)]
     let lock = fs::File::open(parent)?;
     #[cfg(not(unix))]
