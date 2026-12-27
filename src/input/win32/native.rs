@@ -94,6 +94,6 @@ impl Source {
     }
 }
 
-fn scan_bits(scan: u32) -> u32 {
+pub(crate) fn scan_bits(scan: u32) -> u32 {
     ((scan & 0xff) << 16) | (u32::from(scan >> 8 == 0xe0) << 24)
 }

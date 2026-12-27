@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub mod snippet;
 use alacritty_terminal::term::TermMode;
 use winit::keyboard::{Key, ModifiersState as Mods, NamedKey, NativeKey, PhysicalKey};
 pub fn name(key: PhysicalKey) -> String {
