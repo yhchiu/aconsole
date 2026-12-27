@@ -405,6 +405,7 @@ const PAGES: &[(&str, &str, &[Field])] = &[
             ),
         ],
     ),
+    (snippets::PAGE, "程式碼片段", &[]),
     (ABOUT, "關於", &[]),
 ];
 
@@ -453,6 +454,7 @@ pub struct Form {
     page: usize,
     tab: usize,
     about: licenses::About,
+    snippets: Option<Box<snippets::Page>>,
     validation: Option<String>,
     pub(super) error: Option<String>,
     new_profile: String,
@@ -472,15 +474,20 @@ impl Form {
         if target == Target::Current {
             return false;
         }
-        let page = PAGES.iter().position(|p| p.0 == ABOUT).unwrap();
+        let name = if target == Target::About {
+            ABOUT
+        } else {
+            snippets::PAGE
+        };
+        let page = PAGES.iter().position(|p| p.0 == name).unwrap();
         let changed = self.page != page;
         self.page = page;
         self.recording = None;
-        self.about.show_overview() || changed
+        (target == Target::About && self.about.show_overview()) || changed
     }
 
     pub(super) fn modified(&self) -> bool {
-        self.state == EditState::Modified
+        self.state == EditState::Modified || self.snippets.as_ref().is_some_and(|p| p.dirty)
     }
 
     pub fn new(path: &Path) -> Self {
@@ -494,6 +501,7 @@ impl Form {
             page: 0,
             tab: 0,
             about: licenses::About::default(),
+            snippets: None,
             validation,
             error: None,
             new_profile: String::new(),
@@ -550,7 +558,25 @@ impl Form {
             Err(e) => self.error = Some(e),
         }
     }
+    pub fn import_selection(&mut self, path: &Path, l: Lang, text: String) {
+        self.snippets
+            .get_or_insert_with(|| Box::new(snippets::Page::open(path, l)))
+            .import_selection(text, l);
+    }
     pub fn save(&mut self, l: Lang) -> Option<Config> {
+        if let Some(page) = &mut self.snippets
+            && page.dirty
+        {
+            if let Err(msg) = page.save(l) {
+                self.error = Some(msg);
+                self.navigate(Target::Snippets);
+                return None;
+            }
+            self.error = None;
+            if self.state != EditState::Modified {
+                return self.draft.as_ref()?.validate().ok();
+            }
+        }
         match self.draft.as_mut()?.save() {
             Ok(c) => {
                 self.state = EditState::Applied;
@@ -787,6 +813,15 @@ impl Form {
             let (en, zh, fields) = PAGES[self.page];
             ui.heading(RichText::new(l.tr(en, zh)).size(23.).strong());
             ui.add_space(2.);
+            if en == snippets::PAGE {
+                let page = self
+                    .snippets
+                    .get_or_insert_with(|| Box::new(snippets::Page::open(path, l)));
+                egui::ScrollArea::vertical()
+                    .id_salt("snippet-editor")
+                    .show(ui, |ui| page.show(ui, l));
+                return;
+            }
             if en == ABOUT {
                 self.about.show(ui, l);
                 return;

@@ -46,6 +46,8 @@ pub enum Target {
     #[default]
     Current,
     About,
+    Snippets,
+    Selection,
 }
 
 #[derive(Default)]
@@ -63,6 +65,8 @@ fn header(terminal: Option<u32>, target: Target) -> [u8; 5] {
     bytes[0] = match target {
         Target::Current => 2,
         Target::About => 3,
+        Target::Snippets => 4,
+        Target::Selection => 5,
     };
     bytes[1..].copy_from_slice(&terminal.unwrap_or_default().to_le_bytes());
     bytes
@@ -72,6 +76,8 @@ fn parse_header(bytes: &[u8]) -> Option<Focus> {
     let target = match bytes.first()? {
         2 => Target::Current,
         3 => Target::About,
+        4 => Target::Snippets,
+        5 => Target::Selection,
         _ => return None,
     };
     let pid = u32::from_le_bytes(bytes.get(1..5)?.try_into().unwrap());
@@ -104,6 +110,9 @@ impl Pending {
                     // An ordinary raise preserves the requested page, even in a burst.
                     if next.target == Target::Current {
                         next.target = old.target;
+                        if old.target == Target::Selection {
+                            next.terminal = old.terminal;
+                        }
                     }
                     #[cfg(target_os = "linux")]
                     if next.token.is_none() {

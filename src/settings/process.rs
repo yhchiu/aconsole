@@ -38,10 +38,14 @@ pub(super) fn launcher() -> Option<u32> {
 }
 
 pub(super) fn initial_target() -> Target {
-    if launcher().is_some() && std::env::var_os(ABOUT).as_deref() == Some("1".as_ref()) {
-        Target::About
-    } else {
-        Target::Current
+    if launcher().is_none() {
+        return Target::Current;
+    }
+    match std::env::var(ABOUT).as_deref() {
+        Ok("1") => Target::About,
+        Ok("snippets") => Target::Snippets,
+        Ok("selection") => Target::Selection,
+        _ => Target::Current,
     }
 }
 
@@ -70,11 +74,12 @@ fn command(path: &Path, target: Target) -> io::Result<Command> {
         .arg(std::path::absolute(path)?)
         .env(CHILD, std::process::id().to_string())
         .stdin(Stdio::null());
-    if target == Target::About {
-        cmd.env(ABOUT, "1");
-    } else {
-        cmd.env_remove(ABOUT);
-    }
+    match target {
+        Target::Current => cmd.env_remove(ABOUT),
+        Target::About => cmd.env(ABOUT, "1"),
+        Target::Snippets => cmd.env(ABOUT, "snippets"),
+        Target::Selection => cmd.env(ABOUT, "selection"),
+    };
     for key in [
         "ACONSOLE_PROBE",
         "ACONSOLE_COST",
@@ -97,7 +102,7 @@ enum Event {
 pub struct Editor {
     events: Receiver<Event>,
     owner: Option<instance::Endpoint>,
-    pending_about: bool,
+    pending_page: Target,
 }
 
 impl Editor {
@@ -142,7 +147,7 @@ impl Editor {
         Ok(Self {
             events,
             owner: None,
-            pending_about: false,
+            pending_page: Target::Current,
         })
     }
 }
@@ -158,7 +163,9 @@ impl App {
         if let Some(editor) = self.editor.as_mut()
             && editor.owner.is_none()
         {
-            editor.pending_about |= target == Target::About;
+            if target != Target::Current {
+                editor.pending_page = target;
+            }
             return self.toast(opening);
         }
         #[cfg(target_os = "linux")]
@@ -180,6 +187,7 @@ impl App {
     }
 
     fn editor_failed(&mut self) {
+        self.transfer = None;
         self.toast_as(
             self.lang.tr(
                 "Settings failed. Open again to retry.",
@@ -197,11 +205,13 @@ impl App {
             match event {
                 Event::Started(owner) => editor.owner = Some(owner),
                 Event::Exited(code) => {
-                    let pending_about = editor.pending_about;
+                    let pending_page = editor.pending_page;
                     self.editor = None;
                     match code {
                         Some(SAVED) => self.read_settings(true),
-                        Some(REUSED) if pending_about => self.request_settings(Target::About),
+                        Some(REUSED) if pending_page != Target::Current => {
+                            self.request_settings(pending_page)
+                        }
                         Some(REUSED) => self.toast(already_open(self.lang)),
                         Some(0) => (),
                         _ => self.editor_failed(),
@@ -212,8 +222,9 @@ impl App {
         }
         // A single wake can cover both startup and exit. Drain it before
         // sending a queued navigation request to the surviving window.
-        if editor.owner.is_some() && std::mem::take(&mut editor.pending_about) {
-            self.request_settings(Target::About);
+        if editor.owner.is_some() && editor.pending_page != Target::Current {
+            let target = std::mem::take(&mut editor.pending_page);
+            self.request_settings(target);
         }
     }
 }
@@ -250,7 +261,7 @@ fn menu_about_during_startup_reaches_the_same_editor() {
     app.editor = Some(Editor {
         events,
         owner: None,
-        pending_about: false,
+        pending_page: Target::Current,
     });
     app.heading(5); // Help
     app.navigate("up");
@@ -279,7 +290,7 @@ fn pending_about_does_not_hide_a_queued_exit() {
     app.editor = Some(Editor {
         events,
         owner: None,
-        pending_about: true,
+        pending_page: Target::About,
     });
     tx.send(Event::Started(instance::Endpoint::new(&path).unwrap()))
         .unwrap();
@@ -297,7 +308,7 @@ fn repeated_open_distinguishes_startup_from_reuse() {
     app.editor = Some(Editor {
         events,
         owner: None,
-        pending_about: false,
+        pending_page: Target::Current,
     });
     app.act("settings");
     assert_eq!(app.notice, "Opening settings…");
@@ -332,7 +343,7 @@ fn exit_and_notify_share_one_reload_and_keep_live_sessions() {
         app.editor = Some(Editor {
             events,
             owner: None,
-            pending_about: false,
+            pending_page: Target::Current,
         });
         tx.send(Event::Exited(code)).unwrap();
         app.editor_events();

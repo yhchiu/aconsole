@@ -186,6 +186,7 @@ enum Tone {
 }
 struct App {
     editor: Option<settings::Editor>,
+    transfer: Option<Box<settings::Transfer>>,
     #[cfg(target_os = "linux")]
     wayland: wayland::Client,
     #[cfg(target_os = "linux")]
@@ -714,6 +715,8 @@ impl App {
             k if k.starts_with("new_tab_profile.") => {
                 self.new_tab(k.strip_prefix("new_tab_profile."))
             }
+            "save_snippet" => self.selection_snippet(),
+            "manage_snippets" => self.open_settings(settings::Target::Snippets),
             "settings" => self.open_settings(settings::Target::Current),
             "about" => self.open_settings(settings::Target::About),
             "show_menu" => self.show_menu(),
@@ -1801,6 +1804,7 @@ impl ApplicationHandler<()> for App {
         }
         self.queued.store(false, Ordering::Release);
         self.editor_events();
+        self.transfer_events();
         self.check_device();
         if !self.tabs.is_empty() {
             self.pump();
@@ -2025,6 +2029,7 @@ impl App {
         let cell = fonts.metrics(&c.font, 1.);
         Self {
             editor: None,
+            transfer: None,
             snippet_start: 0,
             sync_input: SyncInput::Off,
             #[cfg(target_os = "linux")]
