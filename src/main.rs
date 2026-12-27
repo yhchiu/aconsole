@@ -37,6 +37,8 @@ mod reload;
 mod selection;
 mod settings;
 mod soak;
+mod sync_input;
+use sync_input::SyncInput;
 mod tablist;
 use std::time::{Duration, Instant};
 mod bar;
@@ -80,6 +82,8 @@ struct Tab {
     command: portable_pty::CommandBuilder,
     activity: Activity,
     paste: Option<paste::Paste>,
+    #[cfg(any(windows, test))]
+    win32_keys: input::win32::Keyboard,
     pass: bool,
     name: String,
     color: usize,
@@ -93,6 +97,14 @@ struct Tab {
     finished: Option<Result<u32, String>>,
 }
 impl Tab {
+    fn write_text(&self, data: &str) -> bool {
+        data.is_empty()
+            || self
+                .io
+                .as_ref()
+                .is_none_or(|io| io.input.push(data.as_bytes()))
+    }
+
     fn label(&self) -> &str {
         if self.name.is_empty() {
             &self.title
@@ -135,6 +147,8 @@ impl Tab {
             command: cmd,
             activity: Activity::None,
             paste: None,
+            #[cfg(any(windows, test))]
+            win32_keys: Default::default(),
             pass: false,
             name: String::new(),
             color: 0,
@@ -154,6 +168,10 @@ impl Tab {
             return true;
         }
         self.paste = None;
+        #[cfg(any(windows, test))]
+        {
+            self.win32_keys = Default::default();
+        }
         self.io = None;
         self.finished = Some(status);
         false
@@ -177,8 +195,6 @@ struct App {
     held: input::Held,
     #[cfg(windows)]
     key_source: input::win32::native::Source,
-    #[cfg(any(windows, test))]
-    win32_keys: input::win32::Keyboard,
     d_down: bool,
     canceled_ime: bool,
     recovery: Recovery,
@@ -232,6 +248,7 @@ struct App {
     path: PathBuf,
     notice: String,
     tone: Tone,
+    sync_input: SyncInput,
     tabs: Vec<Tab>,
     index: usize,
     size: Size,
@@ -291,14 +308,23 @@ impl App {
         self.cancel_input();
     }
     #[cfg(any(windows, test))]
+    fn key_owners(&mut self) -> &mut [Tab] {
+        if self.sync_input == SyncInput::Off {
+            self.tabs
+                .get_mut(self.index..=self.index)
+                .unwrap_or_default()
+        } else {
+            &mut self.tabs
+        }
+    }
+    #[cfg(any(windows, test))]
     fn release_keys(&mut self) {
-        let Some(tab) = self.tabs.get(self.index) else {
-            return;
-        };
-        self.win32_keys.reset(
-            tab.io.as_ref().map(|io| io.input.as_ref()),
-            tab.screen.win32_input(),
-        );
+        for tab in self.key_owners() {
+            tab.win32_keys.reset(
+                tab.io.as_ref().map(|io| io.input.as_ref()),
+                tab.screen.win32_input(),
+            );
+        }
     }
     fn cancel_input(&mut self) {
         self.wheel = wheel::Wheel::default();
@@ -385,6 +411,9 @@ impl App {
         let id = self.active().id;
         if ended.contains(&id) {
             self.reset_tab_input();
+        }
+        for &id in ended {
+            self.sync_input.forget(id);
         }
         self.tabs.retain(|t| !ended.contains(&t.id));
         self.index = self
@@ -595,16 +624,9 @@ impl App {
     }
 
     fn send(&mut self, data: &str) {
-        self.send_input(!data.is_empty(), |app| {
-            data.is_empty()
-                || app
-                    .active()
-                    .io
-                    .as_ref()
-                    .is_none_or(|io| io.input.push(data.as_bytes()))
-        })
+        self.send_input(!data.is_empty(), |app, i| app.tabs[i].write_text(data))
     }
-    fn send_input(&mut self, typing: bool, push: impl FnOnce(&mut Self) -> bool) {
+    fn send_input(&mut self, typing: bool, push: impl FnMut(&mut Self, usize) -> bool) {
         if self.active().paste.is_some() {
             return self.toast(self.lang.tr("Paste in progress", "正在貼上"));
         }
@@ -618,11 +640,7 @@ impl App {
                 .term
                 .scroll_display(alacritty_terminal::grid::Scroll::Bottom)
         }
-        if !push(self) {
-            self.notice = self.lang.tr("Input queue full", "輸入佇列已滿").into();
-            self.tone = Tone::Error;
-            self.dirty = true;
-        } else if typing && self.active().io.is_some() {
+        if self.deliver_input(push) && typing && self.active().io.is_some() {
             self.clear_mouse_selection();
         }
     }
@@ -652,6 +670,9 @@ impl App {
                 self.copy_action(key)
             }
             "tab_list" => self.open_tab_list(),
+            "sync_off" => self.set_sync(SyncInput::Off),
+            "sync_all" => self.set_sync(SyncInput::All),
+            "sync_selected" => self.select_sync_tabs(),
             "search" => self.find = Some(find::Find::default()),
             "clear_scrollback" => {
                 let tab = self.tab();
@@ -759,11 +780,20 @@ impl App {
                     return;
                 }
                 #[cfg(windows)]
-                if self.active().screen.win32_input()
+                if (self.active().screen.win32_input()
+                    || self.sync_input.member(self.active())
+                        && self
+                            .tabs
+                            .iter()
+                            .any(|t| self.sync_input.member(t) && t.screen.win32_input()))
                     && let Some(window) = &self.window
                 {
                     let native = self.key_source.event(window.id(), event);
-                    self.win32_event(native, event.text.as_deref().unwrap_or(""));
+                    self.win32_event(
+                        native,
+                        event.text.as_deref().unwrap_or(""),
+                        &event.logical_key,
+                    );
                     return;
                 }
             }
@@ -914,27 +944,41 @@ impl App {
         }
         Some(action)
     }
+    fn encoded(&mut self, i: usize, k: &str, text: &str, logical: &Key) -> String {
+        let screen = &self.tabs[i].screen;
+        input::encode_key(
+            k,
+            text,
+            self.mods,
+            *screen.term.mode(),
+            screen.backarrow(),
+            logical,
+            || self.num_lock(),
+        )
+    }
+
     fn key_event(&mut self, k: &str, text: &str, logical: &Key) {
-        self.route_press(k, text, |app, mode| {
-            let data = input::encode_key(
-                k,
-                text,
-                app.mods,
-                mode,
-                app.active().screen.backarrow(),
-                logical,
-                || app.num_lock(),
-            );
-            app.send(&data);
+        self.route_press(k, text, |app| {
+            let source = app.encoded(app.index, k, text, logical);
+            app.send_input(!source.is_empty(), |app, i| {
+                if i == app.index {
+                    app.tabs[i].write_text(&source)
+                } else {
+                    let data = app.encoded(i, k, text, logical);
+                    app.tabs[i].write_text(&data)
+                }
+            });
         });
     }
 
     #[cfg(any(windows, test))]
-    fn win32_event(&mut self, event: input::win32::Event<'_>, text: &str) {
+    fn win32_event(&mut self, event: input::win32::Event<'_>, text: &str, logical: &Key) {
         if !event.down {
             // A menu or composition may have started since the press.
-            if let Some(io) = &self.tabs[self.index].io {
-                self.win32_keys.release(event, &io.input);
+            for tab in self.key_owners() {
+                if let Some(io) = &tab.io {
+                    tab.win32_keys.release(event, &io.input);
+                }
             }
             return;
         }
@@ -949,17 +993,22 @@ impl App {
         {
             return;
         }
-        self.route_press(&k, text, |app, _| {
-            app.send_input(!event.is_modifier(), |app| {
-                let Some(io) = &app.tabs[app.index].io else {
+        self.route_press(&k, text, |app| {
+            app.send_input(!event.is_modifier(), |app, i| {
+                if !app.tabs[i].screen.win32_input() {
+                    let data = app.encoded(i, &k, text, logical);
+                    return app.tabs[i].write_text(&data);
+                }
+                let tab = &mut app.tabs[i];
+                let Some(io) = &tab.io else {
                     return true;
                 };
-                app.win32_keys.press(event, &io.input)
+                tab.win32_keys.press(event, &io.input)
             });
         });
     }
 
-    fn route_press(&mut self, k: &str, text: &str, forward: impl FnOnce(&mut Self, TermMode)) {
+    fn route_press(&mut self, k: &str, text: &str, forward: impl FnOnce(&mut Self)) {
         self.dirty |= !self.cursor_on;
         self.cursor_on = true;
         self.blink = Instant::now() + Duration::from_millis(550);
@@ -1043,7 +1092,7 @@ impl App {
         if self.bench && k == "x" {
             self.start_timing(false)
         }
-        forward(self, mode);
+        forward(self);
     }
 
     fn scale(&mut self, dpi: f32) {
@@ -1108,8 +1157,8 @@ impl App {
                 }
                 let mut ev = t.screen.events.0.borrow_mut().take();
                 #[cfg(any(windows, test))]
-                if i == self.index && ev.win32_input_ended {
-                    self.win32_keys.reset(Some(&io.input), false);
+                if ev.win32_input_ended {
+                    t.win32_keys.reset(Some(&io.input), false);
                 }
                 if let Some(run) = &mut self.soak {
                     run.unexpected |= ev.clipboard.is_some();
@@ -1155,6 +1204,7 @@ impl App {
                 if t.finish(exit, &self.c.tabs) {
                     ended.push(t.id);
                 } else {
+                    self.sync_input.forget(t.id);
                     if i != self.index {
                         t.activity = t.activity.after(false, true)
                     }
@@ -1942,6 +1992,7 @@ impl App {
         let cell = fonts.metrics(&c.font, 1.);
         Self {
             editor: None,
+            sync_input: SyncInput::Off,
             #[cfg(target_os = "linux")]
             wayland: Default::default(),
             #[cfg(target_os = "linux")]
@@ -1951,8 +2002,6 @@ impl App {
             held: Default::default(),
             #[cfg(windows)]
             key_source: Default::default(),
-            #[cfg(any(windows, test))]
-            win32_keys: Default::default(),
             d_down: false,
             canceled_ime: false,
             recovery: Recovery::default(),
@@ -2181,6 +2230,134 @@ mod input_tests {
     }
 
     #[test]
+    fn selected_tabs_exchange_input_once_and_keep_identity_after_reordering() {
+        let dirs = std::array::from_fn::<_, 3, _>(|_| tempfile::tempdir().unwrap());
+        let mut app = receiver(&dirs[0]);
+        for dir in &dirs[1..] {
+            app.tabs.push(receiver(dir).tabs.pop().unwrap());
+        }
+        app.key("a", "a");
+        app.act("sync_selected");
+        for k in ["up", "space", "enter"] {
+            app.key(k, "");
+        }
+        assert_eq!(app.sync_count(), 2);
+        app.key("b", "b");
+        app.activate(2);
+        app.key("c", "c");
+        app.activate(1);
+        assert_eq!(app.sync_status(), "Sync paused · 2");
+        app.key("d", "d");
+        app.act("sync_selected");
+        app.key("space", " ");
+        app.key("escape", "");
+        assert!(!app.sync_input.member(app.active()));
+        app.tabs.swap(0, 1);
+        app.index = 0;
+        app.activate(1);
+        app.dispatch(WindowEvent::Ime(Ime::Enabled));
+        app.dispatch(WindowEvent::Ime(Ime::Preedit("字".into(), None)));
+        app.dispatch(WindowEvent::Ime(Ime::Commit("中文".into())));
+        app.dispatch(WindowEvent::Ime(Ime::Disabled));
+        app.act("sync_all");
+        app.key("e", "e");
+        app.activate(0);
+        app.key("f", "f");
+        app.act("sync_off");
+        app.key("g", "g");
+        received(&dirs[0], "abc中文ef".as_bytes());
+        received(&dirs[1], b"defg");
+        received(&dirs[2], "bc中文ef".as_bytes());
+    }
+
+    #[test]
+    fn sync_encodes_each_mode_and_keeps_automatic_replies_local() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let mut app = receiver(&a);
+        app.act("sync_all");
+        app.tabs.push(receiver(&b).tabs.pop().unwrap());
+        app.tabs[1]
+            .screen
+            .feed(b"\x1b[?1h\x1b[?67h\x1b[20h\x1b[?2004h");
+        app.key("up", "");
+        app.key("backspace", "");
+        app.key("enter", "\r");
+        app.deliver(app.active().id, "text".into());
+        // Background output and its cursor report are not input events.
+        assert!(app.tabs[1].io.as_ref().unwrap().output.push(b"Z\x1b[6n"));
+        app.pump();
+        app.activate(1);
+        app.key("x", "x");
+        received(&a, b"\x1b[A\x7f\rtextx");
+        received(&b, b"\x1bOA\x08\r\n\x1b[200~text\x1b[201~\x1b[1;2Rx");
+    }
+
+    #[test]
+    fn native_and_vt_peers_handle_both_directions_and_release_to_original_owners() {
+        use input::win32::{Event, press};
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let mut app = receiver(&a);
+        app.tabs.push(receiver(&b).tabs.pop().unwrap());
+        app.tabs[1].screen.feed(b"\x1b[?9001h");
+        app.act("sync_all");
+        let x = Event {
+            text: Some("x"),
+            ..press(winit::keyboard::KeyCode::KeyX, 88, 45, 0)
+        };
+        let logical = Key::Character("x".into());
+        app.win32_event(x, "x", &logical);
+        app.activate(1);
+        app.win32_event(Event { down: false, ..x }, "", &logical);
+        app.win32_event(x, "x", &logical);
+        app.win32_event(Event { down: false, ..x }, "", &logical);
+        app.tabs[0].screen.feed(b"\x1b[?9001h");
+        app.win32_event(x, "x", &logical);
+        app.act("sync_off");
+        app.win32_event(Event { down: false, ..x }, "", &logical);
+        app.act("sync_all");
+        app.send("!");
+        let pair = "\x1b[88;45;120;1;0;1_\x1b[88;45;120;0;0;1_";
+        received(&a, format!("xx{pair}!").as_bytes());
+        received(&b, format!("{pair}{pair}{pair}!").as_bytes());
+    }
+
+    #[test]
+    fn a_blocked_peer_cannot_stall_others_or_interleave_its_paste() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let c = tempfile::tempdir().unwrap();
+        let mut app = receiver(&a);
+        let mut stalled = App::fixture(
+            b.path().join("test.toml"),
+            "stty raw -echo; printf '\\033]2;ready\\007'; while [ ! -f resume ]; do sleep 0.01; done; exec cat > bytes",
+        );
+        stalled.pump_until(|a| a.active().title == "ready");
+        app.tabs.push(stalled.tabs.pop().unwrap());
+        app.tabs.push(receiver(&c).tabs.pop().unwrap());
+        app.act("sync_all");
+        let data = "abcdefgh".repeat(MIB);
+        app.deliver(app.active().id, data.clone());
+        app.pump_until(|a| a.tabs[0].paste.is_none() && a.tabs[2].paste.is_none());
+        app.key("x", "x");
+        assert!(app.notice.contains("tabs · 2"));
+        assert!(app.tabs[1].paste.is_some());
+        app.open_panel();
+        app.key("escape", "");
+        for tab in &app.tabs {
+            assert!(tab.io.as_ref().unwrap().input.stats().1 <= MIB);
+        }
+        std::fs::write(b.path().join("resume"), []).unwrap();
+        app.pump_until(|a| a.tabs[1].paste.is_none());
+        app.send("!");
+        received(&b, format!("{data}!").as_bytes());
+        let expected = format!("{data}x!");
+        received(&a, expected.as_bytes());
+        received(&c, expected.as_bytes());
+    }
+
+    #[test]
     fn vt_keyboard_modes_reach_the_pty() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = receiver(&dir);
@@ -2294,7 +2471,11 @@ mod input_tests {
     fn win32(app: &mut App, event: input::win32::Event<'_>) {
         assert!(app.active().screen.win32_input());
         if app.accept_key(event.physical, event.down, event.repeat) {
-            app.win32_event(event, event.text.unwrap_or(""));
+            app.win32_event(
+                event,
+                event.text.unwrap_or(""),
+                &Key::Unidentified(winit::keyboard::NativeKey::Unidentified),
+            );
         }
     }
 

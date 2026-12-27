@@ -25,6 +25,20 @@ Tabs shrink as you add more. When they no longer fit, ‹ N › appears on the r
 
 New tabs start in the current tab's working directory. To use your home directory or the profile's directory, change **Settings → Tabs → Starting directory**.
 
+## Copy input to other tabs
+
+Choose **☰ → Copy input to** or open **Tabs** on the menu bar.
+
+- **None** (default) sends input only to the current tab and clears the group.
+- **All tabs in this window** includes every running tab, including tabs opened later.
+- **Selected tabs…** opens a list you can filter by title or number. Click a row or use the arrow keys and Space to toggle it. Press Enter or click Apply to confirm. Press Esc or click outside to cancel. The current live tab starts checked when creating a group. Clear every check and apply to turn sync off.
+
+Type in any member to send input to the group. Switching to another tab outside the group pauses sync and sends input to that tab alone. Return to a member to resume. Reordering tabs keeps the group intact. When a selected session ends, select it again after restarting it. Closing the window clears the group.
+
+An orange ☰ means sync is enabled. An orange line on the outer edge of each member and ⇉ in the tab list show which tabs participate. Hover over ☰ or a member for the count, including the source, and the paused status.
+
+**Check the group before entering passwords or sensitive commands.** Members receive keystrokes, committed input method text and pastes. Each tab uses its own terminal mode, so the same key can have different effects. Menu actions, mouse reports, terminal output and automatic replies stay local. If a tab is still pasting or its input queue is full, a notice lists the tabs that missed input. Check each command line before pressing Enter.
+
 ## Tab bar
 
 Use **Settings → Tabs → Tab bar** to place the tab bar at the top, bottom, left, or right.

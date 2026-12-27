@@ -1,24 +1,45 @@
 use super::*;
 use aconsole::pipe::Pipe;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 pub type Read = (u64, Receiver<Result<String, arboard::Error>>);
-pub struct Paste {
-    data: Vec<u8>,
-    offset: usize,
-    replies: Vec<u8>,
+// Only the GUI thread schedules paste chunks. Keep one allocation for the
+// text and delimiters even when recipients use different terminal modes.
+struct Payload {
+    bytes: Rc<Vec<u8>>,
+    padding: usize,
 }
-impl Paste {
+impl Payload {
     fn new(mut text: String, bracket: bool) -> Self {
+        const START: &str = "\x1b[200~";
+        const END: &str = "\x1b[201~";
         if bracket {
-            text.insert_str(0, "\x1b[200~");
-            text.push_str("\x1b[201~")
+            text.reserve_exact(START.len() + END.len());
+            text.insert_str(0, START);
+            text.push_str(END);
         }
         Self {
-            data: text.into_bytes(),
+            bytes: Rc::new(text.into_bytes()),
+            padding: if bracket { START.len() } else { 0 },
+        }
+    }
+    fn recipient(&self, bracket: bool) -> Paste {
+        let trim = if bracket { 0 } else { self.padding };
+        Paste {
+            data: self.bytes.clone(),
+            trim,
             offset: 0,
             replies: Vec::new(),
         }
     }
+}
+pub struct Paste {
+    data: Rc<Vec<u8>>,
+    trim: usize,
+    offset: usize,
+    replies: Vec<u8>,
+}
+impl Paste {
     pub fn started(&self) -> bool {
         self.offset != 0
     }
@@ -32,13 +53,15 @@ impl Paste {
     const REPLY_LIMIT: usize = 65536;
     pub fn pump(&mut self, p: &Pipe) -> bool {
         // Reserve reply capacity inside the same per-tab input budget.
+        let remaining = &self.data[self.trim + self.offset..self.data.len() - self.trim];
         let n = (MIB - Self::REPLY_LIMIT)
             .saturating_sub(p.stats().0)
-            .min(self.data.len() - self.offset);
-        if n > 0 && p.push(&self.data[self.offset..self.offset + n]) {
+            .min(remaining.len());
+        if n > 0 && p.push(&remaining[..n]) {
             self.offset += n
         }
-        self.offset == self.data.len() && (self.replies.is_empty() || p.push(&self.replies))
+        self.offset + 2 * self.trim == self.data.len()
+            && (self.replies.is_empty() || p.push(&self.replies))
     }
 }
 /// The start of a paste, line by line, for the confirmation dialog.
@@ -124,6 +147,7 @@ impl App {
             && self.display_available()
             && self.dialog.is_none()
             && self.menu.is_none()
+            && self.list.is_none()
             && self.find.is_none()
             && self
                 .tabs
@@ -196,18 +220,55 @@ impl App {
         if !text.is_empty() {
             self.clear_mouse_selection();
         }
-        let t = self.tab();
-        if let Some(io) = &t.io {
-            let mut p = Paste::new(
-                text,
-                t.screen.term.mode().contains(TermMode::BRACKETED_PASTE),
-            );
+        let pad = self.sync_input.member(self.active())
+            || self
+                .active()
+                .screen
+                .term
+                .mode()
+                .contains(TermMode::BRACKETED_PASTE);
+        let payload = Payload::new(text, pad);
+        self.deliver_input(|app, i| {
+            let t = &mut app.tabs[i];
+            let Some(io) = &t.io else { return false };
+            let mut p = payload.recipient(t.screen.term.mode().contains(TermMode::BRACKETED_PASTE));
             if !p.pump(&io.input) {
                 t.paste = Some(p)
             }
-        }
+            true
+        });
     }
 }
+#[test]
+fn shared_text_has_independent_modes_progress_and_replies() {
+    let text = "abc".repeat(MIB / 2);
+    let payload = Payload::new(text.clone(), true);
+    let mut slow = payload.recipient(false);
+    let mut fast = payload.recipient(true);
+    let weak = Rc::downgrade(&payload.bytes);
+    drop(payload);
+    assert_eq!(weak.strong_count(), 2);
+    let a = Pipe::default();
+    let b = Pipe::default();
+    assert!(a.push(&vec![0; MIB]));
+    assert!(!slow.pump(&a) && !slow.started());
+    assert!(!fast.pump(&b) && fast.started());
+    fast.reply(&b, b"ok");
+    let mut wrapped = b.take(MIB);
+    assert!(fast.pump(&b));
+    wrapped.extend(b.take(MIB));
+    assert_eq!(wrapped, format!("\x1b[200~{text}\x1b[201~ok").as_bytes());
+    drop(fast);
+    a.take(MIB);
+    assert!(!slow.pump(&a));
+    let mut plain = a.take(MIB);
+    assert!(slow.pump(&a));
+    plain.extend(a.take(MIB));
+    assert_eq!(plain, text.as_bytes());
+    drop(slow);
+    assert!(weak.upgrade().is_none());
+}
+
 #[test]
 fn wrapped() {
     let c = Config::safe();
@@ -216,7 +277,7 @@ fn wrapped() {
     }
     assert_eq!(validate("x\n", &c.clipboard, Lang(true)), Ok(true));
     let data = "x".repeat(2 * MIB);
-    let mut paste = Paste::new(data.clone(), true);
+    let mut paste = Payload::new(data.clone(), true).recipient(true);
     let p = Pipe::default();
     assert!(!paste.pump(&p));
     paste.reply(&p, b"reply");

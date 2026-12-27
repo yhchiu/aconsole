@@ -298,3 +298,70 @@ def unavailable_display():
 
 
 unavailable_display()
+
+
+def sync_input():
+    """Check the independent raw PTYs after switching, canceling and reordering."""
+    with tempfile.TemporaryDirectory() as root:
+        config = Path(root) / "sync.toml"
+        config.write_text(r"""
+[shell]
+program = "/bin/sh"
+args = ["-c", 'stty raw -echo; exec cat > "$XDG_CONFIG_HOME/tab-$$"']
+[window]
+initial_columns = 80
+initial_rows = 24
+[cursor]
+blink = false
+""")
+        seen = set()
+
+        def receiver():
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                new = set(Path(root).glob("tab-*")) - seen
+                if new:
+                    path, = new
+                    seen.add(path)
+                    return path
+                time.sleep(.05)
+            raise AssertionError("no new PTY")
+
+        env = dict(os.environ, XDG_CONFIG_HOME=root, XDG_RUNTIME_DIR=root,
+                   WINIT_X11_SCALE_FACTOR="1")
+        with subprocess.Popen([binary, "--config", config], env=env) as app:
+            try:
+                window = run("xdotool", "search", "--sync", "--pid", str(app.pid)).splitlines()[0]
+                run("xdotool", "windowfocus", window)
+                a = receiver()
+                key("ctrl+shift+t")
+                b = receiver()
+                key("ctrl+shift+t")
+                c = receiver()
+                # The empty profile submenu is disabled in this fixture.
+                menu = ("ctrl+shift+m", "Down", "Down", "Down", "Right")
+                key("alt+1", "a", *menu, "Down", "Down", "Return", "Up", "space", "Return")
+                key("b", "alt+3", "c", "alt+2", "d")
+                key(*menu, "Down", "Down", "Return", "space", "Escape", "e", "alt+1")
+                # Drag A past C. The new order is B, C, A. A remains active.
+                run("xdotool", "mousemove", "--window", window, "75", "15", "mousedown", "1",
+                    "mousemove", "--window", window, "120", "16",
+                    "mousemove", "--window", window, "580", "16", "mouseup", "1")
+                key("f", "alt+1", "g", "alt+2", "h")
+                subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"one\ntwo", check=True)
+                key("ctrl+shift+v")
+                key("Escape")
+                assert [p.read_bytes() for p in (a, b, c)] == [b"abcfh", b"deg", b"bcfh"]
+                key(*menu, "Down", "Return", "i", "ctrl+shift+t")
+                d = receiver()
+                key("j", *menu, "Return", "k")
+                assert [p.read_bytes() for p in (a, b, c, d)] == [
+                    b"abcfhij", b"degij", b"bcfhij", b"jk"
+                ]
+                assert run("xdotool", "getwindowfocus").strip() == window
+                print("sync input, cancellation, membership and new tabs ok")
+            finally:
+                app.terminate()
+
+
+sync_input()

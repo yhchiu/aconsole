@@ -1,10 +1,13 @@
 //! A searchable list of every tab, for when the tab bar can no longer show them.
 use super::*;
 use bar::{Rect, draw_activity};
+use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub struct TabList {
     query: String,
+    // Draft only. Closing the list leaves the original group untouched.
+    draft: Option<BTreeSet<u64>>,
     /// The highlighted tab, by id so that changes to the other tabs cannot move the choice.
     at: Option<u64>,
     /// The first match shown.
@@ -14,6 +17,7 @@ pub struct TabList {
 struct Place {
     outer: Rect,
     input: Rect,
+    apply: Option<Rect>,
     /// Tab index and row of the visible matches.
     rows: Vec<(usize, Rect)>,
     /// Whether more matches follow above and below.
@@ -40,6 +44,48 @@ impl App {
         self.show_choice();
         self.dirty = true;
     }
+    pub fn select_sync_tabs(&mut self) {
+        let draft = match &self.sync_input {
+            SyncInput::Selected(ids) => ids.clone(),
+            _ => self
+                .active()
+                .io
+                .as_ref()
+                .map(|_| self.active().id)
+                .into_iter()
+                .collect(),
+        };
+        self.open_tab_list();
+        self.list.as_mut().unwrap().draft = Some(draft);
+        self.show_choice();
+    }
+
+    fn toggle_member(&mut self, i: usize) {
+        if let Some(draft) = self.list.as_mut().and_then(|l| l.draft.as_mut()) {
+            let tab = &self.tabs[i];
+            if tab.io.is_some() && !draft.remove(&tab.id) {
+                draft.insert(tab.id);
+            }
+        }
+    }
+
+    fn apply_group(&mut self) {
+        let Some(draft) = self.list.take().and_then(|list| list.draft) else {
+            return;
+        };
+        let live: BTreeSet<_> = self
+            .tabs
+            .iter()
+            .filter(|t| t.io.is_some() && draft.contains(&t.id))
+            .map(|t| t.id)
+            .collect();
+        self.set_sync(if live.is_empty() {
+            SyncInput::Off
+        } else {
+            SyncInput::Selected(live)
+        });
+    }
+
     fn listed(&self, list: &TabList) -> Vec<usize> {
         (0..self.tabs.len())
             .filter(|&i| matches(&list.query, i + 1, self.tabs[i].label()))
@@ -63,15 +109,22 @@ impl App {
         let input = Rect(x + pad, y + pad, w - 2 * pad, ch + self.px(10.));
         let row = self.row_height();
         let top = input.1 + input.3 + gap;
-        let room = (oy + height).saturating_sub(top + pad + gap) / row;
+        let footer = if list.draft.is_some() { row + gap } else { 0 };
+        let room = (oy + height).saturating_sub(top + pad + gap + footer) / row;
         let shown = found.len().clamp(1, ROWS).min((room as usize).max(1));
         let first = list.first.min(found.len().saturating_sub(shown));
         let rows = (found.iter().skip(first).take(shown).enumerate())
             .map(|(i, &tab)| (tab, Rect(x, top + i as u32 * row, w, row)))
             .collect();
+        let bottom = top + shown as u32 * row;
+        let apply = list.draft.as_ref().map(|_| {
+            let width = (12 * cw).min(input.2);
+            Rect(x + w - pad - width, bottom + gap, width, row)
+        });
         Place {
-            outer: Rect(x, y, w, top + shown as u32 * row + pad - y),
+            outer: Rect(x, y, w, bottom + footer + pad - y),
             input,
+            apply,
             rows,
             more: (first > 0, first + shown < found.len()),
         }
@@ -127,6 +180,16 @@ impl App {
         }
         match k {
             "escape" => self.list = None,
+            "enter" | "numpadenter" if self.list.as_ref().unwrap().draft.is_some() => {
+                self.apply_group()
+            }
+            "space" if self.list.as_ref().unwrap().draft.is_some() => {
+                let list = self.list.as_ref().unwrap();
+                let found = self.listed(list);
+                if let Some(&i) = found.get(self.choice(list, &found)) {
+                    self.toggle_member(i);
+                }
+            }
             "enter" | "numpadenter" => self.go_to_choice(),
             "up" => self.step_list(-1),
             "down" => self.step_list(1),
@@ -174,19 +237,25 @@ impl App {
             list.at = id;
         }
     }
-    /// A click on a row goes to that tab, a click outside closes the list.
+    /// Click to switch tabs or edit membership. Outside clicks discard the draft.
     pub fn list_click(&mut self, button: MouseButton) {
         self.dirty = true;
         if let Some(i) = self.list_row() {
             if button == MouseButton::Left {
-                self.list = None;
-                self.activate(i);
+                if self.list.as_ref().unwrap().draft.is_some() {
+                    self.toggle_member(i);
+                } else {
+                    self.list = None;
+                    self.activate(i);
+                }
             }
             return;
         }
         let list = self.list.as_ref().unwrap();
         let place = self.place_list(list, &self.listed(list));
-        if !place.outer.contains(self.pointer) {
+        if button == MouseButton::Left && place.apply.is_some_and(|r| r.contains(self.pointer)) {
+            self.apply_group();
+        } else if !place.outer.contains(self.pointer) {
             self.list = None;
         }
     }
@@ -215,9 +284,15 @@ impl App {
         c.boxed([ix, iy, iw, ih], self.px(5.), th.bg, th.accent);
         let room = self.query_room(iw);
         if list.query.is_empty() {
-            let hint = self
-                .lang
-                .tr("Go to tab by title or number", "輸入標題或編號");
+            let hint = if list.draft.is_some() {
+                self.lang.tr(
+                    "Select tabs to sync · Filter by title or number",
+                    "選取同步分頁 · 輸入標題或編號篩選",
+                )
+            } else {
+                self.lang
+                    .tr("Go to tab by title or number", "輸入標題或編號")
+            };
             c.label(
                 ix + cw / 2 + cw / 2,
                 iy,
@@ -240,6 +315,29 @@ impl App {
                 ih,
                 &count,
                 th.muted,
+            );
+        }
+        if let (Some(draft), Some(Rect(ax, ay, aw, ah))) = (&list.draft, place.apply) {
+            let n = self
+                .tabs
+                .iter()
+                .filter(|t| t.io.is_some() && draft.contains(&t.id))
+                .count();
+            let hint = self.lang.tr(
+                "Space to toggle · Enter to apply · Esc to cancel",
+                "空白鍵勾選 · Enter 套用 · Esc 取消",
+            );
+            let room = ax.saturating_sub(ix + cw) / cw;
+            c.label(ix + cw / 2, ay, ah, &ellipsize(hint, room), th.muted);
+            c.round(ax, ay, aw, ah, self.px(5.), th.selection);
+            let apply = format!("{} ({n})", self.lang.tr("Apply", "套用"));
+            let text = ellipsize(&apply, aw / cw);
+            c.label(
+                ax + aw.saturating_sub(cells(&text) * cw) / 2,
+                ay,
+                ah,
+                &text,
+                th.fg,
             );
         }
         if found.is_empty() {
@@ -279,7 +377,31 @@ impl App {
             // Secondary text is too weak on the highlight.
             let weak = if current { th.fg } else { th.muted };
             let number = (i + 1).to_string();
-            let left = mark + 2 * cw + cw / 2;
+            let mut left = mark + 2 * cw + cw / 2;
+            if let Some(draft) = &list.draft {
+                if tab.io.is_some() {
+                    let size = cw + cw / 3;
+                    let top = ry + (rh - size) / 2;
+                    let selected = draft.contains(&tab.id);
+                    c.boxed(
+                        [left, top, size, size],
+                        self.px(2.),
+                        th.bg,
+                        if selected { th.accent } else { th.muted },
+                    );
+                    if selected {
+                        c.check(left + (size - cw) / 2, top + (size - cw) / 2, cw, th.accent);
+                    }
+                } else {
+                    c.grid(left, ry, rh, "–", th.faint);
+                }
+                left += 2 * cw;
+            } else if self.sync_input != SyncInput::Off {
+                if self.sync_input.member(tab) {
+                    c.grid(left, ry, rh, "⇉", bar::SYNC_ORANGE);
+                }
+                left += 2 * cw;
+            }
             c.grid(left + (digits - cells(&number)) * cw, ry, rh, &number, weak);
             let left = left + (digits + 1) * cw;
             let key = self
@@ -301,7 +423,15 @@ impl App {
             c.chevron(x + w / 2, iy + ih + self.px(3.), size, true, th.muted)
         }
         if below {
-            c.chevron(x + w / 2, y + h - self.px(5.), size, false, th.muted)
+            c.chevron(
+                x + w / 2,
+                place
+                    .apply
+                    .map_or(y + h - self.px(5.), |r| r.1 - self.px(3.)),
+                size,
+                false,
+                th.muted,
+            )
         }
     }
 }
@@ -364,6 +494,39 @@ mod tests {
         let list = app.list.as_ref().unwrap();
         let found = app.listed(list);
         found[app.choice(list, &found)]
+    }
+
+    #[test]
+    fn picker_applies_only_live_ids_and_cancellation_preserves_the_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = many(&dir, 4);
+        app.act("sync_selected");
+        let click = |app: &mut App, row: Option<usize>| {
+            let list = app.list.as_ref().unwrap();
+            let place = app.place_list(list, &app.listed(list));
+            let Rect(x, y, w, h) = row.map_or_else(|| place.apply.unwrap(), |i| place.rows[i].1);
+            app.pointer = (x + w / 2, y + h / 2);
+            app.list_click(MouseButton::Left);
+        };
+        click(&mut app, Some(1));
+        click(&mut app, Some(2));
+        app.remove(&[app.tabs[1].id]);
+        click(&mut app, None);
+        assert_eq!(app.index, 0);
+        assert_eq!(app.sync_count(), 2);
+        assert!(app.sync_input.member(&app.tabs[1]));
+        app.act("sync_selected");
+        click(&mut app, Some(0));
+        app.focus_changed(false);
+        app.focus_changed(true);
+        assert!(app.list.is_none() && app.sync_input.member(app.active()));
+        app.act("sync_selected");
+        click(&mut app, Some(2));
+        app.pointer = (0, 0);
+        app.list_click(MouseButton::Left);
+        assert_eq!(app.sync_count(), 2);
+        app.remove(&[app.tabs[0].id, app.tabs[1].id]);
+        assert!(app.sync_input == SyncInput::Off);
     }
 
     #[test]

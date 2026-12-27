@@ -99,8 +99,9 @@ fn cycle(app: &mut App, mode: &str) {
         screen.feed(b"READY");
         Tab {
             command: command(),
-            activity: "",
+            activity: Activity::None,
             paste: None,
+            win32_keys: Default::default(),
             pass: false,
             name: String::new(),
             color: 0,
@@ -110,7 +111,7 @@ fn cycle(app: &mut App, mode: &str) {
             budget: Budget::default(),
             io: None,
             title: "blank".into(),
-            error: None,
+            finished: None,
         }
     } else {
         Tab::spawn(&app.c, app.size, app.wake.clone(), String::new(), command())

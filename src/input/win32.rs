@@ -95,8 +95,8 @@ struct Held {
     unit: u16,
 }
 
-// Only the active tab can own physical keys. Store the identity of presses
-// accepted by the PTY, never the keys swallowed by shortcuts or the IME.
+// Each PTY owns only the presses it accepted. Local shortcuts and IME
+// composition must never leave a matching release in a different session.
 #[derive(Default)]
 pub struct Keyboard {
     held: Vec<Held>,
