@@ -1,6 +1,6 @@
 # Windows 上 Codex 的選取、複製與輸入改善計畫
 
-2026-12-25 · 實作與驗收中 · [量測與驗收](verification.md) · [原始比較矩陣](../20261224_codex_terminal_comparison/verification.md)
+2026-12-25 至 27 · 實作及里程碑量測完成，Windows 回顯仍超標 · [驗收結果](verification.md#里程碑結果) · [雙基準](benchmarks.md) · [六組操作](matrix.md) · [原始比較矩陣](../20261224_codex_terminal_comparison/verification.md)
 
 先縮短跨頁選取和大量複製需要等待的時間，再找出打字、換行與貼上的延遲來源。快速滾輪少捲、輸出中選取範圍改變各自驗證。Windows 是主要比較平台，共用邏輯同時驗證 Linux。維持現有繪圖後端、設定預設值與終端協定，避免為特定程式名稱另設處理路徑。
 
@@ -31,7 +31,11 @@
 - [x] [06　改善已定位的前景輸入延遲](issues/06-input.md)
 - [x] [07　保留快速滾輪的移動距離](issues/07-wheel.md)
 - [x] [08　核對持續輸出中的選取起點與放開結果](issues/08-stream-selection.md)
-- [ ] 完成[跨平台里程碑驗收](verification.md#里程碑驗收)，提交兩版基準、六組比較結果、已知失敗與未測項目。回填原有的[拖曳](../20261224_codex_terminal_comparison/issues/02-drag-scroll.md)及[滾輪](../20261224_codex_terminal_comparison/issues/01-wheel-distance.md)追蹤單。
+- [x] 完成[跨平台里程碑量測及問題分流](verification.md#里程碑結果)，提交兩版基準、六組比較結果、已知失敗與未測項目。已回填原有的[拖曳](../20261224_codex_terminal_comparison/issues/02-drag-scroll.md)及[滾輪](../20261224_codex_terminal_comparison/issues/01-wheel-distance.md)追蹤單。
+
+## 仍待追蹤
+
+跨頁拖選與大量自動複製達到合併中位數目標。PowerShell 7 的長段自動複製、74 字貼上和一批快速滾輪仍未達第一輪目標。Windows 三種本機回顯在前版、穩定版和候選版均超過 16.7 毫秒。保留原有門檻，詳見[未達標項目與限制](verification.md#里程碑結果)。
 
 ## 取捨
 
