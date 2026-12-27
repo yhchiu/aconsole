@@ -365,3 +365,72 @@ blink = false
 
 
 sync_input()
+
+
+def snippets(lang):
+    """Compare both raw PTYs with the complete sequence, including later typing."""
+    with tempfile.TemporaryDirectory() as root:
+        config = Path(root) / "test.toml"
+        config.write_text(f"""
+[ui]
+language = "{lang}"
+[shell]
+program = "/bin/sh"
+args = ["-c", 'stty raw -echo; exec cat > "$XDG_CONFIG_HOME/tab-$$"']
+[cursor]
+blink = false
+[keys]
+snippets = "F7"
+""")
+        catalog = Path(root) / "test.toml.snippets"
+        catalog.mkdir()
+        unit = "git status{Enter}{Ctrl+C}clear{Enter}{Esc}:wq{Enter}{Up}{Backspace}{Alt+B}"
+        encoded = b"git status\r\x03clear\r\x1b:wq\r\x1b[A\x7f\x1bb"
+        items = [
+            ("Literal", "demo{Enter}", False),
+            ("Stop", unit + "{{Enter}}", True),
+            ("Limit", unit * 512, True),  # 4,096 strokes across multiple writer wakes.
+            ("Invalid", unit + "{Typo}", True),
+        ]
+        with (catalog / "index.toml").open("w") as out:
+            print(f"revision = {len(items)}", file=out)
+            for i, (name, body, special) in enumerate(items, 1):
+                flag = str(special).lower()
+                print(f'[[items]]\nname="{name}"\ncategory="Demo"\nspecial={flag}\n'
+                      f'confirm={flag}\nid={i}\nversion={i}', file=out)
+                (catalog / f"{i}-{i}.txt").write_text(body)
+        env = dict(os.environ, XDG_CONFIG_HOME=root, XDG_RUNTIME_DIR=root)
+        with subprocess.Popen([binary, "--config", config], env=env) as app:
+            try:
+                window = run("xdotool", "search", "--sync", "--pid", str(app.pid)).splitlines()[0]
+                run("xdotool", "windowfocus", window)
+                key("ctrl+shift+t")
+                receivers = list(Path(root).glob("tab-*"))
+                assert len(receivers) == 2
+                key("ctrl+shift+m", "Down", "Down", "Down", "Right", "Down", "Return")
+                subprocess.run(["xclip", "-selection", "clipboard", "-i"],
+                               input=b"unchanged", check=True)
+                key("ctrl+shift+m", "Right", "Down", "Down", "Return")
+                key("s", "t", "o", "Return")
+                key("Return")  # Confirmation defaults to Cancel.
+                key("F7")
+                key("Up", "Return")  # Invalid suffix, no partial delivery.
+                assert all(not p.read_bytes() for p in receivers)
+                for word in ("sto", "lim"):
+                    key("F7")
+                    key(*word, "Return")
+                    key("Right", "Return")
+                key("alt+1", "F7")
+                key("Return")  # Plain text, now sourced by the other tab.
+                key("x")
+                expected = encoded + b"{Enter}" + encoded * 512 + b"demo{Enter}x"
+                assert all(p.read_bytes() == expected for p in receivers)
+                assert clipboard() == b"unchanged"
+                assert run("xdotool", "getwindowfocus").strip() == window
+                print(lang, "snippet validation, cancellation and ordered PTY delivery ok")
+            finally:
+                app.terminate()
+
+
+for locale in ("en", "zh-TW"):
+    snippets(locale)
