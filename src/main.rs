@@ -80,6 +80,8 @@ struct Tab {
     command: portable_pty::CommandBuilder,
     activity: Activity,
     paste: Option<paste::Paste>,
+    #[cfg(any(windows, test))]
+    win32_keys: input::win32::Keyboard,
     pass: bool,
     name: String,
     color: usize,
@@ -135,6 +137,8 @@ impl Tab {
             command: cmd,
             activity: Activity::None,
             paste: None,
+            #[cfg(any(windows, test))]
+            win32_keys: Default::default(),
             pass: false,
             name: String::new(),
             color: 0,
@@ -154,6 +158,10 @@ impl Tab {
             return true;
         }
         self.paste = None;
+        #[cfg(any(windows, test))]
+        {
+            self.win32_keys = Default::default();
+        }
         self.io = None;
         self.finished = Some(status);
         false
@@ -177,8 +185,6 @@ struct App {
     held: input::Held,
     #[cfg(windows)]
     key_source: input::win32::native::Source,
-    #[cfg(any(windows, test))]
-    win32_keys: input::win32::Keyboard,
     d_down: bool,
     canceled_ime: bool,
     recovery: Recovery,
@@ -292,10 +298,10 @@ impl App {
     }
     #[cfg(any(windows, test))]
     fn release_keys(&mut self) {
-        let Some(tab) = self.tabs.get(self.index) else {
+        let Some(tab) = self.tabs.get_mut(self.index) else {
             return;
         };
-        self.win32_keys.reset(
+        tab.win32_keys.reset(
             tab.io.as_ref().map(|io| io.input.as_ref()),
             tab.screen.win32_input(),
         );
@@ -933,8 +939,9 @@ impl App {
     fn win32_event(&mut self, event: input::win32::Event<'_>, text: &str) {
         if !event.down {
             // A menu or composition may have started since the press.
-            if let Some(io) = &self.tabs[self.index].io {
-                self.win32_keys.release(event, &io.input);
+            let tab = self.tab();
+            if let Some(io) = &tab.io {
+                tab.win32_keys.release(event, &io.input);
             }
             return;
         }
@@ -951,10 +958,11 @@ impl App {
         }
         self.route_press(&k, text, |app, _| {
             app.send_input(!event.is_modifier(), |app| {
-                let Some(io) = &app.tabs[app.index].io else {
+                let tab = app.tab();
+                let Some(io) = &tab.io else {
                     return true;
                 };
-                app.win32_keys.press(event, &io.input)
+                tab.win32_keys.press(event, &io.input)
             });
         });
     }
@@ -1108,8 +1116,8 @@ impl App {
                 }
                 let mut ev = t.screen.events.0.borrow_mut().take();
                 #[cfg(any(windows, test))]
-                if i == self.index && ev.win32_input_ended {
-                    self.win32_keys.reset(Some(&io.input), false);
+                if ev.win32_input_ended {
+                    t.win32_keys.reset(Some(&io.input), false);
                 }
                 if let Some(run) = &mut self.soak {
                     run.unexpected |= ev.clipboard.is_some();
@@ -1951,8 +1959,6 @@ impl App {
             held: Default::default(),
             #[cfg(windows)]
             key_source: Default::default(),
-            #[cfg(any(windows, test))]
-            win32_keys: Default::default(),
             d_down: false,
             canceled_ime: false,
             recovery: Recovery::default(),
