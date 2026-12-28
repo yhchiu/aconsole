@@ -14,10 +14,11 @@ The tabs list the licenses that upstream declares. Where a choice is offered, th
 
 - **Built-in font**: JetBrains Mono NL uses the [SIL Open Font License 1.1](../assets/jetbrains-mono/OFL.txt). For its version and digests, see the [font notes](../assets/jetbrains-mono/README.md).
 - **Modified `wgpu-hal`**: used under MIT. The changes correct the height of OpenGL ES texture allocations and spell out the lifetime of the EGL lock. See the [source notes](../vendor/README.md).
+- **Modified `sctk-adwaita`**: used under MIT. The Wayland decoration buffers stay on a memory pool that is not remapped while the compositor still reads them. See the [source notes](../vendor/README.md).
 - **`self_cell`**: used under Apache-2.0.
 
 The build reads the packages that Cargo resolves for the target platform offline, including build dependencies, and compiles their license notices into the executable. When you update a package or font, check the upstream copyright notice and license text, along with the fallback license sources and font list in `build_licenses.rs`.
 
 ## Distributing executables
 
-The portable archives, the Windows installer, and the RPM include `LICENSE`. The Debian package has a `copyright` file that refers to the copy of the GPL that Debian installs. When you distribute an executable, section 6 of the GPL requires you to provide the complete corresponding source for that version, including this project's build scripts and the source in `vendor/wgpu-hal`.
+The portable archives, the Windows installer, and the RPM include `LICENSE`. The Debian package has a `copyright` file that refers to the copy of the GPL that Debian installs. When you distribute an executable, section 6 of the GPL requires you to provide the complete corresponding source for that version, including this project's build scripts and the source in `vendor/`.

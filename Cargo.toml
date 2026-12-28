@@ -59,5 +59,7 @@ heap-probes = ["perf-probes", "windows-sys/Win32_System_Memory"]
 inherits = "release"
 
 # Backport gfx-rs/wgpu#9302 until pixels and egui-wgpu share a fixed version.
+# Keep Wayland decoration buffers on a pool that is not remapped while attached.
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }
+sctk-adwaita = { path = "vendor/sctk-adwaita" }
