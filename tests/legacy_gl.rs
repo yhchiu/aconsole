@@ -42,17 +42,18 @@ fn check_frame(conn: &impl Connection, root: Window, app: &mut Child, terminal: 
             else {
                 continue;
             };
-            let pixels = image.data.chunks_exact(4);
+            let (pixels, _) = image.data.as_chunks::<4>();
             if terminal {
                 if pixels
+                    .iter()
                     .filter(|p| p[2] > 220 && p[1] < 32 && p[0] < 32)
                     .count()
                     > 100
                 {
                     return true;
                 }
-            } else if pixels.clone().filter(|p| p[1] < 128).count() > 15
-                && pixels.filter(|p| p[1] > 200).count() > 400
+            } else if pixels.iter().filter(|p| p[1] < 128).count() > 15
+                && pixels.iter().filter(|p| p[1] > 200).count() > 400
             {
                 // Require both dark heading text and light panel pixels.
                 return true;

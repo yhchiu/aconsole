@@ -223,7 +223,7 @@ fn split_upload_preserves_channel_order_and_checks_server_errors() {
         .unwrap()
         .reply()
         .unwrap();
-    for (i, pixel) in pixels.data.chunks_exact(4).enumerate() {
+    for (i, pixel) in pixels.data.as_chunks::<4>().0.iter().enumerate() {
         assert_eq!(pixel[..3], frame[i * 4..i * 4 + 3]);
     }
     conn.destroy_window(id).unwrap().check().unwrap();

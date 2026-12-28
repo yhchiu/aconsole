@@ -255,7 +255,10 @@ impl Canvas<'_> {
         let c = self.channels(c);
         for row in y..y.saturating_add(h).min(self.height) {
             let start = ((row * self.width + x) * 4) as usize;
-            for p in self.buf[start..start + ((end - x) * 4) as usize].chunks_exact_mut(4) {
+            for p in self.buf[start..start + ((end - x) * 4) as usize]
+                .as_chunks_mut::<4>()
+                .0
+            {
                 for (p, v) in p.iter_mut().zip(c) {
                     *p = ((v as u16 * a + *p as u16 * (255 - a)) / 255) as u8
                 }
@@ -581,8 +584,8 @@ fn clipped_fill_preserves_neighbouring_pixels_and_row_stride() {
         canvas.rect(1, 1, 0, 1, [0; 3]);
         canvas.rect(13, 1, 1, 1, [0; 3]);
         let color = if bgra { [3, 2, 1, 255] } else { [1, 2, 3, 255] };
-        for (i, pixel) in buf.chunks_exact(4).enumerate() {
-            assert_eq!(pixel, if i < 13 || i % 13 < 2 { [7; 4] } else { color });
+        for (i, pixel) in buf.as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(*pixel, if i < 13 || i % 13 < 2 { [7; 4] } else { color });
         }
     }
 }
@@ -656,7 +659,7 @@ fn dib_and_texture_colors_agree_after_blending() {
         canvas.blend(1, 0, 1, 1, [240, 110, 90], 100);
     }
     assert_eq!(&frames[0][..4], &[21, 36, 55, 255]);
-    for pixel in frames[1].chunks_exact_mut(4) {
+    for pixel in frames[1].as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     assert_eq!(frames[0], frames[1]);

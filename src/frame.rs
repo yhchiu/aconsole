@@ -269,10 +269,10 @@ fn inner_border_changes_only_the_outer_strip() {
             app.paint(&mut plain, bgra);
             app.c.window.show_border = true;
             app.paint(&mut bordered, bgra);
-            for (i, pixel) in bordered.chunks_exact(4).enumerate() {
+            for (i, pixel) in bordered.as_chunks::<4>().0.iter().enumerate() {
                 let (x, y) = (i as u32 % w, i as u32 / w);
                 if x < d || x >= w - d || y < d || y >= h - d {
-                    assert_eq!(pixel, color);
+                    assert_eq!(*pixel, color);
                 } else {
                     assert_eq!(pixel, &plain[i * 4..i * 4 + 4]);
                 }
