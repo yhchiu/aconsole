@@ -13,7 +13,7 @@
 | `aconsole-VERSION-linux-x86_64.tar.gz` | Linux 免安裝版 |
 | `SHA256SUMS` | 上述五個檔案的校驗碼 |
 
-GitHub 會附上該 tag 的原始碼，其中包含[授權](licensing.zh-TW.md#散布執行檔)要求的建置腳本和 `vendor/wgpu-hal`。檔案沒有程式碼簽章，發布說明會註明。
+GitHub 會附上該 tag 的原始碼，其中包含[授權](licensing.zh-TW.md#散布執行檔)要求的建置腳本和 `vendor/` 原始碼。檔案沒有程式碼簽章，發布說明會註明。
 
 ## 發布新版本
 

@@ -39,6 +39,7 @@ pub fn generate() {
         "Cargo.lock",
         "build_licenses.rs",
         "vendor/wgpu-hal",
+        "vendor/sctk-adwaita",
     ] {
         println!("cargo:rerun-if-changed={file}");
     }

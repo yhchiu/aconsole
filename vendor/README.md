@@ -1,4 +1,27 @@
-# wgpu-hal 27.0.4
+# Vendored crates
+
+## sctk-adwaita 0.10.1
+
+winit 0.30.13 draws Wayland client-side decorations with this crate.
+The [crates.io archive](https://crates.io/crates/sctk-adwaita/0.10.1) has SHA-256
+`b6277f0217056f77f1d8f49f2950ac6c278c0d607c45f5ee99328d792ede24ec`.
+The copy omits the nested lockfile, examples, CI files and `.cargo_vcs_info.json`.
+The upstream MIT license is included.
+
+`src/lib.rs` keeps decoration buffers on a pool that stays mapped while the
+compositor reads them. The published crate creates that pool at 1 byte and lets
+`SlotPool` double it after earlier decoration buffers are attached. Weston
+releases before 14 keep pixman pointers into those buffers, and the remap can
+crash the compositor in `pixman_image_composite32`. The patched frame opens a
+new pool when the current one is too small and keeps the old pool alive. It
+also leaves the pool size unchanged when the frame is hidden.
+
+Remove this copy and the Cargo patch when the dependency keeps attached shm
+buffers mapped for the compositor. Verify with `timeout 45 sh tools/wayland.sh`
+and the Wayland steps in `tools/compat/desktop.sh` on a Weston pixman headless
+output.
+
+## wgpu-hal 27.0.4
 
 The Cargo patch keeps `pixels` and `egui-wgpu` on their shared wgpu 27 backend.
 The [crates.io archive](https://crates.io/crates/wgpu-hal/27.0.4) has SHA-256

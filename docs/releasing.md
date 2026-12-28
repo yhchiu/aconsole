@@ -13,7 +13,7 @@ Pushing a tag such as `v1.2.3` publishes that version to [GitHub Releases](https
 | `aconsole-VERSION-linux-x86_64.tar.gz` | Portable copy for Linux |
 | `SHA256SUMS` | Checksums of the five files |
 
-GitHub adds the source code of the tag, which includes the build scripts and `vendor/wgpu-hal` that the [license](licensing.md#distributing-executables) requires. The files are not code-signed, and the release notes say so.
+GitHub adds the source code of the tag, which includes the build scripts and the `vendor/` sources that the [license](licensing.md#distributing-executables) requires. The files are not code-signed, and the release notes say so.
 
 ## Publish a version
 
