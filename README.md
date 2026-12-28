@@ -79,9 +79,14 @@ aconsole --working-directory ~/project -e git log
 - [Configuration and profiles](docs/configuration.md)
 - [Troubleshooting](docs/troubleshooting.md)
 
-**Development and licensing**
+**Development**
 
 - [Building from source](docs/building.md)
 - [Testing and visual verification](docs/testing.md)
 - [Releasing](docs/releasing.md)
-- [Licensing](docs/licensing.md) (GPL-3.0-only)
+
+## License
+
+Copyright (C) Yu-Hsiung Chiu
+
+aconsole is licensed under the [GNU General Public License version 3 only](LICENSE) (GPL-3.0-only). See [Licensing](docs/licensing.md) for details.

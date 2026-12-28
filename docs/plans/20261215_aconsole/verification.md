@@ -184,3 +184,9 @@ Windows GNU 目標交叉編譯與 Clippy 通過。先前在 Wine 執行 `3e9b5cf
 - 搜尋每次以 64 列為目標，保留最多 4,096 個命中，往前導覽受目前批次限制。極長邏輯行達 64 KiB 後會分段，跨段比對可能漏失。持續輸出時搜尋會重新掃描。
 - 跟隨本機目錄在 Linux 以 /proc 核對子行程。無法核實時，依設定退回 Profile 或家目錄。Wayland 由合成器決定視窗位置，剪貼簿還需核對合成器資料控制協定支援。
 - Windows 11 跨平台驗證進度與未通過項目見 [Windows 11 補測](#windows-11-補測)。各項的驗收依據保留在[開發計畫](plan.md)與[驗收計畫](acceptance.md)。
+
+### 2026-12-28　關於頁著作權聲明
+
+Linux X11（Xvfb，1200×900，release 1.1.0）。以英文及繁中測試設定啟動 `--settings`，點選「關於」。兩張截圖均如預期在版本下方完整顯示著作權聲明，授權按鈕可見，逐位元組比對設定檔無變動。授權頁往返由雙語單元測試涵蓋，未在桌面操作。Wayland、Windows 未驗證。
+
+`cargo test --locked --all-targets`、格式與程式庫 Clippy 通過。完整 check 在既有的 `tests/legacy_gl.rs:45` 因 Clippy 的 `chunks_exact_to_as_chunks` 中止。

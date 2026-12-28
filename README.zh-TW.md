@@ -79,9 +79,14 @@ aconsole --working-directory ~/project -e git log
 - [設定與 Profile](docs/configuration.zh-TW.md)
 - [疑難排解](docs/troubleshooting.zh-TW.md)
 
-**開發與授權**
+**開發**
 
 - [從原始碼建置](docs/building.zh-TW.md)
 - [測試與畫面驗證](docs/testing.zh-TW.md)
 - [發布版本](docs/releasing.zh-TW.md)
-- [授權](docs/licensing.zh-TW.md)（GPL-3.0-only）
+
+## 授權
+
+Copyright (C) Yu-Hsiung Chiu
+
+aconsole 採用 [GNU 通用公共授權條款第 3 版](LICENSE)（僅限此版本，GPL-3.0-only）。詳見[授權說明](docs/licensing.zh-TW.md)。

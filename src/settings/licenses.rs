@@ -87,6 +87,7 @@ impl About {
                     "  ·  ",
                     env!("CARGO_PKG_LICENSE")
                 ));
+                ui.label("Copyright (C) Yu-Hsiung Chiu");
                 ui.label(l.tr(
                     "You may modify and redistribute aconsole under GNU GPL version 3 only. It comes without warranty.",
                     "您可依 GNU GPL 第 3 版（僅限此版本）修改及散布 aconsole。本軟體不提供任何擔保。",
@@ -269,6 +270,7 @@ mod tests {
             };
             let back = l.tr("Back to About", "返回關於");
             let third_party = l.tr("Third-party licenses", "第三方元件與字型授權");
+            assert!(position(&out, "Copyright (C) Yu-Hsiung Chiu").is_some());
             let out = render(&mut page, click(&out, l.tr("View license", "檢視授權條款")));
             assert!(position(&out, "GNU GENERAL PUBLIC LICENSE").is_some());
             assert!(position(&out, "ab_glyph_rasterizer").is_none());
