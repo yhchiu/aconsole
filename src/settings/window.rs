@@ -11,7 +11,8 @@ pub fn run(
     server: instance::Server,
 ) {
     let mut host = Host::new(editor, wake, queued);
-    host.editor.form.navigate(process::initial_target());
+    host.editor
+        .navigate(process::initial_target(), process::launcher());
     instance::listen(server, host.wake.clone(), host.focus_request.clone())
         .expect("settings listener");
     el.run_app(&mut host).unwrap();
@@ -102,7 +103,7 @@ impl Host {
         }
         let _focus = match self.focus_request.take() {
             Some(instance::Request::Raise(focus)) => {
-                if self.editor.form.navigate(focus.target) {
+                if self.editor.navigate(focus.target, focus.terminal) {
                     self.editor.dirty = true;
                 }
                 if focus.terminal.is_some()

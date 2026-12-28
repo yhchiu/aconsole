@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub struct TabList {
+    pub picker: Option<Box<snippet_picker::Picker>>,
     query: String,
     // Draft only. Closing the list leaves the original group untouched.
     draft: Option<BTreeSet<u64>>,
@@ -33,6 +34,16 @@ fn matches(query: &str, number: usize, title: &str) -> bool {
         .all(|word| text.contains(word))
 }
 impl App {
+    pub fn open_snippets(&mut self) {
+        self.cancel_frame_input();
+        self.menu = None;
+        self.hover_hit = None;
+        self.list = Some(TabList {
+            picker: Some(Box::default()),
+            ..Default::default()
+        });
+        self.snippet_event(snippet_picker::Event::Open);
+    }
     pub fn open_tab_list(&mut self) {
         self.cancel_frame_input();
         self.menu = None;
@@ -143,6 +154,9 @@ impl App {
     }
     /// Move the highlight by whole rows. Single steps wrap around.
     pub fn step_list(&mut self, by: isize) {
+        if self.snippet_picker().is_some() {
+            return self.snippet_event(snippet_picker::Event::Step(by));
+        }
         let Some(list) = &self.list else { return };
         let found = self.listed(list);
         if found.is_empty() {
@@ -169,6 +183,9 @@ impl App {
         }
     }
     pub fn list_key(&mut self, k: &str, text: &str) {
+        if self.snippet_picker().is_some() {
+            return self.snippet_event(snippet_picker::Event::Key(k, text));
+        }
         self.dirty = true;
         let bound = self.c.bindings.get(&input::chord(k, self.mods)).cloned();
         if let Some(a) = bound.filter(|a| a == "tab_list" || a.starts_with("select_tab.")) {
@@ -230,6 +247,9 @@ impl App {
         place.rows.iter().find(hit).map(|(i, _)| *i)
     }
     pub fn list_hover(&mut self) {
+        if self.snippet_picker().is_some() {
+            return self.snippet_event(snippet_picker::Event::Hover);
+        }
         if let Some(i) = self.list_row() {
             let id = Some(self.tabs[i].id);
             let list = self.list.as_mut().unwrap();
@@ -239,6 +259,9 @@ impl App {
     }
     /// Click to switch tabs or edit membership. Outside clicks discard the draft.
     pub fn list_click(&mut self, button: MouseButton) {
+        if self.snippet_picker().is_some() {
+            return self.snippet_event(snippet_picker::Event::Click(button));
+        }
         self.dirty = true;
         if let Some(i) = self.list_row() {
             if button == MouseButton::Left {
@@ -261,6 +284,9 @@ impl App {
     }
     /// Top left corner of the caret, for the input method window.
     pub fn list_caret(&self) -> Option<(u32, u32)> {
+        if let Some(p) = self.snippet_picker() {
+            return p.caret(self);
+        }
         let list = self.list.as_ref()?;
         let Rect(x, y, w, h) = self.place_list(list, &self.listed(list)).input;
         let (cw, ch) = self.cell;
@@ -273,6 +299,9 @@ impl App {
         (width / self.cell.0).saturating_sub(count + 3)
     }
     pub fn draw_tab_list(&self, c: &mut Canvas) {
+        if let Some(p) = self.snippet_picker() {
+            return p.draw(self, c);
+        }
         let Some(list) = &self.list else { return };
         let th = self.theme();
         let found = self.listed(list);

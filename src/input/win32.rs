@@ -24,7 +24,7 @@ pub struct Key {
 
 impl Key {
     // A record holds one UTF-16 code unit. A non-text key still has a record.
-    fn write(self, output: &mut String, down: bool, unit: u16, repeat: u16) {
+    pub(super) fn write(self, output: &mut String, down: bool, unit: u16, repeat: u16) {
         let Self { vk, scan, flags } = self;
         let pressed = u8::from(down);
         let count = if down { repeat.max(1) } else { 1 };
@@ -62,7 +62,7 @@ impl Key {
     // TranslateMessage doesn't produce a WM_CHAR for every combination.
     // Keep zero for non-text keys, including Ctrl+/ on a US layout. Its VK
     // still distinguishes it from Ctrl+7, Ctrl+_ and the keypad divide key.
-    fn fallback_unit(self) -> u16 {
+    pub(super) fn fallback_unit(self) -> u16 {
         let ctrl = self.flags & CTRL != 0 && self.flags & ALT == 0;
         match self.vk {
             0x41..=0x5a if ctrl => self.vk & 31,

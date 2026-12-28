@@ -1,5 +1,7 @@
 use super::*;
 mod instance;
+mod snippets;
+pub use snippets::Transfer;
 mod window;
 pub use instance::{Target, claim};
 pub use window::run;

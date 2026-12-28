@@ -140,6 +140,8 @@ copy_html = "Ctrl+Shift+3"
 select_all = "Ctrl+Shift+A"
 copy_screen = ""
 copy_tab = ""
+snippets = ""
+save_snippet = ""
 paste = ["Ctrl+Shift+V", "Shift+Insert"]
 search = "Ctrl+Shift+F"
 

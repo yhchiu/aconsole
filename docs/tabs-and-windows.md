@@ -39,6 +39,20 @@ An orange ☰ means sync is enabled. An orange line on the outer edge of each me
 
 **Check the group before entering passwords or sensitive commands.** Members receive keystrokes, committed input method text and pastes. Each tab uses its own terminal mode, so the same key can have different effects. Menu actions, mouse reports, terminal output and automatic replies stay local. If a tab is still pasting or its input queue is full, a notice lists the tabs that missed input. Check each command line before pressing Enter.
 
+## Code Snippets
+
+Open **☰ → Code Snippets…** or **Edit → Code Snippets…**. Press F2 or click **Manage** to create, edit, group or reorder snippets in Settings. You can also use **Save selection as snippet…** to start a plain text draft without changing the clipboard. Assign optional shortcuts with `snippets` and `save_snippet` under `[keys]`. Both start unbound.
+
+Type words from a name or category, use the arrow keys to preview a match and press Enter or click a row to select it. **Selecting can send immediately.** When prompted, check the receiving tab count (including this tab), review long text with Page Up and Page Down, then press Right and Enter to send. Cancel is selected by default. Esc, clicking outside or losing focus cancels.
+
+- Plain text is the default. It pastes `git status{Enter}` literally. No extra Enter is added.
+- **Enable special keys** turns on **Confirm before sending** for that snippet. Use **Insert special key** or type markers. For example, `git status{Enter}` runs a command, `{Ctrl+C}clear{Enter}` can interrupt a program and `{Esc}:wq{Enter}` can save and quit an editor. Text between keys is sent directly, without bracketed paste.
+- Keys include Enter, Tab, Esc, Backspace, Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown and F1 through F12. Combine Ctrl, Alt or Shift with a named key or A–Z, as in `{Ctrl+D}`, `{Alt+B}` and `{Shift+Tab}`. Names ignore case. Double braces to send literal braces, so `{{Enter}}` sends `{Enter}`. An invalid marker rejects the whole snippet.
+
+Multiline and large paste safeguards still apply. **Copy input to** determines recipients. Each tab encodes keys in its own terminal mode. Busy tabs are listed for confirmation before they are skipped. If the group changes before sending, select again. A running program may act on input immediately. There is no delay or wait for a prompt.
+
+Snippets are stored as local text in a directory next to the configuration file, for example `aconsole.toml.snippets`. A selection passes through a temporary file there until Settings reads it. Avoid storing secrets. Limits are 5,000 entries, 8 MiB of text per entry and 4,096 key markers per sequence.
+
 ## Tab bar
 
 Use **Settings → Tabs → Tab bar** to place the tab bar at the top, bottom, left, or right.

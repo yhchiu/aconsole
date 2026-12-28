@@ -41,4 +41,5 @@ pub mod launch;
 pub mod pipe;
 pub mod scheme;
 pub mod session;
+pub mod snippets;
 pub mod terminal;

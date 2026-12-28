@@ -16,7 +16,9 @@ impl Action {
         self.target == id
             && match self.key.as_str() {
                 "close_other_tabs" => count > 1,
-                "copy" | "copy_plain" | "copy_ansi" | "copy_html" | "formats" => selection,
+                "copy" | "copy_plain" | "copy_ansi" | "copy_html" | "formats" | "save_snippet" => {
+                    selection
+                }
                 "clear_scrollback" => history,
                 _ => true,
             }
@@ -99,6 +101,8 @@ impl Config {
             "sync_off" => ("None", "無"),
             "sync_all" => ("All tabs in this window", "目前視窗所有分頁"),
             "sync_selected" => ("Selected tabs…", "選取的分頁…"),
+            "snippets" => ("Code Snippets…", "程式碼片段…"),
+            "save_snippet" => ("Save selection as snippet…", "將選取文字存為片段…"),
             "tab_list" => ("Tab list", "分頁清單"),
             "copy" => ("Copy", "複製"),
             "copy_plain" => ("Plain text", "純文字"),
