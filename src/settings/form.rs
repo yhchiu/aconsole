@@ -123,7 +123,8 @@ const KEY_GROUPS: &[(&str, &str, &str)] = &[
     (
         "Tabs",
         "分頁",
-        "new_tab close_tab close_other_tabs next_tab previous_tab tab_list rename_tab set_tab_color",
+        "new_tab close_tab close_other_tabs next_tab previous_tab tab_list rename_tab set_tab_color \
+         sync_input sync_off sync_all sync_selected",
     ),
     (
         "Copy and paste",
@@ -1261,6 +1262,18 @@ impl Form {
             .map(|(en, zh, keys)| {
                 let rows = keys.split(' ').map(|key| {
                     let (en, zh) = match key {
+                        "sync_input" => {
+                            ("Copy input to (menu)".into(), "複製輸入到（選單）".into())
+                        }
+                        "sync_off" => ("Stop copying input".into(), "停止複製輸入".into()),
+                        "sync_all" => (
+                            "Copy input to all tabs in this window".into(),
+                            "複製輸入到目前視窗所有分頁".into(),
+                        ),
+                        "sync_selected" => (
+                            "Copy input to selected tabs…".into(),
+                            "複製輸入到選取的分頁…".into(),
+                        ),
                         "copy_plain" => ("Copy as plain text".into(), "複製為純文字".into()),
                         "copy_ansi" => ("Copy as ANSI text".into(), "複製為 ANSI 文字".into()),
                         "copy_html" => ("Copy as HTML".into(), "複製為 HTML".into()),
@@ -2372,6 +2385,10 @@ mod tests {
         assert_eq!(find("ANSI"), ["copy_ansi"]);
         assert_eq!(find("重設字級"), ["zoom_reset"]);
         assert_eq!(find("tab_list"), ["tab_list"]);
+        let sync = ["sync_input", "sync_off", "sync_all", "sync_selected"];
+        assert_eq!(find("sync_"), sync);
+        assert_eq!(find("複製輸入"), sync);
+        assert_eq!(find("copy input to selected"), ["sync_selected"]);
         assert_eq!(find("shift+ctrl+f"), ["search"]);
         assert_eq!(find("ctrl+="), ["zoom_in"]);
         assert_eq!(find("tab 19"), ["select_tab.19"]);

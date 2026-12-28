@@ -10,6 +10,7 @@ pub const HEAD: [(&str, &str); 6] = [
 ];
 /// The menu opened from the ☰ button.
 pub const PANEL: usize = 11;
+pub const SYNC_INPUT: usize = 12;
 /// One open list: the root menu or a submenu cascading from it.
 pub struct Level {
     pub items: Vec<String>,
@@ -30,6 +31,9 @@ impl Menu {
     pub fn panel(&self) -> bool {
         self.root == PANEL
     }
+    pub fn at_menu_button(&self) -> bool {
+        matches!(self.root, PANEL | SYNC_INPUT)
+    }
     fn top(&self) -> &Level {
         self.levels.last().unwrap()
     }
@@ -44,7 +48,7 @@ fn entries(n: usize, c: &Config) -> Vec<String> {
         10 => "copy_plain copy_ansi copy_html",
         8 => "new_tab rename_tab set_tab_color - copy_screen copy_tab - close_tab close_other_tabs",
         3 => "previous_tab next_tab tab_list sync_input - rename_tab set_tab_color - close_other_tabs",
-        12 => "sync_off sync_all sync_selected",
+        SYNC_INPUT => "sync_off sync_all sync_selected",
         6 => {
             return c
                 .profiles
@@ -71,7 +75,7 @@ fn submenu(k: &str) -> Option<usize> {
         "formats" => 10,
         "menu_edit" => 1,
         "menu_tabs" => 3,
-        "sync_input" => 12,
+        "sync_input" => SYNC_INPUT,
         _ => return None,
     })
 }
@@ -108,10 +112,16 @@ impl App {
             .items
             .iter()
             .map(|k| {
-                let extra = match k.as_str() {
-                    "zoom" => 13,
-                    k if submenu(k).is_some() => 3,
-                    k => cells(&self.c.shortcut_label(k, self.active().pass)) + 3,
+                let extra = if k == "zoom" {
+                    13
+                } else {
+                    let key = self.c.shortcut_label(k, self.active().pass);
+                    let arrow = if !key.is_empty() && submenu(k).is_some() {
+                        2
+                    } else {
+                        0
+                    };
+                    cells(&key) + arrow + 3
                 };
                 cells(&self.menu_label(k)) + extra + 5
             })
@@ -251,6 +261,9 @@ impl App {
             self.dirty = true;
             return;
         }
+        self.open_at_menu_button(PANEL);
+    }
+    pub fn open_at_menu_button(&mut self, root: usize) {
         let bar = self.bar();
         let Some(&(_, Rect(x, y, w, h))) = bar.slots.iter().find(|(h, _)| *h == bar::Hit::Menu)
         else {
@@ -258,10 +271,10 @@ impl App {
         };
         let gap = self.px(4.);
         match self.c.tabs.position.as_str() {
-            "bottom" => self.open(PANEL, x + w, y.saturating_sub(gap), true, true),
-            "left" => self.open(PANEL, x + w + gap, y + h, true, false),
-            "right" => self.open(PANEL, x.saturating_sub(gap), y + h, true, true),
-            _ => self.open(PANEL, x + w, y + h + gap, false, true),
+            "bottom" => self.open(root, x + w, y.saturating_sub(gap), true, true),
+            "left" => self.open(root, x + w + gap, y + h, true, false),
+            "right" => self.open(root, x.saturating_sub(gap), y + h, true, true),
+            _ => self.open(root, x + w, y + h + gap, false, true),
         }
     }
     pub fn show_menu(&mut self) {
@@ -598,7 +611,8 @@ impl App {
                 if self.checked(k) {
                     c.check(rx + cw * 3 / 4, ry + rh / 2 - cw / 2, cw, th.accent)
                 }
-                c.label(rx + 2 * cw + cw / 4, ry, rh, &self.menu_label(k), color);
+                let label = self.menu_label(k);
+                c.label(rx + 2 * cw + cw / 4, ry, rh, &label, color);
                 if k == "zoom" {
                     let pct = (self.c.font.size / self.base * 100.).round() as u32;
                     for (r, a) in self.zoom_zones(Rect(rx, ry, rw, rh)) {
@@ -619,14 +633,15 @@ impl App {
                     }
                     continue;
                 }
-                if submenu(k).is_some() {
-                    c.label(rx + rw - 2 * cw, ry, rh, "›", color);
-                    continue;
+                let arrow = if submenu(k).is_some() { 2 } else { 0 };
+                if arrow != 0 && rw >= arrow * cw {
+                    c.label(rx + rw - arrow * cw, ry, rh, "›", color);
                 }
                 let key = self.c.shortcut_label(k, pass);
-                if !key.is_empty() {
+                // Keep the label and submenu arrow when a narrow window clips the row.
+                if !key.is_empty() && (cells(&label) + cells(&key) + arrow + 5) * cw <= rw {
                     c.grid(
-                        rx + rw - (cells(&key) + 1) * cw - cw / 2,
+                        rx + rw - (cells(&key) + arrow + 1) * cw - cw / 2,
                         ry,
                         rh,
                         &key,
@@ -694,6 +709,51 @@ fn panel_reaches_everything_in_the_headings() {
         assert!(e.first().is_none_or(|k| k != "-") && e.last().is_none_or(|k| k != "-"));
         assert!(e.windows(2).all(|w| w != ["-", "-"]));
     }
+}
+
+#[test]
+fn sync_shortcuts_are_optional_and_use_normal_key_validation() {
+    let c = Config::safe();
+    for key in ["sync_input", "sync_off", "sync_all", "sync_selected"] {
+        assert_eq!(c.keys[key].as_str(), Some(""));
+        assert!(!c.shortcuts.contains_key(key));
+    }
+    assert!(Config::parse("[keys]\nsync_off='F7'\nsync_all='F7'").is_err());
+    let c = Config::parse("[keys]\nsync_input=['Ctrl+Shift+Y', 'F7']").unwrap();
+    assert_eq!(c.bindings["f7"], "sync_input");
+    assert_eq!(c.shortcut_label("sync_input", false), "Ctrl+Shift+Y");
+    assert_eq!(c.shortcut_label("sync_input", true), "(Ctrl+Shift+Y)");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sync_shortcut_opens_just_the_scope_menu_and_tracks_the_button() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::fixture(dir.path().join("test.toml"), "exec cat");
+    app.c = Config::parse("[keys]\nsync_input='F6'").unwrap();
+    app.extent = PhysicalSize::new(880, 620);
+    app.key("f6", "");
+    for (position, up, left) in [
+        ("top", false, true),
+        ("bottom", true, true),
+        ("left", true, false),
+        ("right", true, true),
+    ] {
+        let mut c = app.c.clone();
+        c.tabs.position = position.into();
+        app.apply_config(c);
+        let m = app.menu.as_ref().unwrap();
+        assert_eq!(m.root, SYNC_INPUT);
+        assert_eq!(m.levels.len(), 1);
+        assert_eq!(m.top().items, ["sync_off", "sync_all", "sync_selected"]);
+        assert_eq!((m.top().up, m.top().left), (up, left));
+    }
+    app.key("down", "");
+    app.key("enter", "");
+    assert!(app.checked("sync_all") && app.menu.is_none());
+    app.key("f6", "");
+    app.key("escape", "");
+    assert!(app.checked("sync_all") && app.menu.is_none());
 }
 
 #[test]

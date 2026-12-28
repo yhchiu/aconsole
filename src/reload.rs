@@ -169,10 +169,9 @@ impl App {
                 self.dirty = true;
             }
             if (frame_changed || bar_close_changed || vertical_resize)
-                && self.menu.as_ref().is_some_and(Menu::panel)
+                && let Some(menu) = self.menu.as_ref().filter(|m| m.at_menu_button())
             {
-                self.menu = None;
-                self.open_panel();
+                self.open_at_menu_button(menu.root);
             }
             let close_changed = tab_close_changed || bar_close_changed;
             if close_changed || horizontal_resize || vertical_resize {
@@ -212,8 +211,8 @@ impl App {
         }
         if let Some(m) = self.menu.take() {
             let l = &m.levels[0];
-            if m.panel() {
-                self.open_panel()
+            if m.at_menu_button() {
+                self.open_at_menu_button(m.root)
             } else {
                 self.popup(m.root, l.x, l.y)
             }

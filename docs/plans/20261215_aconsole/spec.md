@@ -69,6 +69,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 ### SYNC-01　雙向同步輸入
 
 - 「複製輸入到」預設為「無」，每個視窗獨立，關閉視窗後不保留。「目前視窗所有分頁」包含新開的工作階段。「選取的分頁」可從清單勾選，確認後取代原群組，取消不變。關閉或結束的工作階段不參與，重啟不繼承舊的勾選。
+- 「快捷鍵 → 分頁」可設定四個動作。`sync_input` 在 ☰ 旁直接開啟範圍選單，Esc 關閉。`sync_off`、`sync_all` 立即套用「無」或「目前視窗所有分頁」，`sync_selected` 開啟勾選清單。全部預設留空，遵守直通，長按只觸發一次。
 - 群組內目前分頁是來源，每個成員含來源僅收到一次。切到群組外只輸入該頁，保留群組，切回即恢復。拖曳不改變成員。只傳使用者交給終端的鍵盤事件、輸入法確認的文字與通過檢查的貼上，各頁按自己的模式編碼。排除介面操作、組字、滑鼠、焦點、終端輸出與自動回應。慢頁不可阻塞介面或其他頁，送不進去須明確提示。
 - 成員含來源在分頁遠離終端的一側顯示橘線，保留原有內側作用中樣式、色彩與活動記號。啟用時固定 ☰ 有橘色提示，群組外仍可辨識。分頁清單以 ⇉ 標示成員，懸停提示與選單顯示含來源的成員數。四邊與溢出時都不擴充分頁列，不閃爍或持續重繪。
 
@@ -202,6 +203,7 @@ aconsole 是以 Rust 開發的輕量桌面終端機。使用者應能在多個�
 | 上一頁 | `previous_tab` | `Ctrl+Shift+Tab` 或 `Ctrl+PageUp` |
 | 下一頁 | `next_tab` | `Ctrl+Tab` 或 `Ctrl+PageDown` |
 | 分頁清單 | `tab_list` | `Ctrl+Shift+L` |
+| 複製輸入到選單、無、目前視窗所有分頁、選取的分頁 | `sync_input`、`sync_off`、`sync_all`、`sync_selected` | 未綁定 |
 | 切換至第 1 至 9 頁 | `select_tab.1` 至 `select_tab.9` | `Alt+1` 至 `Alt+9` |
 | 切換至第 10 頁 | `select_tab.10` | `Alt+0` |
 | 切換至第 11 至 19 頁 | `select_tab.11` 至 `select_tab.19` | 未綁定 |
@@ -487,6 +489,10 @@ set_tab_color = ""
 next_tab = ["Ctrl+Tab", "Ctrl+PageDown"]
 previous_tab = ["Ctrl+Shift+Tab", "Ctrl+PageUp"]
 tab_list = "Ctrl+Shift+L"
+sync_input = ""
+sync_off = ""
+sync_all = ""
+sync_selected = ""
 copy = ["Ctrl+Shift+C", "Ctrl+Insert"]
 copy_plain = "Ctrl+Shift+1"
 copy_ansi = "Ctrl+Shift+2"

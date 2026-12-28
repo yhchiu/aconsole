@@ -11,6 +11,7 @@
 | 新增、關閉分頁 | Ctrl+Shift+T、Ctrl+Shift+W |
 | 下一頁、上一頁 | Ctrl+Tab、Ctrl+Shift+Tab，或 Ctrl+PageDown、Ctrl+PageUp |
 | 分頁清單 | Ctrl+Shift+L |
+| [複製輸入到](tabs-and-windows.zh-TW.md#複製輸入到其他分頁)及三個同步範圍 | 未綁定 |
 | 切到第 1 至 9 頁、第 10 頁 | Alt+1 至 Alt+9、Alt+0 |
 | 複製選取文字 | Ctrl+Shift+C 或 Ctrl+Insert |
 | 複製為純文字、ANSI、HTML | Ctrl+Shift+1、Ctrl+Shift+2、Ctrl+Shift+3 |

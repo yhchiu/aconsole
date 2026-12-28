@@ -691,6 +691,7 @@ impl App {
                 self.copy_action(key)
             }
             "tab_list" => self.open_tab_list(),
+            "sync_input" => self.open_at_menu_button(menu::SYNC_INPUT),
             "sync_off" => self.set_sync(SyncInput::Off),
             "sync_all" => self.set_sync(SyncInput::All),
             "sync_selected" => self.select_sync_tabs(),
@@ -786,7 +787,10 @@ impl App {
                 .c
                 .bindings
                 .get(&input::chord(&name, self.mods))
-                .is_some_and(|a| matches!(a.as_str(), "paste" | "snippets" | "save_snippet"))
+                .is_some_and(|a| {
+                    a.starts_with("sync_")
+                        || matches!(a.as_str(), "paste" | "snippets" | "save_snippet")
+                })
                 || self.c.clipboard.ctrl_copy_paste()
                     && input::ctrl_copy_paste(&name, self.mods) == Some("paste")
             {
@@ -1105,7 +1109,7 @@ impl App {
         }
         let mode = *self.active().screen.term.mode();
         if let Some(a) = self.terminal_shortcut(k, mode).map(str::to_owned) {
-            if self.bench && a == "show_menu" {
+            if self.bench && matches!(a.as_str(), "show_menu" | "sync_input") {
                 self.start_timing(true)
             }
             self.act(&a);
@@ -2609,6 +2613,46 @@ mod input_tests {
                 &Key::Unidentified(winit::keyboard::NativeKey::Unidentified),
             );
         }
+    }
+
+    #[test]
+    fn sync_shortcuts_suppress_repeats_and_pass_through_to_win32() {
+        use input::win32::{Event, press};
+        use winit::keyboard::KeyCode::*;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = receiver(&dir);
+        app.c = Config::parse(
+            "[keys]\nsync_input='F6'\nsync_off='F7'\nsync_all='F8'\nsync_selected='F9'",
+        )
+        .unwrap();
+        app.tab().screen.feed(b"\x1b[?9001h");
+        for code in [F6, F7, F8, F9] {
+            let key = code.into();
+            assert!(app.accept_key(key, true, false));
+            assert!(!app.accept_key(key, true, true));
+            assert!(app.accept_key(key, false, false));
+        }
+        let all = press(F8, 119, 66, 0);
+        let release = Event { down: false, ..all };
+        win32(&mut app, all);
+        win32(&mut app, release);
+        assert!(app.sync_input == SyncInput::All);
+        app.act("sync_off");
+        app.act("toggle_passthrough");
+        win32(&mut app, all);
+        win32(
+            &mut app,
+            Event {
+                repeat: true,
+                ..all
+            },
+        );
+        win32(&mut app, release);
+        assert!(app.sync_input == SyncInput::Off);
+        received(
+            &dir,
+            b"\x1b[119;66;0;1;0;1_\x1b[119;66;0;1;0;1_\x1b[119;66;0;0;0;1_",
+        );
     }
 
     #[test]

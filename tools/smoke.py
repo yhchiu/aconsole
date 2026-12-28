@@ -308,6 +308,11 @@ def sync_input():
 [shell]
 program = "/bin/sh"
 args = ["-c", 'stty raw -echo; exec cat > "$XDG_CONFIG_HOME/tab-$$"']
+[keys]
+sync_input = "F6"
+sync_off = "F7"
+sync_all = "F8"
+sync_selected = "F9"
 [window]
 initial_columns = 80
 initial_rows = 24
@@ -358,8 +363,15 @@ blink = false
                 assert [p.read_bytes() for p in (a, b, c, d)] == [
                     b"abcfhij", b"degij", b"bcfhij", b"jk"
                 ]
+                # Cancel both pickers, then select D and the first tab (B).
+                key("F8", "l", "F6", "Escape", "m", "F9", "space", "Escape", "n")
+                key("F9", "Down", "space", "Return", "o", "F7", "p")
+                key("ctrl+shift+F12", "F8", "ctrl+shift+F12", "q")
+                assert [p.read_bytes() for p in (a, b, c, d)] == [
+                    b"abcfhijlmn", b"degijlmno", b"bcfhijlmn", b"jklmnop\x1b[19~q"
+                ]
                 assert run("xdotool", "getwindowfocus").strip() == window
-                print("sync input, cancellation, membership and new tabs ok")
+                print("sync input, cancellation, membership, new tabs and shortcuts ok")
             finally:
                 app.terminate()
 

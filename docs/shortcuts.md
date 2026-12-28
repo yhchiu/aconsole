@@ -11,6 +11,7 @@ English | [繁體中文](shortcuts.zh-TW.md)
 | New tab, close tab | Ctrl+Shift+T, Ctrl+Shift+W |
 | Next tab, previous tab | Ctrl+Tab, Ctrl+Shift+Tab, or Ctrl+PageDown, Ctrl+PageUp |
 | Tab list | Ctrl+Shift+L |
+| [Copy input to](tabs-and-windows.md#copy-input-to-other-tabs) and its three options | Unbound |
 | Go to tabs 1 to 9, tab 10 | Alt+1 to Alt+9, Alt+0 |
 | Copy the selection | Ctrl+Shift+C or Ctrl+Insert |
 | Copy as plain text, ANSI, or HTML | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |

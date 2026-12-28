@@ -33,6 +33,15 @@ Choose **☰ → Copy input to** or open **Tabs** on the menu bar.
 - **All tabs in this window** includes every running tab, including tabs opened later.
 - **Selected tabs…** opens a list you can filter by title or number. Click a row or use the arrow keys and Space to toggle it. Press Enter or click Apply to confirm. Press Esc or click outside to cancel. The current live tab starts checked when creating a group. Clear every check and apply to turn sync off.
 
+Search for `sync_` in **Settings → Shortcuts → Tabs** to assign these four actions. All start unbound. You can also set them under `[keys]` in the config file.
+
+| Setting | What the shortcut does |
+|---|---|
+| `sync_input` | Opens the **Copy input to** menu next to ☰. Press Esc to cancel. |
+| `sync_off` | Turns off sync immediately. |
+| `sync_all` | Starts syncing all tabs in this window immediately. |
+| `sync_selected` | Opens the list of tabs. The group changes only when you apply your selection. |
+
 Type in any member to send input to the group. Switching to another tab outside the group pauses sync and sends input to that tab alone. Return to a member to resume. Reordering tabs keeps the group intact. When a selected session ends, select it again after restarting it. Closing the window clears the group.
 
 An orange ☰ means sync is enabled. An orange line on the outer edge of each member and ⇉ in the tab list show which tabs participate. Hover over ☰ or a member for the count, including the source, and the paused status.
