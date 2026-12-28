@@ -438,7 +438,7 @@ impl App {
         self.menu = Some(m)
     }
     pub fn click(&mut self, button: MouseButton, down: bool) {
-        if !down && button == MouseButton::Left && self.frame_release() {
+        if !down && button == MouseButton::Left && (self.frame_release() || self.stats_release()) {
             return;
         }
         if !down && self.local_button == Some(button) {

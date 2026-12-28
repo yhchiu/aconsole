@@ -120,17 +120,20 @@ impl App {
                 if let Some(p) = &mut self.copy_probe {
                     p.written(written);
                 }
-                if !written {
-                    (
-                        l.tr("Clipboard write failed", "剪貼簿寫入失敗"),
-                        Tone::Error,
-                    )
-                } else {
-                    (success(l, &fmt), Tone::Done)
-                }
+                copy_result(l, &fmt, written)
             }
         };
         self.toast_as(msg, tone)
+    }
+}
+pub fn copy_result(l: Lang, fmt: &str, written: bool) -> (&'static str, Tone) {
+    if written {
+        (success(l, fmt), Tone::Done)
+    } else {
+        (
+            l.tr("Clipboard write failed", "剪貼簿寫入失敗"),
+            Tone::Error,
+        )
     }
 }
 fn success(l: Lang, fmt: &str) -> &'static str {

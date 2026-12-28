@@ -518,6 +518,9 @@ impl App {
     fn move_pointer(&mut self, position: (u32, u32)) {
         self.above_window = 0;
         let previous = std::mem::replace(&mut self.pointer, position);
+        if self.stats.next.is_some() {
+            self.stats_hover(previous);
+        }
         if self.selecting.is_some() && !self.dirty && previous != position {
             // These overlays can change even when the selection stays put.
             self.dirty = self.hover.is_some()
@@ -558,7 +561,7 @@ impl App {
         if self.frame_motion() {
             return;
         }
-        if self.has_resize_cursor() {
+        if self.has_resize_cursor() || self.report.is_none() && self.over_stats() {
             self.dirty |= self.hover_hit.take().is_some();
             self.dirty |= self.hover.take().is_some();
             return;
@@ -593,6 +596,9 @@ impl App {
         }
     }
     fn press(&mut self, b: MouseButton) {
+        if self.stats_press(b) {
+            return;
+        }
         if self.find.is_some() {
             return self.find_click();
         }
@@ -899,6 +905,7 @@ impl App {
             }
             WindowEvent::CursorLeft { .. } => {
                 self.frame.pointer_inside = false;
+                self.dirty |= self.over_stats();
                 self.cancel_frame_input();
                 self.refresh_cursor();
                 self.dirty |= self.hover_hit.take().is_some();
@@ -1660,13 +1667,14 @@ impl App {
         if let Some(status) = &t.finished {
             overlays[0] = self.draw_banner(&mut canvas, status);
         }
+        self.stats.panel = self.draw_stats(&mut canvas);
+        overlays[3] = self.stats.panel.outer;
         if !self.notice.is_empty() {
             overlays[1] = self.draw_toast(&mut canvas, &self.notice);
         }
         if let Some(url) = &self.hover {
             overlays[2] = self.draw_tip(&mut canvas, url);
         }
-        overlays[3] = self.draw_stats(&mut canvas);
         overlays[5] = self.draw_tab_tip(&mut canvas);
         self.draw_tab_list(&mut canvas);
         if !self.preedit.is_empty() {

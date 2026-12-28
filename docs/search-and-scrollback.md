@@ -34,6 +34,8 @@ Press Ctrl+Shift+K to clear the current tab's history and keep what is on screen
 
 ## Resource usage
 
-Press **Ctrl+Shift+I** to show memory use, the number of sessions, the glyph cache, and each tab's history and read and write queues. Press it again to close. The panel updates once per second and stops sampling when closed.
+Press **Ctrl+Shift+I** to show memory use, the number of sessions, the glyph cache, and each tab's history and read and write queues. The panel updates once per second.
+
+Click **Copy** to copy the full report as plain text, including rows and columns that don't fit in the window. The report excludes terminal text. Click **Close** or press **Ctrl+Shift+I** again to hide the panel and stop sampling.
 
 ![The resource panel lists memory use and each tab's current and peak usage](images/en/resources.png)

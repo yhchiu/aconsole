@@ -158,6 +158,7 @@ impl App {
     }
 
     pub fn cancel_frame_input(&mut self) {
+        self.cancel_stats_press();
         self.frame.last_click = None;
         self.frame.pressed = None;
     }
