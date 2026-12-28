@@ -3,12 +3,25 @@
 param([string]$Dist = "$PSScriptRoot\..\target\dist")
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
+# Match the terminal window coordinates before the first screen capture.
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class PackageDesktop {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    static EnumProc enumProc;
+    static int findPid;
+    static IntPtr found;
+
+    [DllImport("user32")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32")] static extern bool EnumWindows(EnumProc callback, IntPtr param);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder text, int count);
+    [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr z, int x, int y, int w, int b, int flags);
@@ -16,6 +29,30 @@ public static class PackageDesktop {
     [DllImport("user32")] static extern bool ClientToScreen(IntPtr h, int[] point);
     [DllImport("user32")] static extern void keybd_event(byte key, byte scan, int flags, UIntPtr extra);
     [DllImport("user32")] static extern uint MapVirtualKey(uint key, uint kind);
+
+    // winit also shows a helper window. Use the titled terminal window instead.
+    static bool Consider(IntPtr h, IntPtr unused) {
+        uint pid;
+        GetWindowThreadProcessId(h, out pid);
+        if (pid != (uint)findPid || !IsWindowVisible(h)) return true;
+        var size = new int[4];
+        if (!GetClientRect(h, size) || size[2] <= 0 || size[3] <= 0) return true;
+        var title = new StringBuilder(512);
+        if (GetWindowText(h, title, title.Capacity) <= 0) return true;
+        if (!title.ToString().StartsWith("aconsole")) return true;
+        found = h;
+        return false;
+    }
+    public static IntPtr Find(int pid) {
+        findPid = pid;
+        found = IntPtr.Zero;
+        enumProc = Consider;
+        EnumWindows(enumProc, IntPtr.Zero);
+        return found;
+    }
+    public static bool Close(IntPtr h) {
+        return PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+    }
 
     // Keep other windows from covering the capture without requesting a redraw.
     public static void Raise(IntPtr h) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
@@ -50,6 +87,7 @@ public static class PackageDesktop {
     }
 }
 '@
+[void][PackageDesktop]::SetProcessDPIAware()
 
 function Assert($condition, [string]$message) {
     if (!$condition) { throw $message }
@@ -96,10 +134,9 @@ function Test-Application([string]$executable, [scriptblock]$whileRunning = {}) 
         $null = $app.Handle
         Wait-Until 'main window' 40 {
             Assert (!$app.HasExited) 'The application exited early'
-            $app.Refresh()
-            $app.MainWindowHandle -ne 0 -and $app.Responding
+            [PackageDesktop]::Find($app.Id) -ne [IntPtr]::Zero -and $app.Responding
         }
-        $window = $app.MainWindowHandle
+        $window = [PackageDesktop]::Find($app.Id)
         [PackageDesktop]::Raise($window)
         Wait-Until 'first output on screen' 40 { [PackageDesktop]::Count($window, 255, 0, 255) -gt 100 }
         Assert ([PackageDesktop]::Count($window, 0, 255, 0) -eq 0) 'Unexpected color before input'
@@ -110,7 +147,7 @@ function Test-Application([string]$executable, [scriptblock]$whileRunning = {}) 
         Wait-Until 'input in the terminal program' 15 { Test-Path -LiteralPath $received }
         Wait-Until 'reply on screen' 15 { [PackageDesktop]::Count($window, 0, 255, 0) -gt 100 }
         Assert ((Get-Content -LiteralPath $received) -ceq 'x') 'The terminal program received different input'
-        Assert ($app.CloseMainWindow() -and $app.WaitForExit(15000)) 'The window did not close'
+        Assert ([PackageDesktop]::Close($window) -and $app.WaitForExit(15000)) 'The window did not close'
         Assert ($app.ExitCode -eq 0) "The application exited with $($app.ExitCode)"
     } finally {
         if (!$app.HasExited) { $app.Kill() }
